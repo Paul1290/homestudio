@@ -26,7 +26,7 @@ import { turnedBackground } from "../geometry/background.ts";
 import { weatherEntity, isRainSource } from "../weather.ts";
 import { isOutageSource } from "../outage.ts";
 import { SHOW_PRESENCE } from "../flags.ts";
-import { hasFeature, labOn, manualUrl, registerUrl, released, shopUrl, UNRELEASED } from "../features.ts";
+import { SHOW_UPSTREAM_SHOP, hasFeature, labOn, manualUrl, registerUrl, released, shopUrl, UNRELEASED } from "../features.ts";
 import { fitText, type HintKey } from "../fit-hints.ts";
 import { FINISH_ROLES, FINISH_SWATCHES, finishHex, finishRolesOf, type FinishRole } from "../finishes.ts";
 import { hasLiveParts, type PackSlot } from "../live-parts.ts";
@@ -4362,7 +4362,7 @@ export class Fp3dEditor extends LitElement {
       return html`<button class="fp3d-btn fp3d-back" @click=${() => this.selectItem("furniture", null)}>‹ ${this.t("tool_energy")}</button>
         ${this.renderFurnitureForm(device)}`;
     const pro = hasFeature("energy_pro");
-    return html`${this.renderEnergyChecklist()}${this.renderSolarList()}${this.renderEnergyDevices()}${this.renderEnergyBalance()}${pro ? this.renderCableSettings() : nothing}${pro ? this.renderHologramSettings() : nothing}`;
+    return html`${this.renderEnergyChecklist()}${this.renderSolarList()}${this.renderEnergyDevices()}${this.renderEnergyBalance()}${pro ? this.renderCableSettings() : nothing}${pro ? this.renderHologramSettings() : nothing}${this.renderProCard()}`;
   }
 
   /**
@@ -4487,7 +4487,7 @@ export class Fp3dEditor extends LitElement {
         ? { state: batteryOk ? "ok" : "todo", label: this.t(batteryOk ? "chk_battery" : "chk_battery_sensor"), action: () => goTo(batteries[0]) }
         : { state: "opt", label: this.t("chk_battery_opt"), action: () => this.addEnergyDevice("home_battery") },
       grid.length ? { state: "ok", label: this.t("chk_grid"), action: () => goTo(grid[0]) } : { state: "opt", label: this.t("chk_grid_opt"), action: () => this.addEnergyDevice("grid_point") },
-
+      ...(SHOW_UPSTREAM_SHOP ? [pro ? { state: "ok", label: this.t("chk_pro_active") } : { state: "opt", label: this.t("chk_pro_get"), href: shopUrl(this.hass?.language) }] : []),
     ];
     const done = rows.filter((r) => r.state === "ok").length;
     return html`<section class="fp3d-checklist">
@@ -4516,6 +4516,7 @@ export class Fp3dEditor extends LitElement {
 
   /** The Pro add-on: active (with the manual), or what it brings and where to get it. */
   private renderProCard() {
+    if (!SHOW_UPSTREAM_SHOP) return nothing;
     const lang = this.hass?.language;
     if (hasFeature("energy_pro")) {
       return html`<section class="fp3d-teaser fp3d-teaser-on">
@@ -5765,6 +5766,7 @@ export class Fp3dEditor extends LitElement {
    * customers). Shown to admins who bought something and do not have it yet, until "don't show again".
    */
   private renderNews() {
+    if (!SHOW_UPSTREAM_SHOP) return nothing;
     // the pets' notice went with the gift notice of the panel (both fun packs free with a customer account)
     const news: { id: string; feature: "fun_pets" }[] = [];
     if (this.newsLater || !this.isAdmin) return nothing;
@@ -6055,7 +6057,7 @@ export class Fp3dEditor extends LitElement {
       { label: this.t("settings_group_screens"), topics: [topic("cards", this.t("card_templates")), topic("director", this.t("card_director"))] },
       {
         label: this.t("settings_group_extensions"),
-        topics: [topic("modules", this.t("settings_modules")), topic("fun", this.t("fun_title")), topic("voice", this.t("voice"), false), ...(released("locate") ? [topic("locate", this.t("locate"))] : [])],
+        topics: [...(SHOW_UPSTREAM_SHOP ? [topic("modules", this.t("settings_modules")), topic("fun", this.t("fun_title"))] : []), topic("voice", this.t("voice"), false), ...(released("locate") ? [topic("locate", this.t("locate"))] : [])],
       },
       { label: this.t("settings_group_system"), topics: [topic("backup", this.t("backup")), ...(released("diagnostics") ? [topic("diagnostics", this.t("diag_menu"))] : [])] },
     ];
@@ -6263,7 +6265,7 @@ export class Fp3dEditor extends LitElement {
     const floor = this.floor;
     const walls = floor ? generateWalls(floor.rooms, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior }, floor.walls ?? []) : null;
     return html`
-      ${this.renderPreview()} ${this.renderWallView()} ${this.renderPartCard()} ${this.renderDiagnosticsView()}  ${this.renderSettingsDialog()}
+      ${this.renderPreview()} ${this.renderWallView()} ${this.renderPartCard()} ${this.renderDiagnosticsView()} ${this.renderNews()} ${this.renderSettingsDialog()}
       <div class="fp3d-editor ${this.narrow ? "fp3d-narrow" : ""}" style=${`--fp3d-side-w:${this._sideWidth}px`}>
         <div class="fp3d-main">
           <div class="fp3d-toolbar">
@@ -6388,6 +6390,7 @@ export class Fp3dEditor extends LitElement {
     const ready = !!ownOutline(this._doc);
     // the very first start of a plan: one line on the free customer account, unless packs from the shop are here
     // (they come with a key) – it goes with this note, never to come back
+    const account = !SHOW_UPSTREAM_SHOP || (this.packs ?? []).some((p) => !!p.instance || !!p.licensee);
     const off = () => {
       this._mapStartOff = true;
       try {
@@ -6398,9 +6401,10 @@ export class Fp3dEditor extends LitElement {
     };
     return html`<div class="fp3d-diag-invite" role="note">
       <span><b>🗺 ${this.t("map_start_title")}</b> ${this.t(ready ? "map_start_ready" : "map_start_text")}
-</span>
+        ${account ? nothing : html`<br />🎁 ${fitText(this.hass?.language, "start_gift")}`}</span>
       <span class="fp3d-diag-invite-buttons">
         ${ready ? nothing : html`<button class="fp3d-btn primary" @click=${() => (this._settingsDialog = "surroundings")}>${this.t("map_start_load")}</button>`}
+        ${account ? nothing : html`<a class="fp3d-btn" style="text-decoration:none" href=${registerUrl(this.hass?.language)} target="_blank" rel="noopener">${fitText(this.hass?.language, "account_button")}</a>`}
         <button class="fp3d-btn" @click=${off}>${this.t(ready ? "map_start_ok" : "diag_invite_later")}</button>
       </span>
     </div>`;
@@ -12785,7 +12789,15 @@ export class Fp3dEditor extends LitElement {
     const admin = this.isAdmin;
     const lang = this.hass?.language;
     const pro = hasFeature("household");
-    const teaser = nothing;
+    const teaser = SHOW_UPSTREAM_SHOP && !pro && released("household")
+      ? html`<section class="fp3d-teaser fp3d-wide">
+          <div class="fp3d-teaser-head">
+            <b>🏠 ${this.t("pro_name_household")}</b>
+            <a class="fp3d-btn fp3d-primary" href=${isBeta("household") ? supporterUrl(lang) : shopUrl(lang)} target="_blank" rel="noopener">${this.t(isBeta("household") ? "beta_become" : "pro_unlock")}</a>
+          </div>
+          <p class="fp3d-sub">${this.t(f.type === "waste_bin" ? "household_teaser_bin" : "household_teaser_mail")}</p>
+        </section>`
+      : nothing;
     const select = <T extends string>(label: string, value: T, options: readonly T[], key: (o: T) => I18nKey, onChange: (v: T) => void) =>
       html`<label class="fp3d-field fp3d-wide"
         >${label}
@@ -12906,7 +12918,17 @@ export class Fp3dEditor extends LitElement {
     const fridge = f.type === "fridge" || f.type === "fridge_smart";
     const electric = isElectric(f.type);
     if (!plant && !electric) return nothing;
-    if (!hasFeature("household")) return nothing;
+    if (!hasFeature("household")) {
+      if (!SHOW_UPSTREAM_SHOP || !released("household") || !(plant || appliance || fridge)) return nothing;
+      const lang = this.hass?.language;
+      return html`<section class="fp3d-teaser">
+        <div class="fp3d-teaser-head">
+          <b>🏠 ${this.t("pro_name_household")}</b>
+          <a class="fp3d-btn fp3d-primary" href=${isBeta("household") ? supporterUrl(lang) : shopUrl(lang)} target="_blank" rel="noopener">${this.t(isBeta("household") ? "beta_become" : "pro_unlock")}</a>
+        </div>
+        <p class="fp3d-sub">${this.t(plant ? "hh_teaser_plant" : fridge ? "hh_teaser_fridge" : "hh_teaser_appliance")}</p>
+      </section>`;
+    }
     const sensors = this.entityOptions((id) => id.startsWith("sensor."));
     const doors = this.entityOptions((id) => id.startsWith("binary_sensor."));
     const services = this.entityOptions((id) => ["sensor.", "binary_sensor.", "input_boolean.", "input_datetime.", "input_number."].some((d) => id.startsWith(d)));
@@ -13359,8 +13381,13 @@ export class Fp3dEditor extends LitElement {
 
   /** Auto Pro: the car's entities – one entity of the car's device is enough, the roles are found beside it. */
   private renderCarForm(f: Furniture) {
+    if (!SHOW_UPSTREAM_SHOP && !hasFeature("auto_pro")) return nothing;
     const lang = this.hass?.language;
-    if (!hasFeature("auto_pro")) return nothing;
+    if (!hasFeature("auto_pro"))
+      return html`<section class="fp3d-teaser">
+        <div class="fp3d-teaser-head"><b>🚗 ${this.t("pro_name_auto_pro")}</b><a class="fp3d-btn fp3d-primary" href=${shopUrl(lang)} target="_blank" rel="noopener">${this.t("pro_unlock")}</a></div>
+        <p class="fp3d-sub">${this.t("auto_pro_teaser")}</p>
+      </section>`;
     if (!this.hass) return nothing;
     const hass = this.hass;
     const car = f.car ?? {};
@@ -13403,7 +13430,13 @@ export class Fp3dEditor extends LitElement {
   private renderPictureRules(f: Furniture) {
     const admin = this.isAdmin;
     const rules = f.pictures ?? [];
-    if (!hasFeature("screens")) return nothing;
+    if (!hasFeature("screens")) {
+      if (!SHOW_UPSTREAM_SHOP) return nothing;
+      return html`<div class="fp3d-wide">
+        <div class="fp3d-sub">${this.t("screen_pictures")}</div>
+        <p class="fp3d-sub">🔒 ${this.t("pro_feature_screens")} – ${this.t("pro_locked")} <a href=${shopUrl(this.hass?.language)} target="_blank" rel="noopener">${this.t("pro_shop")}</a> · <a href=${manualUrl(this.hass?.language, "screens")} target="_blank" rel="noopener">${this.t("manual_more")}</a></p>
+      </div>`;
+    }
     const set = (next: ScreenPicture[]) => this.updateFurniture({ pictures: next });
     const entities = this.entityOptions(() => true);
     const scalar = (v: unknown) => ["string", "number", "boolean"].includes(typeof v);
@@ -13568,6 +13601,7 @@ export class Fp3dEditor extends LitElement {
   private libPreviewsAsked = false;
 
   private askPreviews(): void {
+    if (!SHOW_UPSTREAM_SHOP) return;
     if (this.libPreviewsAsked || !this.hass || !this.isAdmin) return;
     this.libPreviewsAsked = true;
     getPreviews(this.hass)
@@ -13622,7 +13656,7 @@ export class Fp3dEditor extends LitElement {
   private renderFurnitureLibrary() {
     const room = this.room;
     const lang = this.hass?.language ?? "en";
-
+    this.askPreviews();
     return html`<section>
       <h3>${this.t("furniture_add")}</h3>
       <p class="fp3d-sub">${room ? this.t("furniture_into", { room: room.name }) : this.t("furniture_pick_room")}</p>
@@ -13641,11 +13675,11 @@ export class Fp3dEditor extends LitElement {
         }}
       ></fp3d-library>
     </section>
-    <div class="fp3d-ext-teaser">
+    ${SHOW_UPSTREAM_SHOP ? html`<div class="fp3d-ext-teaser">
       <b>${this.t("ext_teaser_title")}</b>
       <span class="fp3d-sub">${this.t("ext_teaser_text")}</span>
       <button class="fp3d-btn fp3d-primary" @click=${() => this.dispatchEvent(new CustomEvent("open-extensions", { bubbles: true, composed: true }))}>${this.t("ext_open")}</button>
-    </div>`;
+    </div>` : nothing}`;
   }
 
   /** Picture of an item, drawn by the 3D bundle and shown left of its button. */
@@ -14238,6 +14272,7 @@ export class Fp3dEditor extends LitElement {
 
   /** Once per editor: is this a Supporter-Pass holder? (Admins only, like the shop connection.) */
   private checkSupporter(): void {
+    if (!SHOW_UPSTREAM_SHOP) return;
     if (this.supporterChecked || !this.hass || !this.isAdmin) return;
     this.supporterChecked = true;
     getLicense(this.hass)
@@ -14372,7 +14407,7 @@ export class Fp3dEditor extends LitElement {
       @toggle=${(e: Event) => {
         if ((e.target as HTMLDetailsElement).open) {
           void this.loadHistory();
-      
+          this.checkSupporter();
         }
       }}
     >
