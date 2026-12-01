@@ -4501,19 +4501,6 @@ export class Fp3dEditor extends LitElement {
     </section>`;
   }
 
-  /** Where to report a problem and where to propose an idea. */
-  private renderHelpLinks() {
-    return html`<section class="fp3d-help">
-      <h3>${this.t("help_title")}</h3>
-      <p class="fp3d-sub">${this.t("help_hint")}</p>
-      <div class="fp3d-actions">
-        <a class="fp3d-btn" href="https://github.com/Mastershort/neonplan3d/issues/new/choose" target="_blank" rel="noopener">🐞 ${this.t("help_issue")}</a>
-        <a class="fp3d-btn" href="https://github.com/Mastershort/neonplan3d/discussions/categories/ideas" target="_blank" rel="noopener">💡 ${this.t("help_idea")}</a>
-        <a class="fp3d-btn" href="https://discord.gg/SSdVVFsev7" target="_blank" rel="noopener">💬 ${this.t("help_discord")}</a>
-      </div>
-    </section>`;
-  }
-
   /** The Pro add-on: active (with the manual), or what it brings and where to get it. */
   private renderProCard() {
     if (!SHOW_UPSTREAM_SHOP) return nothing;
@@ -11361,7 +11348,6 @@ export class Fp3dEditor extends LitElement {
             : floor
               ? this.renderRoomList(floor)
               : nothing}
-      ${this.renderHelpLinks()}
       ${admin && SHOW_PRESENCE ? this.renderPresenceSettings() : nothing}
       ${floor && admin ? this.renderBackgroundForm(floor) : nothing}
     `;
