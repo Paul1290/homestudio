@@ -54,6 +54,7 @@ _LAYOUT = vol.Schema({
     vol.Required("version"): 1,
     vol.Required("pages"): vol.All([_PAGE], vol.Length(min=1, max=20)),
     vol.Required("startPageId"): _ID,
+    vol.Optional("displayLayout"): vol.In(["desktop", "tablet", "phone", "auto"]),
     vol.Optional("background"): vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$")),
 })
 
@@ -72,7 +73,7 @@ def validate_layout(value):
 
 
 def _initial():
-    return {"version": 1, "startPageId": "home", "pages": [{"id": "home", "title": "Übersicht", "widgets": []}], "background": "#101827"}
+    return {"version": 1, "startPageId": "home", "pages": [{"id": "home", "title": "Übersicht", "widgets": []}], "background": "#101827", "displayLayout": "tablet"}
 
 
 class DashboardStore:
