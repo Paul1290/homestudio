@@ -1,0 +1,32 @@
+name: HomeStudio staging checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths:
+      - 'scripts/homestudio/**'
+      - 'custom_components/neonplan3d/**'
+      - 'frontend/**'
+      - '.github/workflows/homestudio-check.yml'
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Audit upstream identifiers
+        run: python scripts/homestudio/audit.py > "$RUNNER_TEMP/homestudio-audit.json"
+      - name: Generate isolated sources
+        run: python scripts/homestudio/stage.py "$RUNNER_TEMP/homestudio-stage"
+      - name: Check Python syntax and manifest
+        run: |
+          python -m compileall -q "$RUNNER_TEMP/homestudio-stage/custom_components/homestudio"
+          python -c 'import json, os, pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"homestudio-stage"; assert json.loads((p/"custom_components/homestudio/manifest.json").read_text())["domain"]=="homestudio"; assert not (p/"custom_components/neonplan3d").exists(); assert (p/"NOT_FOR_INSTALLATION.txt").exists()'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homestudio-namespace-audit
+          path: ${{ runner.temp }}/homestudio-audit.json
