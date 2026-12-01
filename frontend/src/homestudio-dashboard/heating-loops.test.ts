@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { heatingStrips, heatingLoops, heatingLook } from "./heating-loops.ts";
+import { heatingStrips, heatingLoops, heatingLook, heatingCircuitLayout } from "./heating-loops.ts";
 test("rectangle strips stay inside the room", () => {
   const strips = heatingStrips([[0,0],[4,0],[4,3],[0,3]]);
   assert.ok(strips.length > 10);
@@ -38,4 +38,31 @@ test("appearance clamps dimensions and invalid color", () => {
   assert.ok(look.width<=look.spacing/3);
   assert.equal(look.color,"#ff782e");
   assert.equal(look.brightness,1);
+});
+
+test("automatic circuit division produces separate approximately balanced runs", () => {
+  const room: [number,number][] = [[0,0],[6,0],[6,4],[0,4]];
+  const layout = heatingCircuitLayout(room,{circuitCount:3});
+  assert.equal(layout.circuits.length,3);
+  assert.equal(layout.splits.length,2);
+  assert.ok(layout.circuits.every(c=>c.shapes.some(s=>s.length>4)));
+  const lengths=layout.circuits.map(c=>c.length);
+  assert.ok(Math.max(...lengths)/Math.min(...lengths)<1.4);
+  for(let i=0;i<layout.circuits.length;i++){
+    const lo=(layout.splits[i-1]??0)*4, hi=(layout.splits[i]??1)*4;
+    for(const shape of layout.circuits[i].shapes) for(const [,y] of shape) assert.ok(y>=lo-1e-8 && y<=hi+1e-8);
+  }
+});
+test("manual boundaries redistribute circuit lengths and rotate with direction", () => {
+  const room: [number,number][] = [[0,0],[6,0],[6,4],[0,4]];
+  const l = heatingCircuitLayout(room,{circuitCount:2,circuitSplits:[0.25],direction:"vertical"});
+  assert.deepEqual(l.splits,[0.25]);
+  assert.ok(l.circuits[0].length<l.circuits[1].length);
+  assert.ok(l.circuits[0].shapes.flat().every(([x])=>x<1.6));
+});
+test("invalid boundaries fall back to automatic and tiny rooms remain safe", () => {
+  const room: [number,number][] = [[0,0],[1,0],[1,0.2],[0,0.2]];
+  const l=heatingCircuitLayout(room,{circuitCount:12,circuitSplits:[0.9,0.1]});
+  assert.equal(l.circuits.length,12);
+  assert.ok(l.splits.every((v,i)=>i===0||v>l.splits[i-1]));
 });
