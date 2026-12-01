@@ -4,7 +4,7 @@ import { listPlans, fetchBuilding, type PlanEntry } from "../api.ts";
 import type { Building } from "../model.ts";
 import type { HomeAssistant } from "../types.ts";
 import type { CardConfig } from "../card-config.ts";
-import { boundsFor, clampBounds, type Bounds, type DashboardStudio, type DeviceLayout, type Widget, type WidgetKind } from "./model.ts";
+import { boundsFor, clampBounds, displayDevice, type Bounds, type DashboardStudio, type DeviceLayout, type DisplayLayout, type Widget, type WidgetKind } from "./model.ts";
 
 type Snapshot = {revision:number; layout:DashboardStudio};
 const KINDS: [WidgetKind,string][] = [["building","3D-Gebäude"],["clock","Uhr"],["weather","Wetter"],["sensor","Messwert"],["text","Text"],["navigation","Navigation"]];
@@ -58,8 +58,9 @@ export class StudioDashboard extends LitElement {
   private timer?:number;
   private drag:{id:string;pointer:number;x:number;y:number;rect:DOMRect;bounds:Bounds;resize:boolean}|null=null;
   constructor(){super();this.editing=false;this._layout=null;this._page="";this._selected="";this._device="tablet";this._actual="tablet";this._preview=false;this._dirty=false;this._busy=false;this._error="";this._plans=[];this._catalog={};this._time=Date.now();}
-  connectedCallback(){super.connectedCallback();this.observer=new ResizeObserver(()=>{const w=this.clientWidth;this._actual=w<650?"phone":w<1200?"tablet":"desktop";});this.observer.observe(this);let ticks=0;this.timer=window.setInterval(()=>{this._time=Date.now();if(++ticks%3===0&&!this.editing)void this.load();},10000);}
-  disconnectedCallback(){this.observer?.disconnect();window.clearInterval(this.timer);super.disconnectedCallback();}
+  private refreshDisplay=()=>{if(!this.editing)void this.load();};
+  connectedCallback(){super.connectedCallback();this.observer=new ResizeObserver(()=>{const w=this.clientWidth;if(w>0)this._actual=w<650?"phone":w<1200?"tablet":"desktop";});this.observer.observe(this);this.timer=window.setInterval(()=>{this._time=Date.now();this.refreshDisplay();},5000);window.addEventListener("focus",this.refreshDisplay);window.addEventListener("neonplan3d-dashboard-saved",this.refreshDisplay);if(this.hass)this.refreshDisplay();}
+  disconnectedCallback(){this.observer?.disconnect();window.clearInterval(this.timer);window.removeEventListener("focus",this.refreshDisplay);window.removeEventListener("neonplan3d-dashboard-saved",this.refreshDisplay);super.disconnectedCallback();}
   protected updated(changed:PropertyValues){
     if(changed.has("hass")&&this.hass&&!this._layout&&!this.loading&&!this._error)void this.load();
     if(changed.has("_selected")||changed.has("_layout")){const w=this.widget;if(this.editing&&w?.kind==="building"&&w.planId!=="site")void this.catalog(w.planId||"main");}
@@ -81,7 +82,7 @@ export class StudioDashboard extends LitElement {
   private async save(){
     if(!this.hass?.user?.is_admin||!this._layout||this._busy)return;
     this._busy=true;this._error="";
-    try{const r=await this.hass.callWS<Snapshot>({type:"neonplan3d/dashboard/save",layout:this._layout,base_revision:this.revision});this.revision=r.revision;this._layout=r.layout;this._dirty=false;}
+    try{const r=await this.hass.callWS<Snapshot>({type:"neonplan3d/dashboard/save",layout:this._layout,base_revision:this.revision});this.revision=r.revision;this._layout=r.layout;this._dirty=false;window.dispatchEvent(new Event("neonplan3d-dashboard-saved"));}
     catch(e){this._error=errorText(e);}finally{this._busy=false;}
   }
   get hasUnsavedChanges(){return this._dirty||this._busy;}
@@ -91,7 +92,7 @@ export class StudioDashboard extends LitElement {
   private get device():DeviceLayout {
     if(this.editing)return this._device;
     const forced=new URLSearchParams(location.search).get("layout");
-    return forced==="desktop"||forced==="tablet"||forced==="phone"?forced:this._actual;
+    return displayDevice(this._layout?.displayLayout,this._actual,forced);
   }
   private edit(fn:(d:DashboardStudio)=>void){if(!this.canEdit||this._busy||!this._layout)return;const d=JSON.parse(JSON.stringify(this._layout)) as DashboardStudio;fn(d);this._layout=d;this._dirty=true;}
   private editWidget(id:string,patch:Partial<Widget>){const page=this.page?.id;this.edit(d=>{const p=d.pages.find(p=>p.id===page);if(!p)return;p.widgets=p.widgets.map(w=>w.id===id?{...w,...patch}:w);});}
@@ -149,7 +150,7 @@ export class StudioDashboard extends LitElement {
     if(!d||!p)return html`<div class="empty">${this._error||"Dashboard wird geladen …"}<button @click=${()=>void this.load(true)}>Neu laden</button></div>`;
     const editor=this.canEdit;
     return html`<div class="root ${editor?"editing":""}">
-      ${this.editing?html`<header><strong>Dashboard konfigurieren</strong><span class="spacer"></span><button @click=${()=>{this._preview=!this._preview;}}>${this._preview?"Bearbeiten":"Live-Vorschau"}</button><button ?disabled=${!this._dirty||this._busy} class="primary" @click=${()=>void this.save()}>${this._busy?"Speichert …":this._dirty?"Speichern *":"Gespeichert"}</button><a href="/neonplan3d-dashboard" target="_blank" rel="noopener">Tablet-Ansicht ↗</a></header>`:nothing}
+      ${this.editing?html`<header><strong>Dashboard konfigurieren</strong><span class="spacer"></span><button @click=${()=>{this._preview=!this._preview;}}>${this._preview?"Bearbeiten":"Live-Vorschau"}</button><button ?disabled=${!this._dirty||this._busy} class="primary" @click=${()=>void this.save()}>${this._busy?"Speichert …":this._dirty?"Speichern *":"Gespeichert"}</button><a href="/neonplan3d-dashboard?layout=tablet" target="_blank" rel="noopener">Tablet-Ansicht ↗</a></header>`:nothing}
       ${this._error?html`<div class="error">${this._error} <button @click=${()=>{if(!this._dirty||confirm("Ungespeicherte Änderungen verwerfen?"))void this.load(true);}}>Neu laden</button></div>`:nothing}
       ${editor?html`<div class="toolbar"><select .value=${p.id} @change=${(e:Event)=>{this._page=(e.target as HTMLSelectElement).value;this._selected="";}}>${d.pages.map(v=>html`<option value=${v.id} ?selected=${v.id===p.id}>${v.title}</option>`)}</select><button @click=${()=>this.pageAdd()}>＋ Seite</button><button ?disabled=${d.pages.length<2} @click=${()=>{if(confirm("Seite entfernen?"))this.pageDelete();}}>Seite löschen</button><span class="spacer"></span>${(["desktop","tablet","phone"] as const).map(v=>html`<button class=${v===this._device?"active":""} @click=${()=>this._device=v}>${{desktop:"PC",tablet:"Tablet",phone:"Handy"}[v]}</button>`)}</div>`:nothing}
       <main>
@@ -164,7 +165,7 @@ export class StudioDashboard extends LitElement {
           ${!editor&&d.pages.length>1?html`<nav>${d.pages.map(v=>html`<button class=${v.id===p.id?"active":""} @click=${()=>this._page=v.id}>${v.title}</button>`)}</nav>`:nothing}
         </div>
         ${editor?html`<aside><h3>Seite</h3><label>Name<input .value=${p.title} maxlength="120" @change=${(e:Event)=>this.edit(v=>{v.pages.find(x=>x.id===p.id)!.title=(e.target as HTMLInputElement).value||"Seite";})}></label><label>Hintergrund<input type="color" .value=${d.background??"#101827"} @change=${(e:Event)=>this.edit(v=>v.background=(e.target as HTMLInputElement).value)}></label><button ?disabled=${d.startPageId===p.id} @click=${()=>this.edit(v=>v.startPageId=p.id)}>${d.startPageId===p.id?"✓ Startseite":"Als Startseite"}</button>
-          <h3>Element hinzufügen</h3><div class="add">${KINDS.map(([k,n])=>html`<button @click=${()=>this.add(k)}>${n}</button>`)}</div><hr/>${this.inspector()}</aside>`:nothing}
+          <label>Layout in HA-Seitenleiste<select .value=${d.displayLayout??"tablet"} @change=${(e:Event)=>this.edit(v=>v.displayLayout=(e.target as HTMLSelectElement).value as DisplayLayout)}>${(["tablet","desktop","phone","auto"] as const).map(v=>html`<option value=${v} ?selected=${v===(d.displayLayout??"tablet")}>${{tablet:"Tablet",desktop:"PC",phone:"Handy",auto:"Automatisch"}[v]}</option>`)}</select></label><span class="muted">Die Anzeige verwendet dieses gespeicherte Layout. Die Tablet-Ansicht öffnet immer das Tablet-Layout.</span><h3>Element hinzufügen</h3><div class="add">${KINDS.map(([k,n])=>html`<button @click=${()=>this.add(k)}>${n}</button>`)}</div><hr/>${this.inspector()}</aside>`:nothing}
       </main>
     </div>`;
   }
