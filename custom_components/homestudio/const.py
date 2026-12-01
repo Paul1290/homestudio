@@ -35,7 +35,7 @@ URL_BASE = "/homestudio_static"
 MAIN_BUNDLE = "homestudio.js"
 PANEL_URL_PATH = "homestudio"
 PANEL_COMPONENT = "homestudio-panel"
-PANEL_ICON = "mdi:floor-plan"
+PANEL_ICON = "mdi:home-analytics"
 PANEL_TITLE = "HomeStudio"
 
 # a plan was saved (its revision and id), and the list of plans changed
