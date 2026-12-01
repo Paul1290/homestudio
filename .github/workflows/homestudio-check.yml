@@ -114,4 +114,4 @@ jobs:
           git add custom_components hacs.json README.md
           git diff --cached --quiet || git commit -m "Publish HomeStudio $version HACS alpha"
           git push origin HEAD:main
-          gh release create "$tag" "$RUNNER_TEMP/homestudio.zip" --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "HomeStudio $version Alpha" --notes "Experimental test release. Back up Home Assistant. Adjustable visual clearance between heating circuits, simplified room/device/furniture forms without voice aliases, and hidden upstream shop tab and purchase prompts. Existing licences and stored aliases remain intact. Runtime test pending." --latest
+          gh release create "$tag" "$RUNNER_TEMP/homestudio.zip" --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "HomeStudio $version Alpha" --notes "Experimental test release. Back up Home Assistant. Corrected continuously adjustable heating circuit clearance, larger inspector headings, visible draggable inspector divider, and independent HomeStudio app and sidebar icons. Runtime test pending." --latest

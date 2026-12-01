@@ -78,3 +78,17 @@ test("circuit clearance separates visible pipes in both directions", () => {
     assert.ok(Math.min(...b)-Math.max(...a)>=0.4-1e-8);
   }
 });
+
+test("clearance changes continuously instead of jumping by whole pipe rows", () => {
+  const room: [number,number][] = [[0,0],[6,0],[6,4],[0,4]];
+  for(const direction of ["horizontal","vertical"] as const){
+    const axis=direction==="horizontal"?1:0;
+    for(const gap of [0.1,0.15,0.2,0.25,0.3,0.35,0.4,0.6]){
+      const l=heatingCircuitLayout(room,{circuitCount:2,circuitGap:gap,direction});
+      const a=l.circuits[0].shapes.flat().map(p=>p[axis]);
+      const b=l.circuits[1].shapes.flat().map(p=>p[axis]);
+      assert.ok(a.length&&b.length);
+      assert.ok(Math.abs(Math.min(...b)-Math.max(...a)-gap)<1e-7);
+    }
+  }
+});

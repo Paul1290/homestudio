@@ -3,7 +3,7 @@ export type HeatingDisplay = "surface" | "loops" | "off";
 /** Generate decorative pipe strips inside a simple room polygon, in metres.
  * Disconnected spans are intentional; this is not a hydraulic installation plan.
  */
-export function heatingStrips(polygon: readonly Point[], spacing = 0.18, width = 0.025): Point[][] {
+export function heatingStrips(polygon: readonly Point[], spacing = 0.18, width = 0.025, centers?: readonly number[]): Point[][] {
   if (polygon.length < 3 || polygon.some(p => !p.every(Number.isFinite))) return [];
   spacing = Math.max(0.08, Math.min(1, Number.isFinite(spacing) ? spacing : 0.18));
   width = Math.max(0.005, Math.min(spacing / 3, Number.isFinite(width) ? width : 0.025));
@@ -21,7 +21,9 @@ export function heatingStrips(polygon: readonly Point[], spacing = 0.18, width =
     for(let i=0;i+1<xs.length;i+=2) pairs.push([xs[i],xs[i+1]]);
     return pairs;
   }
-  for(let y=min+spacing/2; y+width/2<max && out.length<4000; y+=spacing) {
+  const positions = centers ?? Array.from({length:Math.min(4000,Math.max(0,Math.ceil((max-min)/spacing)))},(_,i)=>min+spacing*(i+0.5));
+  for(const y of positions) {
+    if(y-width/2<=min || y+width/2>=max || out.length>=4000) continue;
     const lo=y-width/2, hi=y+width/2;
     // Avoid strips crossing a polygon vertex where the cross-section changes topology.
     if(polygon.some(p=>p[1]>=lo && p[1]<=hi)) continue;
@@ -124,20 +126,24 @@ export function heatingCircuitLayout(polygon: readonly Point[], options: Partial
     }
     if(!validCircuitSplits(splits,count)) splits=Array.from({length:count-1},(_,i)=>(i+1)/count);
   } else splits=Array.from({length:count-1},(_,i)=>(i+1)/count);
-  const groups: Point[][][]=Array.from({length:count},()=>[]);
-  for(const s of strips){
-    const y=((s[0][1]+s[2][1])/2-min)/span;
-    let i=0;while(i<splits.length && y>=splits[i])i++;
-    // Remove runs too close to a circuit boundary. The same geometry drives preview and 3D.
-    const clearance = Math.max(look.spacing - look.width, look.circuitGap ?? 0.30);
-    const halfGap = clearance / 2;
-    const low = i > 0 ? min + splits[i-1]*span + halfGap : -Infinity;
-    const high = i < splits.length ? min + splits[i]*span - halfGap : Infinity;
-    if (s[0][1] >= low-1e-8 && s[2][1] <= high+1e-8) groups[i].push(s);
-  }
-  const circuits=groups.map(group=>{
-    const shapes=joinHeatingStrips(room,group,look);
-    const length=shapes.reduce((sum,p)=>sum+(p.length===4?Math.abs(p[1][0]-p[0][0]):Math.PI*look.spacing/2),0);
+  // Lay each circuit out independently, with the first and last runs anchored to its
+  // boundaries. Unlike removing rows from a shared grid, clearance changes continuously.
+  const circuits=Array.from({length:count},(_,i)=>{
+    let group: Point[][];
+    let pitch=look.spacing;
+    if(count===1) group=strips;
+    else {
+      const gap=look.circuitGap??0.30;
+      const lo=i===0 ? min+look.spacing/2 : min+splits[i-1]*span+gap/2+look.width/2;
+      const hi=i===count-1 ? max-look.spacing/2 : min+splits[i]*span-gap/2-look.width/2;
+      if(hi<lo) return {shapes:[],length:0};
+      const intervals=Math.min(3999,Math.max(0,Math.floor((hi-lo)/look.spacing+1e-8)));
+      pitch=intervals>0?(hi-lo)/intervals:look.spacing;
+      const centers=intervals>0?Array.from({length:intervals+1},(_,k)=>lo+k*pitch):[(lo+hi)/2];
+      group=heatingStrips(room,look.spacing,look.width,centers);
+    }
+    const shapes=joinHeatingStrips(room,group,{...look,spacing:pitch});
+    const length=shapes.reduce((sum,p)=>sum+(p.length===4?Math.abs(p[1][0]-p[0][0]):Math.PI*pitch/2),0);
     return {shapes:shapes.map(p=>p.map(rotate)),length};
   });
   return {circuits,splits};

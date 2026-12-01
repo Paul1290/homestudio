@@ -35,7 +35,7 @@ URL_BASE = "/neonplan3d_static"
 MAIN_BUNDLE = "neonplan3d.js"
 PANEL_URL_PATH = "neonplan3d"
 PANEL_COMPONENT = "neonplan3d-panel"
-PANEL_ICON = "mdi:floor-plan"
+PANEL_ICON = "mdi:home-analytics"
 PANEL_TITLE = "NeonPlan 3D"
 
 # a plan was saved (its revision and id), and the list of plans changed
