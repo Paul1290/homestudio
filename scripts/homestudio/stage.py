@@ -65,6 +65,18 @@ def stage(destination):
         source = voice.read_text(encoding="utf-8")
         source = source.replace("(haus|neonplan|neon plan)", "(homestudio|home studio)").replace("(house|neonplan|neon plan)", "(homestudio|home studio)")
         voice.write_text(source, encoding="utf-8")
+        # No activation, shop requests or paid preview downloads in the independent alpha.
+        license_file = backend / "license.py"
+        source = license_file.read_text(encoding="utf-8")
+        for old, new in (
+            ('    # the shop answers an add-on', '    # the shop answers an add-on'),
+            ('    session = async_get_clientsession(hass)\n    headers = {"User-Agent": await _user_agent_of(hass)}', '    raise LicenseError("shop_error", "HomeStudio alpha: shop disabled")\n    session = async_get_clientsession(hass)\n    headers = {"User-Agent": await _user_agent_of(hass)}'),
+            ('    now = time.time()\n    if _previews["data"]', '    return {"base": None, "packs": [], "items": []}\n    now = time.time()\n    if _previews["data"]'),
+        ):
+            if source.count(old) != 1:
+                raise RuntimeError("Shop implementation changed; review required")
+            source = source.replace(old, new)
+        license_file.write_text(source, encoding="utf-8")
         manifest = backend / "manifest.json"
         data = json.loads(manifest.read_text())
         data.update(domain="homestudio", name="HomeStudio", version="0.1.0", codeowners=["@Paul1290"], documentation="https://github.com/Paul1290/homestudio", issue_tracker="https://github.com/Paul1290/homestudio/issues")
