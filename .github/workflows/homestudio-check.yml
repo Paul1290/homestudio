@@ -37,6 +37,17 @@ jobs:
         run: cd "$RUNNER_TEMP/homestudio-stage/frontend" && npm run build
       - name: Verify generated bundle
         run: test -s "$RUNNER_TEMP/homestudio-stage/custom_components/homestudio/frontend/homestudio.js"
+      - name: Run frontend unit tests
+        run: cd "$RUNNER_TEMP/homestudio-stage/frontend" && npm test
+      - name: Package experimental integration
+        run: |
+          cd "$RUNNER_TEMP/homestudio-stage"
+          cp LICENSE custom_components/homestudio/LICENSE
+          python -m zipfile -c "$RUNNER_TEMP/homestudio-experimental.zip" custom_components/homestudio NOT_FOR_INSTALLATION.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homestudio-experimental
+          path: ${{ runner.temp }}/homestudio-experimental.zip
       - uses: actions/upload-artifact@v4
         with:
           name: homestudio-namespace-audit
