@@ -844,7 +844,12 @@ export class Floorplan3dPanel extends LitElement {
         ${this._micProbe && this.hass ? html`<fp3d-mic-probe .hass=${this.hass} .building=${b} @close=${() => ((this._micProbe = false), micProbeDone())}></fp3d-mic-probe>` : nothing}
         ${(this._clean || this.phoneOn) && this._mode === "view" ? nothing : html`<header class="fp3d-header">
           <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
-          <h1>NeonPlan 3D</h1>
+          <h1 style="display:flex;align-items:center;gap:9px"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" style="flex:none">
+            <rect x="1" y="1" width="30" height="30" rx="8" fill="#102b3c" stroke="#38d9ef" stroke-opacity=".5"/>
+            <path d="M6 15 16 6l10 9M9 13v13h14V13" fill="none" stroke="#38d9ef" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M12 22v-5l4-3 4 3v5" fill="none" stroke="#ffb05b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="12" cy="22" r="1.8" fill="#ffb05b"/><circle cx="20" cy="22" r="1.8" fill="#ffb05b"/><circle cx="16" cy="14" r="1.8" fill="#ffb05b"/>
+          </svg>NeonPlan 3D</h1>
           ${this.data.plans.length > 1 || (this.isAdmin && this.data.plans.length > 0)
             ? html`<fp3d-plan-picker
                 .hass=${this.hass}
