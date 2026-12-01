@@ -82,7 +82,7 @@ def stage(destination):
         license_file.write_text(source, encoding="utf-8")
         manifest = backend / "manifest.json"
         data = json.loads(manifest.read_text())
-        data.update(domain="homestudio", name="HomeStudio", version="0.2.4", codeowners=["@Paul1290"], documentation="https://github.com/Paul1290/homestudio", issue_tracker="https://github.com/Paul1290/homestudio/issues")
+        data.update(domain="homestudio", name="HomeStudio", version="0.2.5", codeowners=["@Paul1290"], documentation="https://github.com/Paul1290/homestudio", issue_tracker="https://github.com/Paul1290/homestudio/issues")
         manifest.write_text(json.dumps(data, indent=2) + "\n")
         # Never ship this experimental output before reviewing telemetry,
         # external endpoints, intent collisions and generated frontend bundles.
