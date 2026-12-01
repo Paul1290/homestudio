@@ -750,6 +750,8 @@ export const PET_FURS_OF: Record<Pet["kind"], readonly string[]> = {
 export const DOG_BREEDS = ["dachshund", "pug", "terrier", "labrador", "shepherd"] as const;
 
 export interface BuildingSettings extends StylePlan {
+  /** HomeStudio's own room heating display, independent of optional modules. */
+  homestudio_heating?: { mode: "surface" | "loops" | "off"; entities: Record<string, string> };
   /** The outside of the house in the homely styles ("#rrggbb", null = like the walls). */
   facade_color?: string | null;
   /** Own styles: built-in ones adjusted and named (listed with the others everywhere). */

@@ -111,6 +111,7 @@ const GRID_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" s
 const GRID_OFF_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/><path d="M3 3l18 18"/></svg>';
 import { STAGE, type Theme } from "../themes.ts";
 import { allStyles, resolveStyle, setCustomStyles, styleById, styleFromText, type StyleDef } from "../looks.ts";
+import { heatingStrips } from "../homestudio-dashboard/heating-loops.ts";
 import { HEAT_SCALES, heatColor, heatGradient, roomValues, type HeatMode } from "../heatmap.ts";
 import { furnitureName } from "../furniture-names.ts";
 import { fetchImage, MAIN_PLAN, saveBuilding } from "../api.ts";
@@ -1316,6 +1317,7 @@ export class Fp3dView3d extends LitElement {
         warnings: this.alertSrc ? alertEntities(this.alertSrc) : [],
         weatherEntityId: this.weatherEntityId,
       });
+      this.watched = [...new Set([...this.watched, ...Object.values(b.settings.homestudio_heating?.entities ?? {})])];
       if (anyModule()) this.watched = [...new Set([...this.watched, ...moduleWatched(this.sceneHost(hass, b))])];
       // the helper that picks the style: its change alone redraws the house (#1170)
       const styleHelper = this.styleEntity || b.settings.style_entity;
@@ -1810,6 +1812,16 @@ export class Fp3dView3d extends LitElement {
     v.setPipes(pool.tubes);
     v.setPatches([
       ...this.scene.filter((p): p is Extract<ScenePiece, { kind: "patch" }> => p.kind === "patch").map((p) => ({ floorId: p.floorId, points: p.points, y: p.y, color: p.color, opacity: this.dimmed ? p.opacity * 0.4 : p.opacity, ...(p.glow ? { glow: true } : {}) })),
+      ...b.floors.flatMap(floor => floor.rooms.flatMap(room => {
+        const cfg = b.settings.homestudio_heating;
+        const id = cfg?.entities[room.id];
+        if (!cfg || cfg.mode === "off" || !id || room.outdoor) return [];
+        const state = hass.states[id];
+        const active = id.startsWith("climate.") ? state?.attributes.hvac_action === "heating" : heatSensorOn(hass, id) === true;
+        if (!active) return [];
+        const polygons = cfg.mode === "loops" ? heatingStrips(room.points) : [room.points];
+        return polygons.map(points => ({ floorId: floor.id, points, y: 0.025, color: [1, 0.32, 0.055] as [number, number, number], opacity: this.dimmed ? 0.25 : cfg.mode === "loops" ? 0.9 : 0.45, glow: true }));
+      })),
       ...lawnSnow(b, snow),
     ]);
     const roomSensors = SHOW_PRESENCE ? personsInRooms(hass, b) : [];
@@ -5891,6 +5903,26 @@ export class Fp3dView3d extends LitElement {
         ${gpuSafeMode(GUARD_VERSION) ? html`<p class="fp3d-set-note">${t("gpu_safe_note")}</p>` : nothing}
         ${check("sun_patches", st.sun_patches !== false, (v) => ({ sun_patches: v }))}
         ${this.renderGlassSize(t, admin, st)}
+        <h4>HomeStudio · Fußbodenheizung</h4>
+        <label class="fp3d-set-field">Darstellung
+          <select ?disabled=${!admin} @change=${(e: Event) => this.setPlanSettings({ homestudio_heating: { entities: st.homestudio_heating?.entities ?? {}, mode: (e.target as HTMLSelectElement).value as "surface" | "loops" | "off" } })}>
+            <option value="surface" ?selected=${(st.homestudio_heating?.mode ?? "surface") === "surface"}>Fläche</option>
+            <option value="loops" ?selected=${st.homestudio_heating?.mode === "loops"}>Heizleitungen</option>
+            <option value="off" ?selected=${st.homestudio_heating?.mode === "off"}>Aus</option>
+          </select>
+        </label>
+        <p class="fp3d-set-note">Je Raum eine Heizungs-Entität wählen (Thermostat, Schalter oder Statussensor).</p>
+        ${b.floors.flatMap(floor => floor.rooms.map(room => html`<label class="fp3d-set-field">${floor.name} · ${room.name}
+          <select ?disabled=${!admin} @change=${(e: Event) => {
+            const cfg = this.building?.settings.homestudio_heating;
+            const entities = { ...cfg?.entities };
+            const id = (e.target as HTMLSelectElement).value;
+            if (id) entities[room.id] = id; else delete entities[room.id];
+            this.setPlanSettings({ homestudio_heating: { mode: cfg?.mode ?? "surface", entities } });
+          }}>
+            <option value="" ?selected=${!st.homestudio_heating?.entities[room.id]}>Nicht zugeordnet</option>
+            ${Object.keys(hass.states).filter(id => /^(climate|switch|binary_sensor|sensor)\./.test(id) || id === st.homestudio_heating?.entities[room.id]).sort().map(id => html`<option value=${id} ?selected=${st.homestudio_heating?.entities[room.id] === id}>${id}</option>`)}
+          </select></label>`))}
         <h4>${t("view_settings_control")}</h4>
         ${check("tap_in_room", !!st.tap_in_room, (v) => ({ tap_in_room: v }), "tap_in_room_hint")}
         ${check("right_click_back", !!st.right_click_back, (v) => ({ right_click_back: v }), "right_click_back_hint")}
