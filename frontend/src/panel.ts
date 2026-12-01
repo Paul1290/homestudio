@@ -1,3 +1,4 @@
+import { heatingLook, heatingCircuitLayout } from "./homestudio-dashboard/heating-loops.ts";
 // Sidebar page: 3D view and editor.
 
 import { formatImperial, lengthUnit, parseLength } from "./units.ts";
@@ -49,7 +50,7 @@ import type { FloorStack, Quality, WallMode } from "./viewer/viewer3d.ts";
 /** The corners of the clock, as arrows in the view menu (the full name is the button's title). */
 const CLOCK_ARROW: Record<Exclude<ClockPos, "off">, string> = { tl: "↖", tr: "↗", bl: "↙", br: "↘" };
 
-type Mode = "view" | "editor" | "extensions";
+type Mode = "view" | "editor" | "extensions" | "heat" | "energy";
 
 /** View preferences belong to the device (a wall tablet wants other settings than a desktop). */
 const prefs = {
@@ -653,11 +654,11 @@ export class Floorplan3dPanel extends LitElement {
    * To the editor with a topic of ⚙ Settings open: the extensions page's fun packs button, the dashboard card dialog's
    * link to a card template (the editor may still be loading).
    */
-  private openFunSettings(topic: "fun" | "cards" | "plans" = "fun", template: string | null = null): void {
+  private openFunSettings(topic: "fun" | "cards" | "plans" | "house" = "fun", template: string | null = null): void {
     this.setMode("editor");
     let tries = 0;
     const open = () => {
-      const ed = this.renderRoot.querySelector("fp3d-editor") as (HTMLElement & { openSettings?(topic: "fun" | "cards" | "plans", template?: string | null): void }) | null;
+      const ed = this.renderRoot.querySelector("fp3d-editor") as (HTMLElement & { openSettings?(topic: "fun" | "cards" | "plans" | "house", template?: string | null): void }) | null;
       if (ed?.openSettings) ed.openSettings(topic, template);
       else if (tries++ < 60) setTimeout(open, 100);
     };
@@ -883,6 +884,9 @@ export class Floorplan3dPanel extends LitElement {
             ? html`<div class="fp3d-seg" role="tablist">
                 <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>${this.t("view")}</button>
                 <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>${this.t("editor")}</button>
+                <button role="tab" aria-pressed=${this._mode==="heat"} @click=${()=>this.setMode("heat")}>WärmeStudio</button>
+                <button role="tab" aria-pressed=${this._mode==="energy"} @click=${()=>this.setMode("energy")}>EnergieStudio</button>
+                <button @click=${()=>this.openFunSettings("house")}>Einstellungen</button>
                 ${SHOW_UPSTREAM_SHOP ? html`                <button role="tab" class="fp3d-tab-ext" aria-pressed=${this._mode === "extensions"} @click=${() => this.setMode("extensions")}>
                   ✦ ${this.t("ext_tab")}${this._readyPacks
                     ? html`<span class="fp3d-badge" title=${this.t("ext_badge_ready_hint")}>⬇ ${this.t("ext_badge_ready", { n: this._readyPacks })}</span>`
@@ -1111,6 +1115,8 @@ export class Floorplan3dPanel extends LitElement {
         ${b
           ? this._mode === "editor" && this.isAdmin
             ? this.renderEditor(b)
+            : this._mode === "heat" || this._mode === "energy"
+              ? this.renderStudio(b,this._mode)
             : this._mode === "extensions" && this.isAdmin
               ? this.renderExtensions()
               : this.renderView(this._site ? (this.siteBuilding() ?? b) : b)
@@ -1223,6 +1229,27 @@ export class Floorplan3dPanel extends LitElement {
       @offers-seen=${() => (this._newOffers = 0)}
       @packs-ready=${(e: CustomEvent<number>) => (this._readyPacks = e.detail)}
     ></fp3d-extensions>`;
+  }
+
+  /** Initial independent studio pages; no paid pack is required. */
+  private renderStudio(b: Building, mode: "heat"|"energy") {
+    const legacy=b.settings.homestudio_heating;
+    const rooms=b.floors.flatMap(f=>f.rooms.map(room=>({floor:f.name,room,cfg:heatingLook(room.heating??{mode:legacy?.mode??"surface",entity:legacy?.entities[room.id]??null})}))).filter(x=>!x.room.outdoor&&x.cfg.mode!=="off"&&(x.cfg.entity||x.cfg.circuitEntities?.some(Boolean)));
+    const energyEntities=[...new Set(b.floors.flatMap(f=>f.placements.map(p=>p.entity_id)))].filter(id=>{const state=this.hass?.states[id];return ["power","energy","battery"].includes(String(state?.attributes.device_class));});
+    return html`<section class="fp3d-body" style="overflow:auto;padding:20px;box-sizing:border-box">
+      <h2 style="margin-top:0">${mode==="heat"?"WärmeStudio":"EnergieStudio"}</h2>
+      <p>Aktueller Gebäudeplan · Erste Übersicht</p>
+      ${mode==="heat"?html`<p>${rooms.length} konfigurierte Heizungsräume</p>
+        ${rooms.length?rooms.map(({floor,room,cfg})=>html`<div style="border:1px solid var(--fp3d-line);border-radius:10px;padding:12px;margin:10px 0">
+          <b>${room.name}</b> · ${floor}<p>${cfg.mode==="loops"?`${cfg.circuitCount??1} Heizkreise · ca. ${Math.round(heatingCircuitLayout(room.points,cfg).circuits.reduce((n,c)=>n+c.length,0))} m Rohr`:"Flächendarstellung"}</p>
+          ${Array.from({length:cfg.mode==="loops"?cfg.circuitCount??1:1},(_,i)=>{const id=cfg.circuitEntities?.[i]??cfg.entity;const st=id?this.hass?.states[id]:undefined;return html`<div>Kreis ${i+1}: ${id?entityName(this.hass,id):"Keine Entität"} · ${st?.attributes.hvac_action??st?.state??"–"}</div>`;})}
+        </div>`):html`<p>Im Raumeditor Heizungsentitäten und Heizkreise zuordnen.</p>`}
+      `:html`<p>Platzierte Energie- und Leistungssensoren</p>
+        ${energyEntities.length?energyEntities.map(id=>html`<div style="border:1px solid var(--fp3d-line);border-radius:10px;padding:12px;margin:10px 0"><b>${entityName(this.hass,id)}</b> · ${this.hass?.states[id]?.state??"–"} ${this.hass?.states[id]?.attributes.unit_of_measurement??""}</div>`):html`<p>Keine passenden platzierten Sensoren gefunden.</p>`}
+      `}
+      <button class="fp3d-btn" @click=${()=>this.setMode("editor")}>Zum Editor</button>
+      <p style="opacity:.7">Anlageneditor und frei gestaltbare Übersichten folgen in weiteren Versionen.</p>
+    </section>`;
   }
 
   private renderEditor(b: Building) {
@@ -1545,7 +1572,7 @@ export class Floorplan3dPanel extends LitElement {
           >
             ${this.t("room_names_short")}
           </button>
-          <button
+          ${SHOW_UPSTREAM_SHOP || hasFeature("camera_cockpit") ? html`          <button
             class="fp3d-chip"
             aria-pressed=${this._trail}
             title=${this.t("trail_hint")}
@@ -1555,16 +1582,16 @@ export class Floorplan3dPanel extends LitElement {
             }}
           >
             ${hasFeature("camera_cockpit") ? "" : "🔒 "}${this.t("trail_short")}
-          </button>
-          <button
+          </button>` : nothing}
+          ${SHOW_UPSTREAM_SHOP || hasFeature("camera_cockpit") ? html`          <button
             class="fp3d-chip"
             aria-pressed=${this._cameraWall}
             title=${this.t("camera_wall_hint")}
             @click=${() => (this._cameraWall = !this._cameraWall)}
           >
             ${hasFeature("camera_cockpit") ? "" : "🔒 "}${this.t("cameras_short")}
-          </button>
-          <button
+          </button>` : nothing}
+          ${SHOW_UPSTREAM_SHOP || hasFeature("weather") ? html`          <button
             class="fp3d-chip"
             aria-pressed=${this._weather}
             title=${this.t("weather_hint")}
@@ -1574,13 +1601,13 @@ export class Floorplan3dPanel extends LitElement {
             }}
           >
             ${hasFeature("weather") ? "" : "🔒 "}${this.t("weather_short")}
-          </button>
+          </button>` : nothing}
                   </div>`
               : nothing}
           </div>
-          <button class="fp3d-chip fp3d-tt-chip" aria-pressed=${tt} title=${this.t("tt_hint")} @click=${() => this.toggleTimeTravel()}>
+          ${SHOW_UPSTREAM_SHOP || hasFeature("time_travel") ? html`          <button class="fp3d-chip fp3d-tt-chip" aria-pressed=${tt} title=${this.t("tt_hint")} @click=${() => this.toggleTimeTravel()}>
             ${hasFeature("time_travel") ? "⏪" : "🔒"} ${this.t("tt_chip")}
-          </button>
+          </button>` : nothing}
           ${this._roomId || (this._floorId && b.floors.length > 1)
             ? html`<button class="fp3d-chip" @click=${() => this.back()}>${this.t("back")}</button>`
             : nothing}
