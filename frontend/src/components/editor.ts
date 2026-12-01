@@ -419,6 +419,7 @@ export class Fp3dEditor extends LitElement {
     _surrBusy: { state: true },
     _surrError: { state: true },
     _surrRadius: { state: true },
+    _surrPickView: { state: true },
     _sidePinned: { state: true },
     _sideMin: { state: true },
     _sideOpen: { state: true },
@@ -545,6 +546,8 @@ export class Fp3dEditor extends LitElement {
   private declare _surrBusy: boolean;
   private declare _surrError: string | null;
   private declare _surrRadius: number;
+  private declare _surrPickView: { x: number; z: number; span: number; plan: string | null | undefined } | undefined;
+  private surrPickDrag: { pointer: number; x: number; y: number; startX: number; startZ: number; span: number; index: number | null; moved: boolean } | null = null;
   /** Sidebar beside the 3D pane: pinned open always, or folded to a strip while nothing is selected. */
   private declare _sidePinned: boolean;
   /** The sidebar folded to a narrow strip beside the plan (more room to move furniture); remembered per browser. */
@@ -14856,8 +14859,18 @@ export class Fp3dEditor extends LitElement {
     const mid = planMiddle(this._doc);
     if (!mid) return nothing;
     const north = this._doc.settings.north ?? 0;
-    const span = 70;
-    const [x0, z0] = [mid[0] - span / 2, mid[1] - span / 2];
+    const maxSpan = Math.max(70, s.radius * 2);
+    const saved = this._surrPickView;
+    const view = saved && saved.plan === this.planId ? saved : {x: 0, z: 0, span: 70, plan: this.planId};
+    const span = Math.max(8, Math.min(maxSpan, view.span));
+    const [x0, z0] = [mid[0] + view.x - span / 2, mid[1] + view.z - span / 2];
+    const setView = (x: number, z: number, width: number) => {
+      this._surrPickView = {x, z, span: width, plan: this.planId};
+    };
+    const zoom = (factor: number, u = 0.5, v = 0.5) => {
+      const next = Math.max(8, Math.min(maxSpan, span * factor));
+      setView(view.x + (u - 0.5) * (span - next), view.z + (v - 0.5) * (span - next), next);
+    };
     // whether a line or outline reaches into the picture (a long street has its ends far outside)
     const near = (ring: Vec2[]) => {
       const q = ring.map((p) => mapToPlan(s, north, p));
@@ -14878,12 +14891,49 @@ export class Fp3dEditor extends LitElement {
         if (!sur.hide.length) delete sur.hide;
         if (!sur.show.length) delete sur.show;
       });
-    return html`<svg class="fp3d-osm-pick" viewBox="${x0} ${z0} ${span} ${span}" role="img" aria-label=${this.t("surround_pick")}>
+    return html`<div class="fp3d-actions fp3d-map-controls">
+      <button class="fp3d-btn" title="Vergrößern" aria-label="Karte vergrößern" ?disabled=${span<=8} @click=${()=>zoom(0.8)}>＋</button>
+      <button class="fp3d-btn" title="Verkleinern" aria-label="Karte verkleinern" ?disabled=${span>=maxSpan} @click=${()=>zoom(1.25)}>−</button>
+      <button class="fp3d-btn" @click=${()=>setView(0,0,Math.min(70,maxSpan))}>Zentrieren</button>
+      <button class="fp3d-btn" @click=${()=>setView(0,0,maxSpan)}>Gesamtansicht</button>
+      <span class="fp3d-sub">${Math.round(span)} m</span>
+    </div>
+    <p class="fp3d-sub">Mausrad zum Zoomen, Karte ziehen zum Verschieben, Gebäude anklicken zum Ein- oder Ausblenden.</p>
+    <svg class="fp3d-osm-pick" viewBox="${x0} ${z0} ${span} ${span}" role="group" aria-label=${this.t("surround_pick")}
+      @wheel=${(e: WheelEvent)=>{
+        e.preventDefault();
+        const rect=(e.currentTarget as SVGSVGElement).getBoundingClientRect();
+        if(rect.width>0 && rect.height>0) zoom(e.deltaY<0?0.8:1.25,(e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height);
+      }}
+      @pointerdown=${(e: PointerEvent)=>{
+        if(e.button!==0 || !e.isPrimary) return;
+        const svg=e.currentTarget as SVGSVGElement;
+        const index=(e.target as Element).closest("[data-osm-index]")?.getAttribute("data-osm-index");
+        this.surrPickDrag={pointer:e.pointerId,x:e.clientX,y:e.clientY,startX:view.x,startZ:view.z,span,index:index==null?null:Number(index),moved:false};
+        svg.setPointerCapture(e.pointerId);
+      }}
+      @pointermove=${(e: PointerEvent)=>{
+        const d=this.surrPickDrag;
+        if(!d || d.pointer!==e.pointerId) return;
+        const dx=e.clientX-d.x,dy=e.clientY-d.y;
+        if(!d.moved && Math.hypot(dx,dy)<5) return;
+        d.moved=true;
+        const rect=(e.currentTarget as SVGSVGElement).getBoundingClientRect();
+        if(rect.width>0 && rect.height>0) setView(d.startX-dx*d.span/rect.width,d.startZ-dy*d.span/rect.height,d.span);
+      }}
+      @pointerup=${(e: PointerEvent)=>{
+        const d=this.surrPickDrag;
+        if(!d || d.pointer!==e.pointerId) return;
+        this.surrPickDrag=null;
+        if(!d.moved && d.index!==null && this.isAdmin && Math.hypot(e.clientX-d.x,e.clientY-d.y)<5) toggle(d.index);
+      }}
+      @pointercancel=${()=>{this.surrPickDrag=null;}}
+      @lostpointercapture=${()=>{this.surrPickDrag=null;}}>
       ${s.ways.filter((w) => near(w.p)).map((w) => svg`<polyline class=${`fp3d-osm-w fp3d-osm-${w.k}`} points=${pts(w.p)} stroke-width=${Math.max(0.6, w.w)} />`)}
       ${(gf?.rooms ?? []).filter((r) => !r.outdoor).map((r) => svg`<polygon class="fp3d-osm-room" points=${r.points.map((q) => q.join(",")).join(" ")} />`)}
       ${s.buildings.map((b, i) =>
         near(b.p)
-          ? svg`<polygon class=${hidden.has(i) ? "fp3d-osm-own" : "fp3d-osm-b"} points=${pts(b.p)} @click=${() => this.isAdmin && toggle(i)}><title>${this.t(hidden.has(i) ? "surround_pick_show" : "surround_pick_hide")}</title></polygon>`
+          ? svg`<polygon class=${hidden.has(i) ? "fp3d-osm-own" : "fp3d-osm-b"} points=${pts(b.p)} data-osm-index=${i} tabindex=${this.isAdmin?0:-1} role="button" aria-pressed=${hidden.has(i)} @keydown=${(e: KeyboardEvent)=>{if(this.isAdmin&&(e.key==="Enter"||e.key===" ")){e.preventDefault();toggle(i);}}}><title>${this.t(hidden.has(i) ? "surround_pick_show" : "surround_pick_hide")}</title></polygon>`
           : nothing,
       )}
     </svg>`;
@@ -17854,11 +17904,17 @@ export class Fp3dEditor extends LitElement {
       .fp3d-osm-pick {
         display: block;
         width: 100%;
-        max-width: 360px;
+        max-width: 640px;
         aspect-ratio: 1;
         border-radius: 8px;
         background: #0a0e1c;
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
       }
+      .fp3d-osm-pick:active { cursor: grabbing; }
+      .fp3d-map-controls { flex-wrap: wrap; align-items: center; }
+      .fp3d-osm-pick polygon:focus-visible { outline: none; stroke: #37e0ff; stroke-width: 3px; }
       .fp3d-osm-pick polygon {
         vector-effect: non-scaling-stroke;
         cursor: pointer;
