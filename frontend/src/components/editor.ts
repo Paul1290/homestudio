@@ -420,6 +420,7 @@ export class Fp3dEditor extends LitElement {
     _surrError: { state: true },
     _surrRadius: { state: true },
     _surrPickView: { state: true },
+    _heatingOverlay: { state: true },
     _sidePinned: { state: true },
     _sideMin: { state: true },
     _sideOpen: { state: true },
@@ -546,6 +547,7 @@ export class Fp3dEditor extends LitElement {
   private declare _surrBusy: boolean;
   private declare _surrError: string | null;
   private declare _surrRadius: number;
+  private declare _heatingOverlay: boolean;
   private declare _surrPickView: { x: number; z: number; span: number; plan: string | null | undefined } | undefined;
   private surrPickDrag: { pointer: number; x: number; y: number; startX: number; startZ: number; span: number; index: number | null; moved: boolean } | null = null;
   /** Sidebar beside the 3D pane: pinned open always, or folded to a strip while nothing is selected. */
@@ -920,6 +922,7 @@ export class Fp3dEditor extends LitElement {
     this._settingsNav = false;
     this._toolOpen = null;
     this._viewMenu = false;
+    try { this._heatingOverlay = localStorage.getItem("neonplan3d.heatingOverlay") === "1"; } catch { this._heatingOverlay = false; }
     this._draft = [];
     this._outdoorFree = false;
     this._outdoorType = "lawn";
@@ -6010,6 +6013,7 @@ export class Fp3dEditor extends LitElement {
         <button aria-pressed=${this._split} title=${this.t("split_3d_hint")} @click=${() => (close(), this.toggleSplit())}>${this.t("split_3d")}</button>
         <button aria-pressed=${this._wallPick} title=${this.t("wall_view_open")} @click=${(e: Event) => (close(), this.toggleWallPick(e.currentTarget as HTMLElement))}>${this.t("wall_view")}</button>
         <button title=${this.t("fit_hint")} @click=${() => (close(), this.fit())}>${this.t("fit")}</button>
+        <button aria-pressed=${!!this._heatingOverlay} title="Heizkreise im Grundriss anzeigen" @click=${()=>{this._heatingOverlay=!this._heatingOverlay;try{localStorage.setItem("neonplan3d.heatingOverlay",this._heatingOverlay?"1":"0");}catch{}}}>♨ Heizkreise</button>
       </div>
       ${this.renderSettingsMenu(close)}`;
   }
@@ -6043,8 +6047,8 @@ export class Fp3dEditor extends LitElement {
         label: this.t("settings_group_house"),
         topics: [topic("plans", this.t("plans_title")), topic("house", this.t("settings_house")), topic("terrain", this.t("terrain")), topic("surroundings", this.t("surround")), topic("backdrop", this.t("backdrop"))],
       },
-      { label: this.t("settings_group_look"), topics: [topic("styles", this.t("styles_title")), topic("weather", this.t("settings_weather")), topic("favorites", this.t("favorites"))] },
-      { label: this.t("settings_group_screens"), topics: [topic("cards", this.t("card_templates")), topic("director", this.t("card_director"))] },
+      { label: this.t("settings_group_look"), topics: [topic("styles", this.t("styles_title")), ...(SHOW_UPSTREAM_SHOP || hasFeature("weather") ? [topic("weather", this.t("settings_weather"))] : []), topic("favorites", this.t("favorites"))] },
+      { label: this.t("settings_group_screens"), topics: [topic("cards", this.t("card_templates")), ...(SHOW_UPSTREAM_SHOP || hasFeature("camera_cockpit") ? [topic("director", this.t("card_director"))] : [])] },
       {
         label: this.t("settings_group_extensions"),
         topics: [...(SHOW_UPSTREAM_SHOP ? [topic("modules", this.t("settings_modules")), topic("fun", this.t("fun_title"))] : []), topic("voice", this.t("voice"), false), ...(released("locate") ? [topic("locate", this.t("locate"))] : [])],
@@ -6075,7 +6079,7 @@ export class Fp3dEditor extends LitElement {
   }
 
   /** Opens a topic of ⚙ Settings as its dialog (the extensions page sends people to the fun packs). */
-  openSettings(topic: "fun" | "cards" | "plans", template: string | null = null): void {
+  openSettings(topic: "fun" | "cards" | "plans" | "house", template: string | null = null): void {
     this._settingsDialog = topic;
     this.openTemplate = template;
   }
@@ -10623,6 +10627,7 @@ export class Fp3dEditor extends LitElement {
         const pts = r.points.map((p) => this.toScreen(p).join(",")).join(" ");
         return svg`<polygon data-room=${r.id} class=${r.id === this._roomId ? "fp3d-room fp3d-room-sel" : "fp3d-room"} points=${pts} />`;
       })}</g>
+      ${this._heatingOverlay ? this.renderHeatingOverlay(floor) : nothing}
       ${this.renderEdgeHighlight()}
       <g pointer-events="none">${floor.rooms.map((r) => {
         const [cx, cy] = this.toScreen(labelPoint(r));
@@ -10635,6 +10640,18 @@ export class Fp3dEditor extends LitElement {
           <text class="fp3d-room-area" x=${cx} y=${cy + 14}>${this.area(polygonArea(r.points))}</text>${grip}`;
       })}</g>
     `;
+  }
+
+  /** Shared preview geometry: the same circuit layout as the room inspector and 3D. */
+  private renderHeatingOverlay(floor: Floor) {
+    const legacy = this._doc.settings.homestudio_heating;
+    const palette = ["#ff782e","#48c9f0","#c194ff","#8bd66d","#ffd15c","#ff6ba8","#62e1c4","#d5a676","#7895ff","#e8e8ec","#cae66a","#f09191"];
+    return svg`<g pointer-events="none">${floor.rooms.map(room=>{
+      const cfg=heatingLook(room.heating??{mode:legacy?.mode??"surface",entity:legacy?.entities[room.id]??null});
+      if(room.outdoor || cfg.mode!=="loops") return nothing;
+      const layout=heatingCircuitLayout(room.points,cfg);
+      return svg`<g>${layout.circuits.map((c,i)=>c.shapes.map(p=>svg`<polygon points=${p.map(q=>this.toScreen(q).join(",")).join(" ")} fill=${layout.circuits.length===1?cfg.color:palette[i%palette.length]} opacity=${cfg.brightness} stroke="none"/>`))}</g>`;
+    })}</g>`;
   }
 
   /** Where the handle of a room's name sits on screen: left of the name. */
@@ -12523,7 +12540,7 @@ export class Fp3dEditor extends LitElement {
     return html`<details class="fp3d-section">
       <summary>🎬 ${this.t("director")}</summary>
       <p class="fp3d-sub">${this.t("director_hint")}</p>
-      ${pro ? nothing : html`<p class="fp3d-sub">🔒 ${this.t("pro_feature_camera_cockpit")}</p>`}
+      ${pro || !SHOW_UPSTREAM_SHOP ? nothing : html`<p class="fp3d-sub">🔒 ${this.t("pro_feature_camera_cockpit")}</p>`}
       <div class="fp3d-form">
         ${check("director_here", here, (on) => {
           setDirectorHere(on);
