@@ -52,6 +52,15 @@ START_VIEW_SCHEMA = vol.Schema(
 
 ROOM_SCHEMA = vol.Schema(
     {
+        vol.Optional("heating"): vol.Any(None, {
+            vol.Required("mode"): vol.In("surface loops off".split()),
+            vol.Required("entity"): vol.Any(None, vol.All(str, vol.Length(max=255))),
+            vol.Required("spacing"): vol.All(vol.Coerce(float), vol.Range(min=0.08, max=0.6)),
+            vol.Required("width"): vol.All(vol.Coerce(float), vol.Range(min=0.005, max=0.06)),
+            vol.Required("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
+            vol.Required("brightness"): vol.All(vol.Coerce(float), vol.Range(min=0.05, max=1)),
+            vol.Required("direction"): vol.In(["horizontal", "vertical"]),
+        }),
         # room climate read from chosen sensors (None = automatic, "none" = no value)
         vol.Optional("climate", default=None): vol.Any(
             None,
