@@ -44,6 +44,11 @@ export interface HeatingLook {
   color: string;
   brightness: number;
   direction: "horizontal" | "vertical";
+  circuitCount?: number;
+  /** Manual split positions, normalized along the axis perpendicular to the pipe runs. */
+  circuitSplits?: number[] | null;
+  /** An optional entity per circuit; null inherits the room entity. */
+  circuitEntities?: (string | null)[];
 }
 
 export const DEFAULT_HEATING: HeatingLook = {
@@ -57,6 +62,8 @@ export function heatingLook(value?: Partial<HeatingLook> | null): HeatingLook {
   v.spacing = n(v.spacing, 0.18, 0.08, 0.6);
   v.width = n(v.width, 0.025, 0.005, Math.min(0.06, v.spacing/3));
   v.brightness = n(v.brightness, 0.9, 0.05, 1);
+  v.circuitCount = Math.round(n(v.circuitCount ?? 1, 1, 1, 12));
+  if (!validCircuitSplits(v.circuitSplits, v.circuitCount)) v.circuitSplits = null;
   if (!/^#[0-9a-f]{6}$/i.test(v.color)) v.color = DEFAULT_HEATING.color;
   return v;
 }
@@ -65,14 +72,74 @@ export function heatingRgb(hex: string): [number, number, number] {
   return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255) as [number,number,number];
 }
 
-/** Decorative serpentine runs. Join adjacent spans only where the entire bend fits.
- * Concave rooms may have separate loops, rather than crossing a wall.
+export function validCircuitSplits(splits: number[] | null | undefined, count: number): splits is number[] {
+  return Array.isArray(splits) && splits.length === count-1 && splits.every((v,i)=>Number.isFinite(v) && v>0 && v<1 && (i===0 || v>splits[i-1]));
+}
+export interface HeatingCircuit {
+  shapes: Point[][];
+  /** Visual centreline length, not an engineering calculation. */
+  length: number;
+}
+export interface HeatingCircuitLayout {
+  circuits: HeatingCircuit[];
+  splits: number[];
+}
+
+/** Divide parallel runs into adjacent bands with approximately equal pipe length.
+ * Manual splits are relative to the room's extent; bends never connect across bands.
  */
-export function heatingLoops(polygon: readonly Point[], options: Partial<HeatingLook> = {}): Point[][] {
+export function heatingCircuitLayout(polygon: readonly Point[], options: Partial<HeatingLook> = {}): HeatingCircuitLayout {
   const look = heatingLook(options);
+  const count = look.circuitCount ?? 1;
   const rotate = (p: Point): Point => look.direction === "vertical" ? [p[1],p[0]] : p;
   const room = polygon.map(rotate);
   const strips = heatingStrips(room, look.spacing, look.width);
+  if (!strips.length) return {circuits: Array.from({length:count},()=>({shapes:[],length:0})),splits:Array.from({length:count-1},(_,i)=>(i+1)/count)};
+  const min = Math.min(...room.map(p=>p[1])), max = Math.max(...room.map(p=>p[1]));
+  const span = max-min;
+  const rows: {y:number; length:number}[] = [];
+  for(const s of strips){
+    const y=(s[0][1]+s[2][1])/2;
+    const length=s[1][0]-s[0][0];
+    const last=rows[rows.length-1];
+    if(last && Math.abs(last.y-y)<1e-8) last.length+=length;
+    else rows.push({y,length});
+  }
+  let splits: number[];
+  if(validCircuitSplits(look.circuitSplits,count)) splits=[...look.circuitSplits];
+  else if(rows.length>=count){
+    splits=[];
+    const total=rows.reduce((sum,row)=>sum+row.length,0);
+    let cursor=0, sum=0;
+    for(let i=1;i<count;i++){
+      const target=total*i/count;
+      const limit=rows.length-(count-i);
+      // Each remaining circuit must receive at least one row when possible.
+      sum+=rows[cursor].length;cursor++;
+      while(cursor<limit && Math.abs(sum+rows[cursor].length-target)<Math.abs(sum-target)){sum+=rows[cursor].length;cursor++;}
+      splits.push(((rows[cursor-1].y+rows[cursor].y)/2-min)/span);
+    }
+    if(!validCircuitSplits(splits,count)) splits=Array.from({length:count-1},(_,i)=>(i+1)/count);
+  } else splits=Array.from({length:count-1},(_,i)=>(i+1)/count);
+  const groups: Point[][][]=Array.from({length:count},()=>[]);
+  for(const s of strips){
+    const y=((s[0][1]+s[2][1])/2-min)/span;
+    let i=0;while(i<splits.length && y>=splits[i])i++;
+    groups[i].push(s);
+  }
+  const circuits=groups.map(group=>{
+    const shapes=joinHeatingStrips(room,group,look);
+    const length=shapes.reduce((sum,p)=>sum+(p.length===4?Math.abs(p[1][0]-p[0][0]):Math.PI*look.spacing/2),0);
+    return {shapes:shapes.map(p=>p.map(rotate)),length};
+  });
+  return {circuits,splits};
+}
+
+export function heatingLoops(polygon: readonly Point[], options: Partial<HeatingLook> = {}): Point[][] {
+  return heatingCircuitLayout(polygon,options).circuits.flatMap(c=>c.shapes);
+}
+
+function joinHeatingStrips(room: Point[], strips: Point[][], look: HeatingLook): Point[][] {
   const half = look.width/2;
   const bends: Point[][] = [];
   const original = strips.map(s=>s.map(p=>[...p] as Point));
@@ -128,5 +195,5 @@ export function heatingLoops(polygon: readonly Point[], options: Partial<Heating
       bends.push(arc);used.add(j+":"+right);break;
     }
   }
-  return [...strips,...bends].map(p=>p.map(rotate));
+  return [...strips,...bends];
 }
