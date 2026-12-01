@@ -9,7 +9,7 @@ on:
       - 'frontend/**'
       - '.github/workflows/homestudio-check.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   staging:
     runs-on: ubuntu-latest
@@ -78,3 +78,34 @@ jobs:
         with:
           name: homestudio-namespace-audit
           path: ${{ runner.temp }}/homestudio-audit.json
+      - name: Publish HACS alpha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/homestudio-stage"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git worktree add --detach "$RUNNER_TEMP/hacs-main" origin/main
+          cd "$RUNNER_TEMP/hacs-main"
+          git rm -rf custom_components
+          mkdir -p custom_components
+          cp -a "$stage/custom_components/homestudio" custom_components/
+          printf '%s\n' '{"name":"HomeStudio","homeassistant":"2025.1.0","render_readme":true,"zip_release":true,"filename":"homestudio.zip"}' > hacs.json
+          printf '%s\n' '# HomeStudio' '' 'Experimental independent fork of NeonPlan 3D (MIT, Mastershort). Back up Home Assistant before testing. Parallel runtime operation is not yet verified. Upstream shop and telemetry disabled in this alpha.' > README.md
+          python - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          root = Path("custom_components/homestudio")
+          with zipfile.ZipFile(Path(os.environ["RUNNER_TEMP"])/"homestudio.zip","w",zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(root.rglob("*")):
+                  if p.is_file():
+                      z.write(p,p.relative_to(root).as_posix())
+              assert z.testzip() is None
+              assert "manifest.json" in z.namelist()
+          PY
+          git add custom_components hacs.json README.md
+          git diff --cached --quiet || git commit -m "Publish HomeStudio 0.1.0 HACS alpha"
+          git push origin HEAD:main
+          gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create v0.1.0 "$RUNNER_TEMP/homestudio.zip" --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "HomeStudio 0.1.0 Alpha" --notes "Experimental HACS integration. Backup required; runtime coexistence not yet tested." --prerelease
