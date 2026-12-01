@@ -44,7 +44,15 @@ jobs:
           cd "$RUNNER_TEMP/homestudio-stage"
           find custom_components/homestudio -type d -name __pycache__ -prune -exec rm -rf {} +
           cp LICENSE custom_components/homestudio/LICENSE
-          python -m zipfile -c "$RUNNER_TEMP/homestudio-experimental.zip" custom_components/homestudio NOT_FOR_INSTALLATION.txt
+          python - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          with zipfile.ZipFile(Path(os.environ["RUNNER_TEMP"]) / "homestudio-experimental.zip", "w", zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(Path("custom_components/homestudio").rglob("*")):
+                  if p.is_file():
+                      z.write(p, p.as_posix())
+              z.write("NOT_FOR_INSTALLATION.txt")
+          PY
       - name: Validate packaged integration
         run: |
           python - <<'PY'
