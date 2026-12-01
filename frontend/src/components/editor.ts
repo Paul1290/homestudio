@@ -911,7 +911,7 @@ export class Fp3dEditor extends LitElement {
     } catch {
       // no storage: the default width
     }
-    this._sideWidth = Math.min(640, Math.max(280, width));
+    this._sideWidth = Math.min(1000, Math.max(280, width));
     this._moduleMsg = null;
     this._settingsDialog = null;
     this._settingsNav = false;
@@ -11163,12 +11163,12 @@ export class Fp3dEditor extends LitElement {
     if (this.narrow) return nothing;
     const move = (e: PointerEvent) => {
       if (!this.sideDrag) return;
-      this._sideWidth = Math.min(640, Math.max(280, Math.round(this.sideDrag.width + (this.sideDrag.x - e.clientX))));
+      this._sideWidth = Math.min(1000, Math.max(280, Math.round(this.sideDrag.width + (this.sideDrag.x - e.clientX))));
     };
     const up = (e: PointerEvent) => {
       if (!this.sideDrag) return;
       this.sideDrag = null;
-      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
       try {
         localStorage.setItem("neonplan3d.sideWidth", String(this._sideWidth));
       } catch {
@@ -11177,9 +11177,18 @@ export class Fp3dEditor extends LitElement {
     };
     return html`<div
       class="fp3d-side-grip"
+      role="separator" aria-orientation="vertical" aria-label="Breite der Eigenschaften" tabindex="0"
       title=${this.t("side_resize")}
+      @keydown=${(e: KeyboardEvent) => {
+        if(e.key!=="ArrowLeft" && e.key!=="ArrowRight")return;
+        e.preventDefault();
+        const aside=this.renderRoot.querySelector<HTMLElement>(".fp3d-side-overlay, .fp3d-side:not(.fp3d-side-strip)");
+        this._sideWidth=Math.min(1000,Math.max(280,(aside?.getBoundingClientRect().width??this._sideWidth)+(e.key==="ArrowLeft"?32:-32)));
+        try{localStorage.setItem("neonplan3d.sideWidth",String(this._sideWidth));}catch{}
+      }}
       @pointerdown=${(e: PointerEvent) => {
-        this.sideDrag = { x: e.clientX, width: this._sideWidth };
+        const aside = this.renderRoot.querySelector<HTMLElement>(".fp3d-side-overlay, .fp3d-side:not(.fp3d-side-strip)");
+        this.sideDrag = { x: e.clientX, width: aside?.getBoundingClientRect().width ?? this._sideWidth };
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         e.preventDefault();
       }}
@@ -11200,11 +11209,11 @@ export class Fp3dEditor extends LitElement {
           : nothing}
       </aside>`;
     }
-    if (!folding) return html`<aside class="fp3d-side">${this.renderSideGrip()}${this.renderPinRow()}${this.renderSide(floor)}</aside>`;
+    if (!folding) return html`${this.renderSideGrip()}<aside class="fp3d-side">${this.renderPinRow()}${this.renderSide(floor)}</aside>`;
     // open over the 3D pane, so the pane keeps its size
     return html`<aside class="fp3d-side fp3d-side-strip"></aside>
+      ${this.renderSideGrip()}
       <aside class="fp3d-side fp3d-side-overlay">
-        ${this.renderSideGrip()}
         ${this.renderPinRow(true)}
         ${this.renderSide(floor)}
       </aside>`;
@@ -15119,7 +15128,8 @@ export class Fp3dEditor extends LitElement {
       .fp3d-editor {
         position: relative;
         display: grid;
-        grid-template-columns: 1fr var(--fp3d-side-w, 320px);
+        --fp3d-side-effective: clamp(280px, var(--fp3d-side-w, 320px), 72%);
+        grid-template-columns: minmax(0, 1fr) var(--fp3d-side-effective);
         height: 100%;
         min-height: 0;
       }
@@ -15150,7 +15160,8 @@ export class Fp3dEditor extends LitElement {
         top: 0;
         right: 0;
         bottom: 0;
-        width: min(var(--fp3d-side-w, 340px), 60%);
+        width: var(--fp3d-side-effective);
+        box-sizing: border-box;
         /* open over the 3D pane: above the toolbar too, so its buttons never sit on the sidebar's */
         z-index: 30;
         box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
@@ -15669,17 +15680,31 @@ export class Fp3dEditor extends LitElement {
       }
       .fp3d-side-grip {
         position: absolute;
-        left: 0;
+        right: var(--fp3d-side-effective);
+        transform: translateX(50%);
         top: 0;
         bottom: 0;
-        width: 8px;
+        width: 14px;
         cursor: col-resize;
         touch-action: none;
-        z-index: 2;
+        z-index: 40;
+        display: flex;
+        align-items: center;
+        justify-content: center;
       }
-      .fp3d-side-grip:hover {
-        background: linear-gradient(90deg, rgba(55, 224, 255, 0.35), transparent);
+      .fp3d-side-grip::after {
+        content: "";
+        width: 5px;
+        height: 44px;
+        border-radius: 6px;
+        background: var(--fp3d-muted);
+        opacity: .8;
       }
+      .fp3d-side-grip:hover, .fp3d-side-grip:focus-visible {
+        background: rgba(55, 224, 255, 0.18);
+        outline: none;
+      }
+      .fp3d-side-grip:hover::after, .fp3d-side-grip:focus-visible::after { background: var(--fp3d-accent); }
       .fp3d-side {
         border-left: 1px solid var(--fp3d-line);
         background: var(--fp3d-chrome-solid);
@@ -18411,7 +18436,17 @@ export class Fp3dEditor extends LitElement {
       }
       .fp3d-points {
         margin: 12px 0;
+        border-top: 1px solid var(--fp3d-line);
+        padding-top: 12px;
       }
+      .fp3d-side details > summary {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: .025em;
+        color: var(--fp3d-text);
+        padding: 8px 0;
+      }
+      .fp3d-side details[open] > summary { color: var(--fp3d-accent); }
       .fp3d-point {
         display: grid;
         grid-template-columns: 18px 1fr 1fr auto;
