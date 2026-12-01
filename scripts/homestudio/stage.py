@@ -46,6 +46,22 @@ def stage(destination):
         if source.count(old) != 1:
             raise RuntimeError("Legacy migration changed; review upstream before staging")
         storage.write_text(source.replace(old, "pass  # HomeStudio imports legacy data explicitly"), encoding="utf-8")
+        # Disable upstream telemetry at both the state and transport boundaries.
+        diagnostics = backend / "diagnostics_report.py"
+        source = diagnostics.read_text(encoding="utf-8")
+        for old, new in (
+            ('return bool(self.state.get("enabled"))', 'return False  # HomeStudio telemetry disabled'),
+            ('        if on == self.enabled:', '        on = False\n        if on == self.enabled:'),
+            ('        session = async_get_clientsession(self.hass)', '        return False  # No upstream telemetry transport\n        session = async_get_clientsession(self.hass)'),
+        ):
+            if source.count(old) != 1:
+                raise RuntimeError("Diagnostics implementation changed; review required")
+            source = source.replace(old, new)
+        diagnostics.write_text(source, encoding="utf-8")
+        voice = backend / "voice.py"
+        source = voice.read_text(encoding="utf-8")
+        source = source.replace("(haus|neonplan|neon plan)", "(homestudio|home studio)").replace("(house|neonplan|neon plan)", "(homestudio|home studio)")
+        voice.write_text(source, encoding="utf-8")
         manifest = backend / "manifest.json"
         data = json.loads(manifest.read_text())
         data.update(domain="homestudio", name="HomeStudio", version="0.1.0", codeowners=["@Paul1290"], documentation="https://github.com/Paul1290/homestudio", issue_tracker="https://github.com/Paul1290/homestudio/issues")
