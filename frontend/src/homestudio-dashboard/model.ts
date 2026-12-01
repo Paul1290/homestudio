@@ -18,18 +18,25 @@ export interface Widget {
   bounds: Bounds;
   responsive?: Partial<Record<DeviceLayout, Bounds>>;
   entityId?: string;
+  text?: string;
+  targetPageId?: string;
+  planId?: string;
+  floorId?: string;
+  roomIds?: string[];
+  showRoof?: boolean;
+  showFurniture?: boolean;
   building?: BuildingView;
   children?: Widget[];
   cardConfig?: Record<string, unknown>;
   transparent?: boolean;
 }
 export interface DashboardPage { id: string; title: string; widgets: Widget[] }
-export interface DashboardStudio { version: 1; pages: DashboardPage[]; startPageId: string }
+export interface DashboardStudio { version: 1; pages: DashboardPage[]; startPageId: string; background?: string }
 export function boundsFor(widget: Widget, device: DeviceLayout): Bounds {
   return widget.responsive?.[device] ?? widget.bounds;
 }
 export function emptyDashboard(): DashboardStudio {
-  return {version: 1, startPageId: "home", pages: [{id: "home", title: "Home", widgets: []}]};
+  return {version: 1, startPageId: "home", pages: [{id: "home", title: "Übersicht", widgets: []}], background: "#101827"};
 }
 export function clampBounds(b: Bounds): Bounds {
   const width = Math.min(100, Math.max(1, b.width));
