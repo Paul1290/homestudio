@@ -56,7 +56,7 @@ jobs:
               assert len(names) == len(set(names))
               assert all(not PurePosixPath(n).is_absolute() and ".." not in PurePosixPath(n).parts for n in names)
               prefix = "custom_components/homestudio/"
-              assert all(n.startswith(prefix) or n == "NOT_FOR_INSTALLATION.txt" for n in names)
+              assert all(n.startswith(prefix) or n in ("NOT_FOR_INSTALLATION.txt", prefix.rstrip("/")) for n in names), [n for n in names if not n.startswith(prefix) and n not in ("NOT_FOR_INSTALLATION.txt", prefix.rstrip("/"))]
               for f in ("manifest.json", "__init__.py", "config_flow.py", "LICENSE", "frontend/homestudio.js"):
                   assert z.getinfo(prefix + f).file_size > 0, f
               assert json.loads(z.read(prefix + "manifest.json"))["domain"] == "homestudio"
