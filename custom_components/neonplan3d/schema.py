@@ -60,6 +60,7 @@ ROOM_SCHEMA = vol.Schema(
             vol.Required("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
             vol.Required("brightness"): vol.All(vol.Coerce(float), vol.Range(min=0.05, max=1)),
             vol.Required("direction"): vol.In(["horizontal", "vertical"]),
+            vol.Optional("circuitGap"): vol.All(vol.Coerce(float), vol.Range(min=0, max=0.8)),
             vol.Optional("circuitCount"): vol.All(int, vol.Range(min=1, max=12)),
             vol.Optional("circuitSplits"): vol.Any(None, vol.All([vol.All(vol.Coerce(float), vol.Range(min=0, max=1))], vol.Length(max=11))),
             vol.Optional("circuitEntities"): vol.All([vol.Any(None, vol.All(str, vol.Length(max=255)))], vol.Length(max=12)),
