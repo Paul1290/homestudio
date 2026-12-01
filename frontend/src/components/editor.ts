@@ -15017,6 +15017,13 @@ export class Fp3dEditor extends LitElement {
               set({ label_scale: Math.abs(v - 1) < 0.01 ? null : Math.min(2, Math.max(0.5, v)) });
             }}
         /></label>
+        <label class="fp3d-field fp3d-wide" title=${this.t("floor_label_scale_hint")}
+          >${this.t("floor_label_scale")} · ${Math.round((s.floor_label_scale ?? 1) * 100)} %
+          <input type="range" min="30" max="150" step="5" .value=${String(Math.round((s.floor_label_scale ?? 1) * 100))} ?disabled=${!this.isAdmin}
+            @change=${(e: Event) => set({ floor_label_scale: Math.min(1.5, Math.max(0.3, Number((e.target as HTMLInputElement).value) / 100)) })}
+        /></label>
+        <label class="fp3d-field fp3d-wide"><span>${this.t("floor_labels")}</span><input type="checkbox" .checked=${s.floor_labels !== false} ?disabled=${!this.isAdmin} @change=${(e: Event) => set({ floor_labels: (e.target as HTMLInputElement).checked })}></label>
+        <label class="fp3d-field fp3d-wide"><span>${this.t("floor_label_info")}</span><input type="checkbox" .checked=${s.floor_label_info !== false} ?disabled=${!this.isAdmin} @change=${(e: Event) => set({ floor_label_info: (e.target as HTMLInputElement).checked })}></label>
       </div>
       <p class="fp3d-sub">${this.t("north_hint")}</p>
     </details>`;

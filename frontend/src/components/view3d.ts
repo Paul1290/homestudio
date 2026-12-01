@@ -6690,7 +6690,11 @@ export class Fp3dView3d extends LitElement {
     const styleBg = this.effectiveStyle().bg;
     const own = backdropCss(this.building?.settings.backdrop) ?? (styleBg ? `linear-gradient(180deg, ${styleBg[0]}, ${styleBg[1]})` : null);
     const pinK = this.pinSize === "small" ? 0.8 : this.pinSize === "large" ? 1.25 : 1;
-    const style = `--fp3d-pin-k:${pinK};--fp3d-room-scale:${roomScale(this.building)};--fp3d-sky:${mix(stage.night[0], stage.day[0])};--fp3d-ground:${mix(stage.night[1], stage.day[1])}${own ? `;background:${own}` : ""}`;
+    const configuredFloorScale = this.building?.settings.floor_label_scale;
+    const floorScale = typeof configuredFloorScale === "number" && Number.isFinite(configuredFloorScale) ? Math.min(1.5, Math.max(0.3, configuredFloorScale)) : 1;
+    const floorTextScale = 0.35 + 0.65 * floorScale;
+    const floorInfoDisplay = this.building?.settings.floor_label_info === false ? "none" : "block";
+    const style = `--fp3d-floor-scale:${floorScale};--fp3d-floor-text-scale:${floorTextScale};--fp3d-floor-info-display:${floorInfoDisplay};--fp3d-pin-k:${pinK};--fp3d-room-scale:${roomScale(this.building)};--fp3d-sky:${mix(stage.night[0], stage.day[0])};--fp3d-ground:${mix(stage.night[1], stage.day[1])}${own ? `;background:${own}` : ""}`;
     return html`<div
       @touchstart=${this.keepTouch}
       @touchmove=${this.keepTouch}
@@ -7155,22 +7159,26 @@ export class Fp3dView3d extends LitElement {
       .fp3d-pin-floor {
         display: grid;
         justify-items: start;
-        gap: 1px;
-        padding: 8px 14px;
-        border-radius: 12px;
+        gap: calc(1px * var(--fp3d-floor-scale, 1));
+        padding: calc(8px * var(--fp3d-floor-scale, 1)) calc(14px * var(--fp3d-floor-scale, 1));
+        border-radius: calc(12px * var(--fp3d-floor-scale, 1));
         background: var(--fp3d-accent);
         color: var(--fp3d-accent-text);
         border-color: transparent;
-        box-shadow: 0 0 22px rgba(55, 224, 255, 0.28);
+        box-shadow: 0 0 calc(22px * var(--fp3d-floor-scale, 1)) rgba(55, 224, 255, 0.28);
       }
       .fp3d-pin-floor b {
         font: 700 15px var(--fp3d-title-font);
+        font-size: calc(15px * var(--fp3d-floor-text-scale, 1));
         letter-spacing: -0.01em;
       }
       .fp3d-pin-floor span {
+        display: var(--fp3d-floor-info-display, block);
         font: 500 12px var(--fp3d-font);
+        font-size: calc(12px * var(--fp3d-floor-text-scale, 1));
         opacity: 0.78;
       }
+      .fp3d-pin-floor span:empty { display: none; }
       .fp3d-dev {
         position: absolute;
         left: 0;

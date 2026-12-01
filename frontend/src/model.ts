@@ -849,6 +849,10 @@ export interface BuildingSettings extends StylePlan {
   winter?: { roof_lights?: boolean; roof_entity?: string | null; roof_color?: boolean; roof_outline?: boolean; snow?: boolean; firework?: boolean } | null;
   /** Size of the room names in 3D (null = 1, as before). */
   label_scale?: number | null;
+  /** Independent scale and visibility of the floor labels in the 3D house view. */
+  floor_label_scale?: number | null;
+  floor_labels?: boolean;
+  floor_label_info?: boolean;
   /** The neighbourhood from OpenStreetMap around the house (surroundings.ts), fetched once and kept in the plan. */
   surroundings?: Surroundings | null;
   /** Plan lock: rooms, walls, doors, windows and outdoor areas cannot be moved by accident. */
