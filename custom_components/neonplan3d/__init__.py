@@ -38,6 +38,8 @@ from .const import (
     PANEL_URL_PATH,
     URL_BASE,
 )
+from .dashboard import ws_dashboard_get, ws_dashboard_save
+from homeassistant.components import websocket_api
 from .diagnostics_report import DiagnosticsReporter
 from .license import FIRST_CHECK_DELAY, REFRESH_INTERVAL, async_refresh_quietly
 from .locate.service import DATA_LOCATE, LocateService
@@ -56,6 +58,8 @@ _STATIC_REGISTERED = f"{DOMAIN}_static_registered"
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the websocket commands and the static path once, as early as possible (#461)."""
     async_register_commands(hass)
+    websocket_api.async_register_command(hass, ws_dashboard_get)
+    websocket_api.async_register_command(hass, ws_dashboard_save)
     await _async_register_static(hass)
     return True
 
@@ -172,12 +176,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         require_admin=False,
         config={},
     )
+    # A separate read-only display panel, configured in HomeStudio, not a modified Lovelace dashboard.
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=f"{DOMAIN}-dashboard",
+        webcomponent_name=f"{DOMAIN}-dashboard-panel",
+        sidebar_title="HomeStudio Dashboard",
+        sidebar_icon="mdi:view-dashboard-outline",
+        module_url=url,
+        require_admin=False,
+        config={},
+    )
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Remove panel and card."""
     frontend.async_remove_panel(hass, PANEL_URL_PATH)
+    frontend.async_remove_panel(hass, f"{DOMAIN}-dashboard")
     # newer Home Assistant raises when the list was never made (no frontend loaded, as in tests) or the url is gone
     with contextlib.suppress(KeyError, ValueError):
         frontend.remove_extra_js_url(hass, await _async_main_url(hass))

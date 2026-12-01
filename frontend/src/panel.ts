@@ -50,7 +50,7 @@ import type { FloorStack, Quality, WallMode } from "./viewer/viewer3d.ts";
 /** The corners of the clock, as arrows in the view menu (the full name is the button's title). */
 const CLOCK_ARROW: Record<Exclude<ClockPos, "off">, string> = { tl: "↖", tr: "↗", bl: "↙", br: "↘" };
 
-type Mode = "view" | "editor" | "extensions" | "heat" | "energy";
+type Mode = "view" | "editor" | "extensions" | "heat" | "energy" | "dashboard";
 
 /** View preferences belong to the device (a wall tablet wants other settings than a desktop). */
 const prefs = {
@@ -344,6 +344,7 @@ export class Floorplan3dPanel extends LitElement {
   private setMode(mode: Mode): void {
     if (!SHOW_UPSTREAM_SHOP && mode === "extensions") mode = "view";
     if (mode === this._mode) return;
+    if(this._mode==="dashboard" && (this.renderRoot.querySelector("neonplan3d-dashboard-editor") as (HTMLElement & {hasUnsavedChanges?:boolean})|null)?.hasUnsavedChanges && !confirm("Ungespeicherte Dashboard-Änderungen verwerfen?")) return;
     this.tt.stop();
     if (mode === "view") void this.data.flush();
     this._mode = mode;
@@ -884,8 +885,9 @@ export class Floorplan3dPanel extends LitElement {
             ? html`<div class="fp3d-seg" role="tablist">
                 <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>${this.t("view")}</button>
                 <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>${this.t("editor")}</button>
-                <button role="tab" aria-pressed=${this._mode==="heat"} @click=${()=>this.setMode("heat")}>WärmeStudio</button>
-                <button role="tab" aria-pressed=${this._mode==="energy"} @click=${()=>this.setMode("energy")}>EnergieStudio</button>
+                <button role="tab" aria-pressed=${this._mode==="heat"} @click=${()=>this.setMode("heat")}>Wärme</button>
+                <button role="tab" aria-pressed=${this._mode==="energy"} @click=${()=>this.setMode("energy")}>Energie</button>
+                <button role="tab" aria-pressed=${this._mode==="dashboard"} @click=${()=>this.setMode("dashboard")}>Dashboard</button>
                 <button @click=${()=>this.openFunSettings("house")}>Einstellungen</button>
                 ${SHOW_UPSTREAM_SHOP ? html`                <button role="tab" class="fp3d-tab-ext" aria-pressed=${this._mode === "extensions"} @click=${() => this.setMode("extensions")}>
                   ✦ ${this.t("ext_tab")}${this._readyPacks
@@ -1115,6 +1117,8 @@ export class Floorplan3dPanel extends LitElement {
         ${b
           ? this._mode === "editor" && this.isAdmin
             ? this.renderEditor(b)
+            : this._mode === "dashboard" && this.isAdmin
+              ? html`<neonplan3d-dashboard-editor class="fp3d-body" .hass=${this.hass} .editing=${true}></neonplan3d-dashboard-editor>`
             : this._mode === "heat" || this._mode === "energy"
               ? this.renderStudio(b,this._mode)
             : this._mode === "extensions" && this.isAdmin
@@ -1237,7 +1241,7 @@ export class Floorplan3dPanel extends LitElement {
     const rooms=b.floors.flatMap(f=>f.rooms.map(room=>({floor:f.name,room,cfg:heatingLook(room.heating??{mode:legacy?.mode??"surface",entity:legacy?.entities[room.id]??null})}))).filter(x=>!x.room.outdoor&&x.cfg.mode!=="off"&&(x.cfg.entity||x.cfg.circuitEntities?.some(Boolean)));
     const energyEntities=[...new Set(b.floors.flatMap(f=>f.placements.map(p=>p.entity_id)))].filter(id=>{const state=this.hass?.states[id];return ["power","energy","battery"].includes(String(state?.attributes.device_class));});
     return html`<section class="fp3d-body" style="overflow:auto;padding:20px;box-sizing:border-box">
-      <h2 style="margin-top:0">${mode==="heat"?"WärmeStudio":"EnergieStudio"}</h2>
+      <h2 style="margin-top:0">${mode==="heat"?"Wärme":"Energie"}</h2>
       <p>Aktueller Gebäudeplan · Erste Übersicht</p>
       ${mode==="heat"?html`<p>${rooms.length} konfigurierte Heizungsräume</p>
         ${rooms.length?rooms.map(({floor,room,cfg})=>html`<div style="border:1px solid var(--fp3d-line);border-radius:10px;padding:12px;margin:10px 0">

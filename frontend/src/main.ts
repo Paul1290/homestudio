@@ -4,6 +4,7 @@ import "./polyfills.ts";
 import { registerFonts } from "./fonts.ts";
 import "./panel.ts";
 import "./card.ts";
+import "./homestudio-dashboard/dashboard.ts";
 import { micProbeAsked } from "./load-voice.ts";
 
 registerFonts();

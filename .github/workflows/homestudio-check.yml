@@ -114,4 +114,4 @@ jobs:
           git add custom_components hacs.json README.md
           git diff --cached --quiet || git commit -m "Publish HomeStudio $version HACS alpha"
           git push origin HEAD:main
-          gh release create "$tag" "$RUNNER_TEMP/homestudio.zip" --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "HomeStudio $version Alpha" --notes "Experimental test release. Back up Home Assistant. Hide unavailable licensed controls, add Heat Studio and Energy Studio starter pages and settings shortcut, and show switchable heating circuit geometry on the 2D floor plan. Runtime test pending." --latest
+          gh release create "$tag" "$RUNNER_TEMP/homestudio.zip" --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "HomeStudio $version Alpha" --notes "Experimental test release. Back up Home Assistant. Rename tabs to Heat, Energy and Dashboard; initial visual dashboard editor with pages, building and sensor widgets, responsive positioning, server storage, separate display panel and optional Lovelace card. Runtime test pending." --latest
