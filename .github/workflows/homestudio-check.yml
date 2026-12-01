@@ -42,8 +42,26 @@ jobs:
       - name: Package experimental integration
         run: |
           cd "$RUNNER_TEMP/homestudio-stage"
+          find custom_components/homestudio -type d -name __pycache__ -prune -exec rm -rf {} +
           cp LICENSE custom_components/homestudio/LICENSE
           python -m zipfile -c "$RUNNER_TEMP/homestudio-experimental.zip" custom_components/homestudio NOT_FOR_INSTALLATION.txt
+      - name: Validate packaged integration
+        run: |
+          python - <<'PY'
+          import os, zipfile, json
+          from pathlib import PurePosixPath
+          with zipfile.ZipFile(os.path.join(os.environ["RUNNER_TEMP"], "homestudio-experimental.zip")) as z:
+              assert z.testzip() is None
+              names = z.namelist()
+              assert len(names) == len(set(names))
+              assert all(not PurePosixPath(n).is_absolute() and ".." not in PurePosixPath(n).parts for n in names)
+              prefix = "custom_components/homestudio/"
+              assert all(n.startswith(prefix) or n == "NOT_FOR_INSTALLATION.txt" for n in names)
+              for f in ("manifest.json", "__init__.py", "config_flow.py", "LICENSE", "frontend/homestudio.js"):
+                  assert z.getinfo(prefix + f).file_size > 0, f
+              assert json.loads(z.read(prefix + "manifest.json"))["domain"] == "homestudio"
+              print(f"Verified {len(names)} archive entries")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: homestudio-experimental
