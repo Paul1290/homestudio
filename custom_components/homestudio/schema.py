@@ -926,6 +926,9 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional("lock_plan", default=False): bool,
         # size of the room names in 3D (1 = as before)
         vol.Optional("label_scale"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2))),
+        vol.Optional("floor_label_scale"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0.3, max=1.5))),
+        vol.Optional("floor_labels"): bool,
+        vol.Optional("floor_label_info"): bool,
         vol.Optional("surroundings"): vol.Any(None, SURROUNDINGS_SCHEMA),
         # stations and playlists for the speakers' quick menu (media_player.play_media type + content id)
         vol.Optional("media_presets", default=list): vol.All(
