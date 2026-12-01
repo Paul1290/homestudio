@@ -84,6 +84,7 @@ export class StudioDashboard extends LitElement {
     try{const r=await this.hass.callWS<Snapshot>({type:"neonplan3d/dashboard/save",layout:this._layout,base_revision:this.revision});this.revision=r.revision;this._layout=r.layout;this._dirty=false;}
     catch(e){this._error=errorText(e);}finally{this._busy=false;}
   }
+  get hasUnsavedChanges(){return this._dirty||this._busy;}
   private get page(){return this._layout?.pages.find(p=>p.id===this._page)??this._layout?.pages[0];}
   private get widget(){return this.page?.widgets.find(w=>w.id===this._selected);}
   private get canEdit(){return this.editing&&!!this.hass?.user?.is_admin&&!this._preview;}
@@ -102,7 +103,7 @@ export class StudioDashboard extends LitElement {
     const w:Widget={id,kind,title:label(kind),bounds:b,transparent:kind==="building",...(kind==="building"?{planId:"main",showRoof:true,showFurniture:true}:{}),...(kind==="text"?{text:"Eigener Text"}:{}),...(kind==="navigation"?{targetPageId:this._layout!.startPageId}:{})};
     this.edit(d=>d.pages.find(p=>p.id===page)?.widgets.push(w));this._selected=id;
   }
-  private starter(){if(!this.page||this.page.widgets.length)return;this.add("building");this.add("clock");this.add("weather");this.add("navigation");}
+  private starter(){if(!this.page||this.page.widgets.length)return;this.add("building");this.add("clock");this.add("weather");}
   private pageAdd(){if(!this._layout||this._layout.pages.length>=20)return;const id=newId();this.edit(d=>d.pages.push({id,title:"Neue Seite",widgets:[]}));this._page=id;this._selected="";}
   private pageDelete(){if(!this.page||!this._layout||this._layout.pages.length<=1)return;const id=this.page.id;this.edit(d=>{d.pages=d.pages.filter(p=>p.id!==id);if(d.startPageId===id)d.startPageId=d.pages[0].id;for(const p of d.pages)for(const w of p.widgets)if(w.targetPageId===id)w.targetPageId=d.startPageId;});this._page=this._layout!.startPageId;this._selected="";}
   private begin(e:PointerEvent,w:Widget,resize:boolean){if(!this.canEdit||e.button!==0||this._busy)return;e.stopPropagation();e.preventDefault();const c=this.renderRoot.querySelector(".canvas");if(!c)return;this._selected=w.id;this.drag={id:w.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,rect:c.getBoundingClientRect(),bounds:{...boundsFor(w,this.device)},resize};(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);}
@@ -191,7 +192,11 @@ if(!customElements.get("neonplan3d-dashboard-editor"))customElements.define("neo
 class DashboardPanel extends StudioDashboard {}
 if(!customElements.get("neonplan3d-dashboard-panel"))customElements.define("neonplan3d-dashboard-panel",DashboardPanel);
 class DashboardCard extends StudioDashboard {
+  static getStubConfig(){return {type:"custom:neonplan3d-dashboard-card"};}
   setConfig(config:{height?:number}){this.style.height=typeof config.height==="number"?Math.max(200,config.height)+"px":"calc(100vh - var(--header-height, 56px) - 8px)";}
   getCardSize(){return 12;}
 }
 if(!customElements.get("neonplan3d-dashboard-card"))customElements.define("neonplan3d-dashboard-card",DashboardCard);
+const registry=window as Window & {customCards?:{type:string;name:string;description:string}[]};
+registry.customCards??=[];
+if(!registry.customCards.some(c=>c.type==="neonplan3d-dashboard-card"))registry.customCards.push({type:"neonplan3d-dashboard-card",name:"HomeStudio Dashboard",description:"Das in HomeStudio konfigurierte Dashboard anzeigen."});
