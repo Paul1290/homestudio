@@ -190,7 +190,15 @@ export class StudioDashboard extends LitElement {
   `;
 }
 if(!customElements.get("neonplan3d-dashboard-editor"))customElements.define("neonplan3d-dashboard-editor",StudioDashboard);
-class DashboardPanel extends StudioDashboard {}
+class DashboardPanel extends StudioDashboard {
+  connectedCallback(){
+    // HA's custom-panel wrapper has no explicit height; percentage heights collapse.
+    // Keep the embedded editor and Lovelace card sized by their own containers.
+    const viewport = CSS.supports("height", "100dvh") ? "100dvh" : "100vh";
+    this.style.height = "calc(" + viewport + " - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px))";
+    super.connectedCallback();
+  }
+}
 if(!customElements.get("neonplan3d-dashboard-panel"))customElements.define("neonplan3d-dashboard-panel",DashboardPanel);
 class DashboardCard extends StudioDashboard {
   static getStubConfig(){return {type:"custom:neonplan3d-dashboard-card"};}
