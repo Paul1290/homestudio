@@ -1,4 +1,4 @@
-import { heatingLook, heatingLoops, type HeatingLook } from "../homestudio-dashboard/heating-loops.ts";
+import { heatingLook, heatingCircuitLayout, type HeatingLook } from "../homestudio-dashboard/heating-loops.ts";
 // 2D editor: floors, rooms (rectangles and free shapes), snapping, undo, background template.
 
 // the texts only the editor needs come with its bundle (added to the translations on load)
@@ -6798,8 +6798,8 @@ export class Fp3dEditor extends LitElement {
       this.updateRoom({ wall_colors: list.some(Boolean) ? list : null });
       if (hex) this.showWallColours();
     };
-    return html`<div class="fp3d-edge-box">
-      <h4>${this.t("wall_settings")}</h4>
+    return html`<details class="fp3d-points">
+      <summary>${this.t("wall_settings")}</summary><div class="fp3d-edge-box">
       <div class="fp3d-wall-all">
         <span>🎨 ${this.t("wall_colors_all")}</span>
         <input type="color" title=${this.t("wall_colors")} ?disabled=${!this.isAdmin} .value=${room.wall_color ?? "#f0ede8"} @change=${(e: Event) => setAllColours((e.target as HTMLInputElement).value)} />
@@ -6882,7 +6882,7 @@ export class Fp3dEditor extends LitElement {
         });
       })}
       <p class="fp3d-sub">${this.t("room_wall_hint")}</p>
-    </div>`;
+    </div></details>`;
   }
 
 
@@ -14020,7 +14020,18 @@ export class Fp3dEditor extends LitElement {
     const w = Math.max(0.1, b.x1-b.x0), h = Math.max(0.1,b.z1-b.z0);
     const pad = Math.max(w,h)*0.07;
     const pts = (p: readonly [number,number][]) => p.map(v=>v.join(",")).join(" ");
-    const shapes = cfg.mode === "loops" ? heatingLoops(room.points,cfg) : cfg.mode === "surface" ? [room.points] : [];
+    const layout = cfg.mode === "loops" ? heatingCircuitLayout(room.points,cfg) : {circuits:[],splits:[]};
+    const count = cfg.circuitCount ?? 1;
+    const palette = ["#ff782e","#48c9f0","#c194ff","#8bd66d","#ffd15c","#ff6ba8","#62e1c4","#d5a676","#7895ff","#e8e8ec","#cae66a","#f09191"];
+    const circuitColor = (i:number) => count === 1 ? cfg.color : palette[i%palette.length];
+    const changeSplit = (i:number, v:number) => {
+      if(!Number.isFinite(v)) return;
+      const splits = [...layout.splits];
+      const low = (splits[i-1] ?? 0)+0.001, high = (splits[i+1] ?? 1)-0.001;
+      if(low>high) return;
+      splits[i] = Math.max(low,Math.min(high,v/100));
+      set({circuitSplits:splits});
+    };
     const numeric = (label: string, key: "spacing" | "width" | "brightness", factor: number, min: number, max: number, step: number) => html`
       <label class="fp3d-field">${label}
         <input type="number" min=${min} max=${max} step=${step} .value=${String(Math.round(cfg[key]*factor*100)/100)} ?disabled=${!this.isAdmin}
@@ -14042,7 +14053,22 @@ export class Fp3dEditor extends LitElement {
             <select .value=${cfg.direction} ?disabled=${!this.isAdmin} @change=${(e:Event)=>set({direction:(e.target as HTMLSelectElement).value as HeatingLook["direction"]})}>
               <option value="horizontal">Horizontal</option><option value="vertical">Vertikal</option>
             </select>
-          </label>`:nothing}
+          </label>
+          <label class="fp3d-field fp3d-wide">Anzahl Heizkreise
+            <input type="number" min="1" max="12" step="1" .value=${String(count)} ?disabled=${!this.isAdmin}
+              @change=${(e:Event)=>{const v=(e.target as HTMLInputElement).valueAsNumber;if(Number.isFinite(v))set({circuitCount:v,circuitSplits:null});}}/>
+          </label>
+          ${count>1?html`
+            <label class="fp3d-field fp3d-wide">Aufteilung
+              <select .value=${cfg.circuitSplits?"manual":"auto"} ?disabled=${!this.isAdmin} @change=${(e:Event)=>set({circuitSplits:(e.target as HTMLSelectElement).value==="manual"?layout.splits:null})}>
+                <option value="auto">Automatisch · ähnliche Rohrlängen</option><option value="manual">Manuell · Grenzen verschieben</option>
+              </select>
+            </label>
+            ${cfg.circuitSplits?layout.splits.map((v,i)=>html`<label class="fp3d-field fp3d-wide">Grenze ${i+1} / ${i+2} · ${(v*100).toFixed(1)} %
+              <input type="range" min=${((layout.splits[i-1]??0)+0.001)*100} max=${((layout.splits[i+1]??1)-0.001)*100} step="0.1" .value=${String(v*100)} ?disabled=${!this.isAdmin} @change=${(e:Event)=>changeSplit(i,(e.target as HTMLInputElement).valueAsNumber)}/>
+            </label>`):nothing}
+            <p class="fp3d-sub fp3d-wide">Die Farben unterscheiden die Kreise in der Vorschau. Grenzen verlaufen quer zu den Rohren.</p>
+          `:nothing}`:nothing}
         ${cfg.mode!=="off"?html`
           <label class="fp3d-field">Farbe<input type="color" .value=${cfg.color} ?disabled=${!this.isAdmin} @change=${(e:Event)=>set({color:(e.target as HTMLInputElement).value})}/></label>
           ${numeric("Leuchtstärke (%)","brightness",100,5,100,5)}
@@ -14051,9 +14077,18 @@ export class Fp3dEditor extends LitElement {
           <div style="font-size:12px;color:#c3d2e6;margin-bottom:5px">2D-Vorschau · Heizung aktiv</div>
           <svg viewBox=${[b.x0-pad,b.z0-pad,w+2*pad,h+2*pad].join(" ")} style="display:block;width:100%;height:160px" role="img" aria-label="Fußbodenheizung Vorschau">
             <polygon points=${pts(room.points)} fill="#22364d" stroke="#71859d" stroke-width=${Math.max(w,h)*0.006}/>
-            ${shapes.map(p=>svg`<polygon points=${pts(p)} fill=${cfg.color} opacity=${cfg.brightness*(cfg.mode==="surface"?0.5:1)}/>`)}
+            ${cfg.mode==="surface"?svg`<polygon points=${pts(room.points)} fill=${cfg.color} opacity=${cfg.brightness*0.5}/>`:nothing}
+            ${layout.circuits.map((c,i)=>c.shapes.map(p=>svg`<polygon points=${pts(p)} fill=${circuitColor(i)} opacity=${cfg.brightness}/>`))}
+            ${count>1?layout.splits.map(v=>cfg.direction==="horizontal"?svg`<line x1=${b.x0} x2=${b.x1} y1=${b.z0+h*v} y2=${b.z0+h*v} stroke="#b7c9dc" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" stroke-width="1"/>`:svg`<line y1=${b.z0} y2=${b.z1} x1=${b.x0+w*v} x2=${b.x0+w*v} stroke="#b7c9dc" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" stroke-width="1"/>`):nothing}
           </svg>
         </div>
+        ${cfg.mode==="loops"&&count>1?html`<div class="fp3d-wide">
+          ${layout.circuits.map((c,i)=>html`<div style="padding:6px 0;border-bottom:1px solid var(--divider-color,#46566b)">
+            <b style="color:${circuitColor(i)}">● Heizkreis ${i+1}</b> · ca. ${Math.round(c.length)} m
+            ${c.shapes.length?nothing:html`<p class="fp3d-sub">Kein Platz für Rohre – Abstand oder Grenze anpassen.</p>`}
+            ${this.entitySelect("Eigene Entität (optional)",cfg.circuitEntities?.[i]??null,cfg.entity??null,this.entityOptions(id=>/^(climate|switch|binary_sensor|sensor|input_boolean)\./.test(id)),v=>{const list=Array.from({length:count},(_,j)=>cfg.circuitEntities?.[j]??null);list[i]=v==="none"?null:v;set({circuitEntities:list});})}
+          </div>`)}
+        </div>`:nothing}
       </div>
       <p class="fp3d-sub">Die Vorschau zeigt die aktive Heizung unabhängig vom aktuellen Zustand. Änderungen werden mit dem Raum gespeichert.</p>
     </details>`;
