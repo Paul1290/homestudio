@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { heatingStrips } from "./heating-loops.ts";
+import { heatingStrips, heatingLoops, heatingLook } from "./heating-loops.ts";
 test("rectangle strips stay inside the room", () => {
   const strips = heatingStrips([[0,0],[4,0],[4,3],[0,3]]);
   assert.ok(strips.length > 10);
@@ -14,4 +14,28 @@ test("L-shaped room excludes missing corner", () => {
 test("invalid polygons are ignored", () => {
   assert.deepEqual(heatingStrips([]), []);
   assert.deepEqual(heatingStrips([[0,0],[NaN,1],[1,0]]), []);
+});
+
+test("rectangular room produces alternating rounded U-bends", () => {
+  const room: [number,number][] = [[0,0],[4,0],[4,3],[0,3]];
+  const shapes = heatingLoops(room);
+  const arcs = shapes.filter(s=>s.length>4);
+  assert.ok(arcs.length > 10);
+  assert.ok(arcs[0][8][0] > arcs[0][0][0]);
+  assert.ok(arcs[1][8][0] < arcs[1][0][0]);
+  for(const s of shapes) for(const [x,y] of s) assert.ok(x>0 && x<4 && y>0 && y<3);
+});
+test("concave room bends remain within footprint in both directions", () => {
+  const room: [number,number][] = [[0,0],[4,0],[4,1],[1,1],[1,4],[0,4]];
+  for(const direction of ["horizontal","vertical"] as const) {
+    const shapes = heatingLoops(room,{direction});
+    assert.ok(shapes.some(s=>s.length>4));
+    for(const s of shapes) for(const [x,y] of s) assert.ok(x<=1 || y<=1);
+  }
+});
+test("appearance clamps dimensions and invalid color", () => {
+  const look = heatingLook({spacing:0.1,width:1,color:"oops",brightness:4});
+  assert.ok(look.width<=look.spacing/3);
+  assert.equal(look.color,"#ff782e");
+  assert.equal(look.brightness,1);
 });

@@ -19,6 +19,8 @@ export interface RoomClimate {
 export type WallHeight = number | null | (number | null)[];
 
 export interface Room {
+  /** HomeStudio heating appearance and live entity, stored per room. */
+  heating?: import("./homestudio-dashboard/heating-loops.ts").HeatingLook | null;
   /** An outdoor area acting as a room (made by outdoorZones, never stored among the rooms). */
   outdoor?: boolean;
   /** Room temperature, humidity and CO2: chosen sensors instead of the automatic pick. */

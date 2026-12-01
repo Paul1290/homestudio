@@ -114,4 +114,4 @@ jobs:
           git add custom_components hacs.json README.md
           git diff --cached --quiet || git commit -m "Publish HomeStudio $version HACS alpha"
           git push origin HEAD:main
-          gh release create "$tag" "$RUNNER_TEMP/homestudio.zip" --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "HomeStudio $version Alpha" --notes "Experimental test release. Back up Home Assistant. New room heating display with selectable entities; straight pipe strips, not a hydraulic plan. Runtime test pending." --latest
+          gh release create "$tag" "$RUNNER_TEMP/homestudio.zip" --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "HomeStudio $version Alpha" --notes "Experimental test release. Back up Home Assistant. Room heating inspector with 2D preview, adjustable spacing, width, colour, brightness and rounded serpentine bends. Decorative visualization, not a hydraulic plan. Runtime test pending." --latest

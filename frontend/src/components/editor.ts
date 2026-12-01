@@ -1,3 +1,4 @@
+import { heatingLook, heatingLoops, type HeatingLook } from "../homestudio-dashboard/heating-loops.ts";
 // 2D editor: floors, rooms (rectangles and free shapes), snapping, undo, background template.
 
 // the texts only the editor needs come with its bundle (added to the translations on load)
@@ -11473,7 +11474,7 @@ export class Fp3dEditor extends LitElement {
       </div>
       <p class="fp3d-sub" title=${this.t("room_area_net_hint")}>${this.t("room_area_net", { a: this.area(polygonArea(room.points)), n: this.area(netRoomArea(room, this.floor!, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior })) })}</p>
       <p class="fp3d-sub fp3d-room-id">${this.t("room_id")} <code title=${this.t("license_copy")} @click=${() => void navigator.clipboard?.writeText(room.id).catch(() => undefined)}>${room.id}</code></p>
-      ${this.renderEdgeHeights(room)} ${this.renderRoomClimate(room)} ${this.renderRoomOpenings(room)}
+      ${this.renderHomeStudioHeating(room)} ${this.renderRoomClimate(room)} ${this.renderEdgeHeights(room)} ${this.renderRoomOpenings(room)}
       <details class="fp3d-points" ?open=${!rect}>
         <summary>${this.t("points")} (${room.points.length})</summary>
         ${room.points.map(
@@ -14011,6 +14012,53 @@ export class Fp3dEditor extends LitElement {
   }
 
   /** Room climate: temperature, humidity and CO2 from chosen sensors, or picked automatically. */
+  private renderHomeStudioHeating(room: Room) {
+    const legacy = this._doc.settings.homestudio_heating;
+    const cfg = heatingLook(room.heating ?? { mode: legacy?.mode ?? "surface", entity: legacy?.entities[room.id] ?? null });
+    const set = (patch: Partial<HeatingLook>) => this.updateRoom({ heating: heatingLook({ ...cfg, ...patch }) });
+    const b = bounds(room.points);
+    const w = Math.max(0.1, b.x1-b.x0), h = Math.max(0.1,b.z1-b.z0);
+    const pad = Math.max(w,h)*0.07;
+    const pts = (p: readonly [number,number][]) => p.map(v=>v.join(",")).join(" ");
+    const shapes = cfg.mode === "loops" ? heatingLoops(room.points,cfg) : cfg.mode === "surface" ? [room.points] : [];
+    const numeric = (label: string, key: "spacing" | "width" | "brightness", factor: number, min: number, max: number, step: number) => html`
+      <label class="fp3d-field">${label}
+        <input type="number" min=${min} max=${max} step=${step} .value=${String(Math.round(cfg[key]*factor*100)/100)} ?disabled=${!this.isAdmin}
+          @change=${(e: Event) => {const v=(e.target as HTMLInputElement).valueAsNumber; if(Number.isFinite(v)) set({[key]:v/factor});}} />
+      </label>`;
+    return html`<details class="fp3d-points" ?open=${!!cfg.entity}>
+      <summary>Fußbodenheizung</summary>
+      <div class="fp3d-form">
+        ${this.entitySelect("Heizungsentität", cfg.entity, undefined, this.entityOptions(id => /^(climate|switch|binary_sensor|sensor|input_boolean)\./.test(id)), v=>set({entity:v==="none"?null:v}))}
+        <label class="fp3d-field fp3d-wide">Darstellung
+          <select .value=${cfg.mode} ?disabled=${!this.isAdmin} @change=${(e:Event)=>set({mode:(e.target as HTMLSelectElement).value as HeatingLook["mode"]})}>
+            <option value="off">Aus</option><option value="surface">Fläche</option><option value="loops">Schleifen</option>
+          </select>
+        </label>
+        ${cfg.mode==="loops"?html`
+          ${numeric("Rohrabstand (cm)","spacing",100,8,60,1)}
+          ${numeric("Rohrdicke (mm)","width",1000,5,Math.min(60,cfg.spacing*1000/3),1)}
+          <label class="fp3d-field fp3d-wide">Verlegerichtung
+            <select .value=${cfg.direction} ?disabled=${!this.isAdmin} @change=${(e:Event)=>set({direction:(e.target as HTMLSelectElement).value as HeatingLook["direction"]})}>
+              <option value="horizontal">Horizontal</option><option value="vertical">Vertikal</option>
+            </select>
+          </label>`:nothing}
+        ${cfg.mode!=="off"?html`
+          <label class="fp3d-field">Farbe<input type="color" .value=${cfg.color} ?disabled=${!this.isAdmin} @change=${(e:Event)=>set({color:(e.target as HTMLInputElement).value})}/></label>
+          ${numeric("Leuchtstärke (%)","brightness",100,5,100,5)}
+        `:nothing}
+        <div class="fp3d-wide" style="border:1px solid var(--divider-color,#46566b);border-radius:8px;overflow:hidden;padding:8px;background:#111b2b">
+          <div style="font-size:12px;color:#c3d2e6;margin-bottom:5px">2D-Vorschau · Heizung aktiv</div>
+          <svg viewBox=${[b.x0-pad,b.z0-pad,w+2*pad,h+2*pad].join(" ")} style="display:block;width:100%;height:160px" role="img" aria-label="Fußbodenheizung Vorschau">
+            <polygon points=${pts(room.points)} fill="#22364d" stroke="#71859d" stroke-width=${Math.max(w,h)*0.006}/>
+            ${shapes.map(p=>svg`<polygon points=${pts(p)} fill=${cfg.color} opacity=${cfg.brightness*(cfg.mode==="surface"?0.5:1)}/>`)}
+          </svg>
+        </div>
+      </div>
+      <p class="fp3d-sub">Die Vorschau zeigt die aktive Heizung unabhängig vom aktuellen Zustand. Änderungen werden mit dem Raum gespeichert.</p>
+    </details>`;
+  }
+
   private renderRoomClimate(room: Room) {
     const hass = this.hass;
     if (!hass) return nothing;

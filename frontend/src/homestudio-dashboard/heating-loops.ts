@@ -35,3 +35,98 @@ export function heatingStrips(polygon: readonly Point[], spacing = 0.18, width =
   }
   return out;
 }
+
+export interface HeatingLook {
+  mode: HeatingDisplay;
+  entity: string | null;
+  spacing: number;
+  width: number;
+  color: string;
+  brightness: number;
+  direction: "horizontal" | "vertical";
+}
+
+export const DEFAULT_HEATING: HeatingLook = {
+  mode: "surface", entity: null, spacing: 0.18, width: 0.025,
+  color: "#ff782e", brightness: 0.9, direction: "horizontal",
+};
+
+export function heatingLook(value?: Partial<HeatingLook> | null): HeatingLook {
+  const v = { ...DEFAULT_HEATING, ...value };
+  const n = (x: number, fallback: number, lo: number, hi: number) => Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : fallback;
+  v.spacing = n(v.spacing, 0.18, 0.08, 0.6);
+  v.width = n(v.width, 0.025, 0.005, Math.min(0.06, v.spacing/3));
+  v.brightness = n(v.brightness, 0.9, 0.05, 1);
+  if (!/^#[0-9a-f]{6}$/i.test(v.color)) v.color = DEFAULT_HEATING.color;
+  return v;
+}
+
+export function heatingRgb(hex: string): [number, number, number] {
+  return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255) as [number,number,number];
+}
+
+/** Decorative serpentine runs. Join adjacent spans only where the entire bend fits.
+ * Concave rooms may have separate loops, rather than crossing a wall.
+ */
+export function heatingLoops(polygon: readonly Point[], options: Partial<HeatingLook> = {}): Point[][] {
+  const look = heatingLook(options);
+  const rotate = (p: Point): Point => look.direction === "vertical" ? [p[1],p[0]] : p;
+  const room = polygon.map(rotate);
+  const strips = heatingStrips(room, look.spacing, look.width);
+  const half = look.width/2;
+  const bends: Point[][] = [];
+  const original = strips.map(s=>s.map(p=>[...p] as Point));
+  const inside = (x: number,y: number) => {
+    let hit=false;
+    for(let i=0,j=room.length-1;i<room.length;j=i++){
+      const [a,b]=room[i], [c,d]=room[j];
+      if((b>y)!==(d>y) && x<(c-a)*(y-b)/(d-b)+a) hit=!hit;
+    }
+    return hit;
+  };
+  // A bounding rectangle is safe if all corners are inside and no room edge intersects its interior.
+  const safe = (l:number,r:number,b:number,t:number) => {
+    if(![[l,b],[r,b],[l,t],[r,t]].every(([x,y])=>inside(x,y))) return false;
+    for(let i=0;i<room.length;i++){
+      const [x,y]=room[i], [u,v]=room[(i+1)%room.length];
+      let lo=0, hi=1;
+      for(const [a,d,min,max] of [[x,u-x,l,r],[y,v-y,b,t]]){
+        if(Math.abs(d)<1e-10){if(a<min||a>max){lo=2;break;}continue;}
+        const p=(min-a)/d,q=(max-a)/d;
+        lo=Math.max(lo,Math.min(p,q));hi=Math.min(hi,Math.max(p,q));
+      }
+      if(lo<=hi) return false;
+    }
+    return true;
+  };
+  const used = new Set<string>();
+  for(let i=0;i<strips.length;i++){
+    const a=original[i], y=a[0][1]+half;
+    const row=Math.round((y-(original[0]?.[0][1]+half))/look.spacing);
+    const right=row%2===0;
+    for(let j=i+1;j<strips.length;j++){
+      const b=original[j], z=b[0][1]+half;
+      if(z-y>look.spacing+1e-6) break;
+      if(Math.abs(z-y-look.spacing)>1e-6 || used.has(j+":"+right)) continue;
+      const radius=(z-y)/2;
+      const l=Math.max(a[0][0],b[0][0]), r=Math.min(a[1][0],b[1][0]);
+      const x=right?r-radius-half:l+radius+half;
+      if(r-l<radius+look.width*2) continue;
+      if(!safe(right?x-half:x-radius-half,right?x+radius+half:x+half,y-half,z+half)) continue;
+      // Do not collapse short runs when bends are attached at both ends.
+      if(right ? x<=Math.max(strips[i][0][0],strips[j][0][0])+look.width : x>=Math.min(strips[i][1][0],strips[j][1][0])-look.width) continue;
+      for(const k of [i,j]) for(const p of right?[1,2]:[0,3]) strips[k][p][0]=x;
+      const arc: Point[]=[];
+      for(let k=0;k<=16;k++){
+        const angle=-Math.PI/2+k*Math.PI/16;
+        arc.push([x+(right?1:-1)*Math.cos(angle)*(radius+half),(y+z)/2+Math.sin(angle)*(radius+half)]);
+      }
+      for(let k=16;k>=0;k--){
+        const angle=-Math.PI/2+k*Math.PI/16;
+        arc.push([x+(right?1:-1)*Math.cos(angle)*(radius-half),(y+z)/2+Math.sin(angle)*(radius-half)]);
+      }
+      bends.push(arc);used.add(j+":"+right);break;
+    }
+  }
+  return [...strips,...bends].map(p=>p.map(rotate));
+}
