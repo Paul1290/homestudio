@@ -1,0 +1,61 @@
+"""Generate experimental HomeStudio sources outside the upstream checkout.
+
+Not a release builder: external services and compatibility must be reviewed.
+"""
+from pathlib import Path
+import shutil
+import tempfile
+import json
+import argparse
+import re
+
+ROOT = Path(__file__).resolve().parents[2]
+TEXT = {".py", ".ts", ".js", ".mjs", ".json", ".yaml", ".yml", ".css", ".html", ".md"}
+REPLACEMENTS = (
+    ("neonplan3d-backup", "neonplan3d-backup"),
+    ("neonplan3d", "homestudio"),
+    ("floorplan_3d", "homestudio_legacy_unused"),
+    ("NeonPlanAsk", "HomeStudioAsk"),
+    ("neonplan_who", "homestudio_who"),
+    ("NeonPlan 3D", "HomeStudio"),
+)
+
+def transform(text):
+    # Preserve the backup interchange format, not the runtime namespace.
+    pattern = re.compile("|".join(re.escape(old) for old, _ in REPLACEMENTS))
+    return pattern.sub(lambda m: dict(REPLACEMENTS)[m.group(0)], text)
+
+def stage(destination):
+    destination = destination.resolve()
+    if destination.exists() or destination.is_relative_to(ROOT):
+        raise ValueError("Choose a new directory outside the repository")
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+        work = Path(temp) / "stage"
+        work.mkdir()
+        shutil.copytree(ROOT / "frontend", work / "frontend", ignore=shutil.ignore_patterns("node_modules"))
+        shutil.copytree(ROOT / "custom_components/neonplan3d", work / "custom_components/homestudio", ignore=shutil.ignore_patterns("frontend", "__pycache__"))
+        for name in ("LICENSE", "hacs.json"):
+            shutil.copy2(ROOT / name, work / name)
+        for path in work.rglob("*"):
+            if path.is_file() and path.suffix in TEXT and path.name != "LICENSE":
+                path.write_text(transform(path.read_text(encoding="utf-8")), encoding="utf-8")
+        backend = work / "custom_components/homestudio"
+        storage = backend / "storage.py"
+        source = storage.read_text(encoding="utf-8")
+        old = "await async_migrate_legacy_stores(self.hass)"
+        if source.count(old) != 1:
+            raise RuntimeError("Legacy migration changed; review upstream before staging")
+        storage.write_text(source.replace(old, "pass  # HomeStudio imports legacy data explicitly"), encoding="utf-8")
+        manifest = backend / "manifest.json"
+        data = json.loads(manifest.read_text())
+        data.update(domain="homestudio", name="HomeStudio", version="0.1.0", codeowners=["@Paul1290"], documentation="https://github.com/Paul1290/homestudio", issue_tracker="https://github.com/Paul1290/homestudio/issues")
+        manifest.write_text(json.dumps(data, indent=2) + "\n")
+        # Never ship this experimental output before reviewing telemetry,
+        # external endpoints, intent collisions and generated frontend bundles.
+        (work / "NOT_FOR_INSTALLATION.txt").write_text("Experimental source staging only. Not reviewed, built or tested.\n")
+        work.rename(destination)
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    stage(parser.parse_args().destination)
