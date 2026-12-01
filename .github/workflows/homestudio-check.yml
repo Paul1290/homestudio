@@ -26,6 +26,17 @@ jobs:
         run: |
           python -m compileall -q "$RUNNER_TEMP/homestudio-stage/custom_components/homestudio"
           python -c 'import json, os, pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"homestudio-stage"; assert json.loads((p/"custom_components/homestudio/manifest.json").read_text())["domain"]=="homestudio"; assert not (p/"custom_components/neonplan3d").exists(); assert (p/"NOT_FOR_INSTALLATION.txt").exists()'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install frontend dependencies
+        run: cd "$RUNNER_TEMP/homestudio-stage/frontend" && npm ci
+      - name: Typecheck frontend
+        run: cd "$RUNNER_TEMP/homestudio-stage/frontend" && npm run typecheck
+      - name: Build frontend
+        run: cd "$RUNNER_TEMP/homestudio-stage/frontend" && npm run build
+      - name: Verify generated bundle
+        run: test -s "$RUNNER_TEMP/homestudio-stage/custom_components/homestudio/frontend/homestudio.js"
       - uses: actions/upload-artifact@v4
         with:
           name: homestudio-namespace-audit
