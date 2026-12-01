@@ -193,9 +193,7 @@ if(!customElements.get("neonplan3d-dashboard-editor"))customElements.define("neo
 class DashboardPanel extends StudioDashboard {
   connectedCallback(){
     // HA's custom-panel wrapper has no explicit height; percentage heights collapse.
-    // Keep the embedded editor and Lovelace card sized by their own containers.
-    const viewport = CSS.supports("height", "100dvh") ? "100dvh" : "100vh";
-    this.style.height = "calc(" + viewport + " - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px))";
+    this.style.height = "calc(100vh - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px))";
     super.connectedCallback();
   }
 }
