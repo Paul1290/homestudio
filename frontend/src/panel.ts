@@ -34,7 +34,7 @@ import { furnitureName } from "./furniture-names.ts";
 import { confirmEntities, defaultHeight, entityName, kindOf } from "./devices.ts";
 import { canLift, zonesOf, type LampMount } from "./model.ts";
 import { mountBase, packsVersion } from "./packs.ts";
-import { hasFeature, labOn, registerUrl, released, UNRELEASED } from "./features.ts";
+import { SHOW_UPSTREAM_SHOP, hasFeature, labOn, registerUrl, released, UNRELEASED } from "./features.ts";
 import { mountLocateLab } from "./locate-lab.ts";
 import { directorOnHere } from "./director.ts";
 import { loadVoice, micProbeDone, screenName, voiceOnHere } from "./load-voice.ts";
@@ -341,6 +341,7 @@ export class Floorplan3dPanel extends LitElement {
   }
 
   private setMode(mode: Mode): void {
+    if (!SHOW_UPSTREAM_SHOP && mode === "extensions") mode = "view";
     if (mode === this._mode) return;
     this.tt.stop();
     if (mode === "view") void this.data.flush();
@@ -790,7 +791,7 @@ export class Floorplan3dPanel extends LitElement {
     window.addEventListener("keydown", this.onKey);
     // the card's Pro hint links here ("?tab=extensions")
     const query = new URLSearchParams(location.search);
-    if (query.get("tab") === "extensions") this._mode = "extensions";
+    if (SHOW_UPSTREAM_SHOP && query.get("tab") === "extensions") this._mode = "extensions";
     // the card dialog's "edit in NeonPlan": the template opens in the editor's settings (admins only, once hass is there)
     if (query.get("settings") === "cards") this.pendingTemplate = query.get("template") ?? "";
   }
@@ -800,6 +801,7 @@ export class Floorplan3dPanel extends LitElement {
 
   /** Once per page: are there shop offers the admin has not seen yet? (Only with a shop key.) */
   private checkOffers(): void {
+    if (!SHOW_UPSTREAM_SHOP) return;
     if (this.offersChecked || !this.hass?.user?.is_admin) return;
     this.offersChecked = true;
     getLicense(this.hass)
@@ -876,7 +878,7 @@ export class Floorplan3dPanel extends LitElement {
             ? html`<div class="fp3d-seg" role="tablist">
                 <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>${this.t("view")}</button>
                 <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>${this.t("editor")}</button>
-                <button role="tab" class="fp3d-tab-ext" aria-pressed=${this._mode === "extensions"} @click=${() => this.setMode("extensions")}>
+                ${SHOW_UPSTREAM_SHOP ? html`                <button role="tab" class="fp3d-tab-ext" aria-pressed=${this._mode === "extensions"} @click=${() => this.setMode("extensions")}>
                   ✦ ${this.t("ext_tab")}${this._readyPacks
                     ? html`<span class="fp3d-badge" title=${this.t("ext_badge_ready_hint")}>⬇ ${this.t("ext_badge_ready", { n: this._readyPacks })}</span>`
                     : this._newOffers
@@ -884,7 +886,7 @@ export class Floorplan3dPanel extends LitElement {
                       : this._printDot
                         ? html`<span class="fp3d-badge" title=${this.t("print_dot_hint")}>${this.t("print_dot")}</span>`
                         : nothing}
-                </button>
+                </button>` : nothing}
               </div>`
             : nothing}
           <span class="fp3d-grow"></span>
@@ -1118,6 +1120,7 @@ export class Floorplan3dPanel extends LitElement {
    * it is waiting under Extensions; not connected, a free customer account brings it (and connects the app).
    */
   private renderGift() {
+    if (!SHOW_UPSTREAM_SHOP) return nothing;
     // a new id for the winter gift: who dismissed the Halloween one sees this one once
     const id = "fun_gifts_winter_2026";
     // only once the installed packs are known, so it never flashes up for whoever has both
@@ -1196,6 +1199,7 @@ export class Floorplan3dPanel extends LitElement {
 
   /** The extensions page (shop connection, Pro add-ons, packs); it comes with the editor bundle. */
   private renderExtensions() {
+    if (!SHOW_UPSTREAM_SHOP) return nothing;
     if (!this._editorReady) {
       loadEditor().then(
         () => (this._editorReady = true),

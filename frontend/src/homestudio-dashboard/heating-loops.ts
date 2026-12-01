@@ -45,6 +45,8 @@ export interface HeatingLook {
   brightness: number;
   direction: "horizontal" | "vertical";
   circuitCount?: number;
+  /** Minimum clear distance between circuits in metres. */
+  circuitGap?: number;
   /** Manual split positions, normalized along the axis perpendicular to the pipe runs. */
   circuitSplits?: number[] | null;
   /** An optional entity per circuit; null inherits the room entity. */
@@ -62,6 +64,7 @@ export function heatingLook(value?: Partial<HeatingLook> | null): HeatingLook {
   v.spacing = n(v.spacing, 0.18, 0.08, 0.6);
   v.width = n(v.width, 0.025, 0.005, Math.min(0.06, v.spacing/3));
   v.brightness = n(v.brightness, 0.9, 0.05, 1);
+  v.circuitGap = n(v.circuitGap ?? 0.30, 0.30, 0, 0.8);
   v.circuitCount = Math.round(n(v.circuitCount ?? 1, 1, 1, 12));
   if (!validCircuitSplits(v.circuitSplits, v.circuitCount)) v.circuitSplits = null;
   if (!/^#[0-9a-f]{6}$/i.test(v.color)) v.color = DEFAULT_HEATING.color;
@@ -125,7 +128,12 @@ export function heatingCircuitLayout(polygon: readonly Point[], options: Partial
   for(const s of strips){
     const y=((s[0][1]+s[2][1])/2-min)/span;
     let i=0;while(i<splits.length && y>=splits[i])i++;
-    groups[i].push(s);
+    // Remove runs too close to a circuit boundary. The same geometry drives preview and 3D.
+    const clearance = Math.max(look.spacing - look.width, look.circuitGap ?? 0.30);
+    const halfGap = clearance / 2;
+    const low = i > 0 ? min + splits[i-1]*span + halfGap : -Infinity;
+    const high = i < splits.length ? min + splits[i]*span - halfGap : Infinity;
+    if (s[0][1] >= low-1e-8 && s[2][1] <= high+1e-8) groups[i].push(s);
   }
   const circuits=groups.map(group=>{
     const shapes=joinHeatingStrips(room,group,look);

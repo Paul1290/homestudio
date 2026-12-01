@@ -66,3 +66,15 @@ test("invalid boundaries fall back to automatic and tiny rooms remain safe", () 
   assert.equal(l.circuits.length,12);
   assert.ok(l.splits.every((v,i)=>i===0||v>l.splits[i-1]));
 });
+
+test("circuit clearance separates visible pipes in both directions", () => {
+  const room: [number,number][] = [[0,0],[6,0],[6,4],[0,4]];
+  for(const direction of ["horizontal","vertical"] as const){
+    const l=heatingCircuitLayout(room,{circuitCount:2,circuitGap:0.4,direction});
+    const axis=direction==="horizontal"?1:0;
+    const a=l.circuits[0].shapes.flat().map(p=>p[axis]);
+    const b=l.circuits[1].shapes.flat().map(p=>p[axis]);
+    assert.ok(a.length&&b.length);
+    assert.ok(Math.min(...b)-Math.max(...a)>=0.4-1e-8);
+  }
+});
