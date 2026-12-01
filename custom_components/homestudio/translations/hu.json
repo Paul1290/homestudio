@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HomeStudio",
+        "description": "Hozzáad egy oldalt az oldalsávhoz, ahol megrajzolod az otthonodat és 3D-ben látod."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "A HomeStudio már be van állítva."
+    }
+  }
+}
