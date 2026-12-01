@@ -80,7 +80,6 @@ import {
   ENERGY_DEVICES,
   gangPlateWidth,
   gangsOf,
-  splitAliases,
   GANG_TYPES,
   MAX_GANGS,
   TECH_SIZE,
@@ -4363,7 +4362,7 @@ export class Fp3dEditor extends LitElement {
       return html`<button class="fp3d-btn fp3d-back" @click=${() => this.selectItem("furniture", null)}>‹ ${this.t("tool_energy")}</button>
         ${this.renderFurnitureForm(device)}`;
     const pro = hasFeature("energy_pro");
-    return html`${this.renderEnergyChecklist()}${this.renderSolarList()}${this.renderEnergyDevices()}${this.renderEnergyBalance()}${pro ? this.renderCableSettings() : nothing}${pro ? this.renderHologramSettings() : nothing}${this.renderProCard()}`;
+    return html`${this.renderEnergyChecklist()}${this.renderSolarList()}${this.renderEnergyDevices()}${this.renderEnergyBalance()}${pro ? this.renderCableSettings() : nothing}${pro ? this.renderHologramSettings() : nothing}`;
   }
 
   /**
@@ -4488,7 +4487,7 @@ export class Fp3dEditor extends LitElement {
         ? { state: batteryOk ? "ok" : "todo", label: this.t(batteryOk ? "chk_battery" : "chk_battery_sensor"), action: () => goTo(batteries[0]) }
         : { state: "opt", label: this.t("chk_battery_opt"), action: () => this.addEnergyDevice("home_battery") },
       grid.length ? { state: "ok", label: this.t("chk_grid"), action: () => goTo(grid[0]) } : { state: "opt", label: this.t("chk_grid_opt"), action: () => this.addEnergyDevice("grid_point") },
-      pro ? { state: "ok", label: this.t("chk_pro_active") } : { state: "opt", label: this.t("chk_pro_get"), href: shopUrl(this.hass?.language) },
+
     ];
     const done = rows.filter((r) => r.state === "ok").length;
     return html`<section class="fp3d-checklist">
@@ -6264,7 +6263,7 @@ export class Fp3dEditor extends LitElement {
     const floor = this.floor;
     const walls = floor ? generateWalls(floor.rooms, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior }, floor.walls ?? []) : null;
     return html`
-      ${this.renderPreview()} ${this.renderWallView()} ${this.renderPartCard()} ${this.renderDiagnosticsView()} ${this.renderNews()} ${this.renderSettingsDialog()}
+      ${this.renderPreview()} ${this.renderWallView()} ${this.renderPartCard()} ${this.renderDiagnosticsView()}  ${this.renderSettingsDialog()}
       <div class="fp3d-editor ${this.narrow ? "fp3d-narrow" : ""}" style=${`--fp3d-side-w:${this._sideWidth}px`}>
         <div class="fp3d-main">
           <div class="fp3d-toolbar">
@@ -6389,7 +6388,6 @@ export class Fp3dEditor extends LitElement {
     const ready = !!ownOutline(this._doc);
     // the very first start of a plan: one line on the free customer account, unless packs from the shop are here
     // (they come with a key) – it goes with this note, never to come back
-    const account = (this.packs ?? []).some((p) => !!p.instance || !!p.licensee);
     const off = () => {
       this._mapStartOff = true;
       try {
@@ -6400,10 +6398,9 @@ export class Fp3dEditor extends LitElement {
     };
     return html`<div class="fp3d-diag-invite" role="note">
       <span><b>🗺 ${this.t("map_start_title")}</b> ${this.t(ready ? "map_start_ready" : "map_start_text")}
-        ${account ? nothing : html`<br />🎁 ${fitText(this.hass?.language, "start_gift")}`}</span>
+</span>
       <span class="fp3d-diag-invite-buttons">
         ${ready ? nothing : html`<button class="fp3d-btn primary" @click=${() => (this._settingsDialog = "surroundings")}>${this.t("map_start_load")}</button>`}
-        ${account ? nothing : html`<a class="fp3d-btn" style="text-decoration:none" href=${registerUrl(this.hass?.language)} target="_blank" rel="noopener">${fitText(this.hass?.language, "account_button")}</a>`}
         <button class="fp3d-btn" @click=${off}>${this.t(ready ? "map_start_ok" : "diag_invite_later")}</button>
       </span>
     </div>`;
@@ -11419,10 +11416,6 @@ export class Fp3dEditor extends LitElement {
         ${room.label_offset && admin
           ? html`<button class="fp3d-btn fp3d-wide" title=${this.t("room_label_move")} @click=${() => this.updateRoom({ label_offset: null })}>⌖ ${this.t("room_label_reset")}</button>`
           : nothing}
-        <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
-          >${this.t("aliases")}
-          <input type="text" maxlength="240" .value=${(room.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateRoom({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
-        /></label>
         <label class="fp3d-field fp3d-wide"
           >${this.t("area")}
           <select ?disabled=${!admin} @change=${(e: Event) => this.setArea((e.target as HTMLSelectElement).value)}>
@@ -12082,10 +12075,6 @@ export class Fp3dEditor extends LitElement {
           >${this.t("furn_name")}
           <input type="text" maxlength="60" .value=${f.name ?? ""} ?disabled=${!admin} placeholder=${this.t(`furn_${f.type}` as I18nKey) === `furn_${f.type}` ? "" : this.t(`furn_${f.type}` as I18nKey)} @change=${(e: Event) => this.updateFurniture({ name: (e.target as HTMLInputElement).value.trim() || null })} />
         </label>
-        <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
-          >${this.t("aliases")}
-          <input type="text" maxlength="240" .value=${(f.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateFurniture({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
-        /></label>
         ${f.name
           ? html`<label class="fp3d-check fp3d-wide"
               ><input type="checkbox" .checked=${!!f.show_name} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ show_name: (ev.target as HTMLInputElement).checked || undefined })} />
@@ -12796,15 +12785,7 @@ export class Fp3dEditor extends LitElement {
     const admin = this.isAdmin;
     const lang = this.hass?.language;
     const pro = hasFeature("household");
-    const teaser = !pro && released("household")
-      ? html`<section class="fp3d-teaser fp3d-wide">
-          <div class="fp3d-teaser-head">
-            <b>🏠 ${this.t("pro_name_household")}</b>
-            <a class="fp3d-btn fp3d-primary" href=${isBeta("household") ? supporterUrl(lang) : shopUrl(lang)} target="_blank" rel="noopener">${this.t(isBeta("household") ? "beta_become" : "pro_unlock")}</a>
-          </div>
-          <p class="fp3d-sub">${this.t(f.type === "waste_bin" ? "household_teaser_bin" : "household_teaser_mail")}</p>
-        </section>`
-      : nothing;
+    const teaser = nothing;
     const select = <T extends string>(label: string, value: T, options: readonly T[], key: (o: T) => I18nKey, onChange: (v: T) => void) =>
       html`<label class="fp3d-field fp3d-wide"
         >${label}
@@ -12925,17 +12906,7 @@ export class Fp3dEditor extends LitElement {
     const fridge = f.type === "fridge" || f.type === "fridge_smart";
     const electric = isElectric(f.type);
     if (!plant && !electric) return nothing;
-    if (!hasFeature("household")) {
-      if (!released("household") || !(plant || appliance || fridge)) return nothing;
-      const lang = this.hass?.language;
-      return html`<section class="fp3d-teaser">
-        <div class="fp3d-teaser-head">
-          <b>🏠 ${this.t("pro_name_household")}</b>
-          <a class="fp3d-btn fp3d-primary" href=${isBeta("household") ? supporterUrl(lang) : shopUrl(lang)} target="_blank" rel="noopener">${this.t(isBeta("household") ? "beta_become" : "pro_unlock")}</a>
-        </div>
-        <p class="fp3d-sub">${this.t(plant ? "hh_teaser_plant" : fridge ? "hh_teaser_fridge" : "hh_teaser_appliance")}</p>
-      </section>`;
-    }
+    if (!hasFeature("household")) return nothing;
     const sensors = this.entityOptions((id) => id.startsWith("sensor."));
     const doors = this.entityOptions((id) => id.startsWith("binary_sensor."));
     const services = this.entityOptions((id) => ["sensor.", "binary_sensor.", "input_boolean.", "input_datetime.", "input_number."].some((d) => id.startsWith(d)));
@@ -13389,11 +13360,7 @@ export class Fp3dEditor extends LitElement {
   /** Auto Pro: the car's entities – one entity of the car's device is enough, the roles are found beside it. */
   private renderCarForm(f: Furniture) {
     const lang = this.hass?.language;
-    if (!hasFeature("auto_pro"))
-      return html`<section class="fp3d-teaser">
-        <div class="fp3d-teaser-head"><b>🚗 ${this.t("pro_name_auto_pro")}</b><a class="fp3d-btn fp3d-primary" href=${shopUrl(lang)} target="_blank" rel="noopener">${this.t("pro_unlock")}</a></div>
-        <p class="fp3d-sub">${this.t("auto_pro_teaser")}</p>
-      </section>`;
+    if (!hasFeature("auto_pro")) return nothing;
     if (!this.hass) return nothing;
     const hass = this.hass;
     const car = f.car ?? {};
@@ -13436,12 +13403,7 @@ export class Fp3dEditor extends LitElement {
   private renderPictureRules(f: Furniture) {
     const admin = this.isAdmin;
     const rules = f.pictures ?? [];
-    if (!hasFeature("screens")) {
-      return html`<div class="fp3d-wide">
-        <div class="fp3d-sub">${this.t("screen_pictures")}</div>
-        <p class="fp3d-sub">🔒 ${this.t("pro_feature_screens")} – ${this.t("pro_locked")} <a href=${shopUrl(this.hass?.language)} target="_blank" rel="noopener">${this.t("pro_shop")}</a> · <a href=${manualUrl(this.hass?.language, "screens")} target="_blank" rel="noopener">${this.t("manual_more")}</a></p>
-      </div>`;
-    }
+    if (!hasFeature("screens")) return nothing;
     const set = (next: ScreenPicture[]) => this.updateFurniture({ pictures: next });
     const entities = this.entityOptions(() => true);
     const scalar = (v: unknown) => ["string", "number", "boolean"].includes(typeof v);
@@ -13660,7 +13622,7 @@ export class Fp3dEditor extends LitElement {
   private renderFurnitureLibrary() {
     const room = this.room;
     const lang = this.hass?.language ?? "en";
-    this.askPreviews();
+
     return html`<section>
       <h3>${this.t("furniture_add")}</h3>
       <p class="fp3d-sub">${room ? this.t("furniture_into", { room: room.name }) : this.t("furniture_pick_room")}</p>
@@ -13780,10 +13742,6 @@ export class Fp3dEditor extends LitElement {
         <label class="fp3d-field fp3d-wide" title=${this.t("device_name_hint")}
           >${this.t("device_name")}
           <input type="text" .value=${pl.name ?? ""} ?disabled=${!admin} maxlength="60" placeholder=${entityName(this.hass!, pl.entity_id)} @change=${(e: Event) => this.updateDevice({ name: (e.target as HTMLInputElement).value.trim() || null })}
-        /></label>
-        <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
-          >${this.t("aliases")}
-          <input type="text" maxlength="240" .value=${(pl.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateDevice({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
         /></label>
         ${pl.name
           ? html`<label class="fp3d-check fp3d-wide"
@@ -14049,6 +14007,10 @@ export class Fp3dEditor extends LitElement {
         ${cfg.mode==="loops"?html`
           ${numeric("Rohrabstand (cm)","spacing",100,8,60,1)}
           ${numeric("Rohrdicke (mm)","width",1000,5,Math.min(60,cfg.spacing*1000/3),1)}
+          ${count>1?html`<label class="fp3d-field fp3d-wide">Trennabstand Heizkreise (cm)
+            <input type="number" min="0" max="80" step="5" .value=${String(Math.round((cfg.circuitGap??0.3)*100))} ?disabled=${!this.isAdmin}
+              @change=${(e:Event)=>{const v=(e.target as HTMLInputElement).valueAsNumber;if(Number.isFinite(v))set({circuitGap:v/100});}}/>
+          </label>`:nothing}
           <label class="fp3d-field fp3d-wide">Verlegerichtung
             <select .value=${cfg.direction} ?disabled=${!this.isAdmin} @change=${(e:Event)=>set({direction:(e.target as HTMLSelectElement).value as HeatingLook["direction"]})}>
               <option value="horizontal">Horizontal</option><option value="vertical">Vertikal</option>
@@ -14410,7 +14372,7 @@ export class Fp3dEditor extends LitElement {
       @toggle=${(e: Event) => {
         if ((e.target as HTMLDetailsElement).open) {
           void this.loadHistory();
-          this.checkSupporter();
+      
         }
       }}
     >
