@@ -34,7 +34,10 @@ def stage(destination):
         work.mkdir()
         shutil.copytree(ROOT / "frontend", work / "frontend", ignore=shutil.ignore_patterns("node_modules"))
         shutil.copytree(ROOT / "custom_components/neonplan3d", work / "custom_components/homestudio", ignore=shutil.ignore_patterns("frontend", "__pycache__"))
-        for name in ("LICENSE", "hacs.json"):
+        (work / "docs").mkdir()
+        for name in ("docs/manual.md", "docs/anleitung.md"):
+            shutil.copy2(ROOT / name, work / name)
+        for name in ("LICENSE", "hacs.json", "README.md", "CHANGELOG.md", "ROADMAP.md"):
             shutil.copy2(ROOT / name, work / name)
         for path in work.rglob("*"):
             if path.is_file() and path.suffix in TEXT and path.name != "LICENSE":
