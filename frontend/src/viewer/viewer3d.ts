@@ -13,7 +13,7 @@ import { centroid, GANG_TYPES, labelPoint, gateSpans, outdoorSurface, outdoorTop
 import { placeWallPlate } from "../geometry/walls.ts";
 import { buildEarth } from "./earth.ts";
 import { clampIntoRoom } from "../geometry/snap.ts";
-import { activeSections, dormerRise, roofRider, roofUnderAt, sectionAbove, sectionCutsBelow } from "../roof-sections.ts";
+import { activeSections, dormerRise, roofRider, roofUnderAt, sectionAbove, sectionOverhang } from "../roof-sections.ts";
 import { buildFloorGeometry, SLAB, stairHoleParts, type FloorGeometry } from "./build.ts";
 import { OrbitControls, type OrbitView } from "./controls.ts";
 import { makeFoldable, type FoldMasks } from "./fold.ts";
@@ -3215,10 +3215,11 @@ export class FloorplanViewer {
       // an attic floor: its walls end under the roof sections above it
       // every floor whose ceiling lies above a section's base is cut by the slopes – the attic, and the
       // floor below it when the slope already starts there (a roof that reaches down past the ceiling)
-      const sloped = activeSections(b).some((s) => sectionCutsBelow(s, floor.elevation + floor.height) && sectionAbove(s, floor.elevation));
+      const sloped = activeSections(b).some((s) => !s.open && sectionAbove(s, floor.elevation));
+      const wallRoofCoverage = sloped ? new Map(activeSections(b).map((s) => [s, sectionOverhang(b, s, Math.max(0, s.overhang ?? b.settings.roof.overhang ?? 0))])) : undefined;
       const roofUnder = sloped
         ? (x: number, z: number) => {
-            const y = roofUnderAt(b, x, z, floor.elevation);
+            const y = roofUnderAt(b, x, z, floor.elevation, wallRoofCoverage);
             return y === null ? null : y - floor.elevation;
           }
         : undefined;

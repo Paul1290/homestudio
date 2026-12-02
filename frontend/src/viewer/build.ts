@@ -478,7 +478,16 @@ export function buildFloorGeometry(
     // under a roof the pieces are cut into short steps, so each step's top lies in one roof plane
     const len = Math.hypot(wall.b[0] - wall.a[0], wall.b[1] - wall.a[1]);
     // under a roof or with a sloping top of its own (D569)
-    const underRoof = (roofUnder || wall.slope) && (lowestTop(wall.a, ax, 0, len, H, wall) < H - 1e-3 || reach > H + 1e-3);
+    const footprintCut = (roofUnder || wall.slope) && wall.footprint.some((p, i, poly) => {
+      const q = poly[(i + 1) % poly.length];
+      const n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.25));
+      for (let j = 0; j <= n; j++) {
+        const t = j / n;
+        if (topAt(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, H, wall) < H - 1e-3) return true;
+      }
+      return false;
+    });
+    const underRoof = (roofUnder || wall.slope) && (lowestTop(wall.a, ax, 0, len, H, wall) < H - 1e-3 || reach > H + 1e-3 || footprintCut);
     const steps = underRoof
       ? pieces.flatMap((piece) => {
           const t0 = Math.max(piece.t0, -0.5);

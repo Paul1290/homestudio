@@ -132,7 +132,7 @@ export function sectionAbove(s: Parameters<typeof sectionProfile>[0], level: num
  * null outside every section (canopies do not count, and neither does a single roof: it sits on
  * the top floor's walls anyway).
  */
-export function roofUnderAt(b: RoofHolder, x: number, z: number, level?: number): number | null {
+export function roofUnderAt(b: RoofHolder, x: number, z: number, level?: number, wallCoverage?: ReadonlyMap<RoofSection, SectionOverhang>): number | null {
   let best: number | null = null;
   // the roofs that end a few centimetres beside the point, and the ones covering it (see below)
   const besides: { s: RoofSection; y: number }[] = [];
@@ -149,7 +149,8 @@ export function roofUnderAt(b: RoofHolder, x: number, z: number, level?: number)
     // a wide eave end under the roof instead of rising through it (#921); the automatic sides end at the walls, as
     // they always did
     const own = s.points && s.points.length >= 3 ? null : (s.overhang_sides ?? null);
-    const set = (i: number) => (typeof own?.[i] === "number" ? Math.max(0, own[i] as number) : null);
+    const coverageKeys = ["a", "b", "u0", "u1"] as const;
+    const set = (i: number) => (typeof own?.[i] === "number" ? Math.max(0, own[i] as number) : s.points && s.points.length >= 3 ? null : wallCoverage?.get(s)?.[coverageKeys[i]] ?? null);
     const [u, v] = sectionUV(s, x, z);
     const fr = sectionFrame({ ...s, rotation: 0 });
     const m = 1e-6;
