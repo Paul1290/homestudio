@@ -675,6 +675,7 @@ export class FloorplanViewer {
     /** The roof windows, apart from the roof: they stay while the roof fades over a room. */
     wins: Group;
     winSolid: MeshBasicMaterial;
+    cheekSolid: MeshBasicMaterial;
     winLines: LineBasicMaterial;
     winGlass: MeshBasicMaterial;
     roofWinGlass: MeshBasicMaterial;
@@ -3483,6 +3484,7 @@ export class FloorplanViewer {
       this.roof.live.dispose();
       this.roof.wins.traverse((o) => ((o as Mesh).geometry as BufferGeometry | undefined)?.dispose());
       this.roof.winSolid.dispose();
+      this.roof.cheekSolid.dispose();
       this.roof.winLines.dispose();
       this.roof.winGlass.dispose();
       this.roof.roofWinGlass.dispose();
@@ -3506,6 +3508,8 @@ export class FloorplanViewer {
     const glass = themed(new MeshBasicMaterial({ vertexColors: true, transparent: true, side: DoubleSide, forceSinglePass: true, depthWrite: false }), this.themeUniform);
     const wins = new Group();
     const winSolid = themed(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), this.themeUniform);
+    // Cheeks are vertical roof infill, not window frames. Fade them before the roof lifts away.
+    const cheekSolid = themed(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, transparent: true, forceSinglePass: true, depthWrite: false }), this.themeUniform);
     // the glass of the windows over a room: see-through like the windows in the walls (#598)
     const winGlass = themed(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.35, side: DoubleSide, forceSinglePass: true, depthWrite: false }), this.themeUniform);
     const roofWinGlass = themed(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.35, side: DoubleSide, forceSinglePass: true, depthWrite: false }), this.themeUniform);
@@ -3578,7 +3582,7 @@ export class FloorplanViewer {
       let cheeks: Mesh | null = null;
       let cheekFoot = 0;
       if (geo.cheeks?.count) {
-        cheeks = new Mesh(geo.cheeks.geometry(), winSolid);
+        cheeks = new Mesh(geo.cheeks.geometry(), cheekSolid);
         wins.add(cheeks);
         // how far above the floor they start: a bay's walls stand on it, a dormer's hang high up on the slope
         cheeks.geometry.computeBoundingBox();
@@ -3604,7 +3608,7 @@ export class FloorplanViewer {
     group.renderOrder = 8;
     this.scene.add(group);
     this.scene.add(wins);
-    this.roof = { group, parts, below, solid, lines, glass, live, lives, wins, winSolid, winLines, winGlass, roofWinGlass };
+    this.roof = { group, parts, below, solid, lines, glass, live, lives, wins, winSolid, cheekSolid, winLines, winGlass, roofWinGlass };
     this.placeRoof();
   }
 
@@ -3629,6 +3633,9 @@ export class FloorplanViewer {
     this.roofO += (target - this.roofO) * k;
     if (Math.abs(target - this.roofO) < 0.004) this.roofO = target;
     roof.group.visible = this.roofO > 0.02;
+    const cheekFade = Math.max(0, Math.min(1, (this.roofO / ROOF_OPACITY - 0.6) / 0.4));
+    roof.cheekSolid.opacity = house ? this.roofO * cheekFade : 0.22;
+    roof.cheekSolid.depthWrite = house && roof.cheekSolid.opacity > 0.9;
     // each part rides on its floor (pulled apart or stacked), lifted while it fades in or out
     for (const part of roof.parts) {
       const fv = this.floorMap.get(part.floorId);
@@ -3653,7 +3660,7 @@ export class FloorplanViewer {
         // (only an attic's: over a floor with its own ceiling they stood in its rooms or floated over it, #1167 –
         // and only where they stand on the floor like walls: a dormer high up on the slope left its cheeks hanging
         // over the bed as slanting triangles once the slope around them was gone, #1315)
-        part.cheeks.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut" && (house ? this.roofO > ROOF_OPACITY * 0.6 : part.attic && part.cheekFoot <= CHEEK_FOOT);
+        part.cheeks.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut" && (house ? roof.cheekSolid.opacity > 0.02 : part.attic && part.cheekFoot <= CHEEK_FOOT);
       }
     }
     // windows in a slope over a lower floor: with that floor, wherever it glides
