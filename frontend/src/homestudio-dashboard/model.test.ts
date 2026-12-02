@@ -1,7 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boundsFor, clampBounds, displayDevice, emptyDashboard, type Widget } from "./model.ts";
+import { boundsFor, clampBounds, displayDevice, emptyDashboard, gaugePercent, parseCardConfig, type Widget } from "./model.ts";
 
+test("gauges clamp and reject invalid ranges",()=>{
+  assert.equal(gaugePercent(25,0,50),50);
+  assert.equal(gaugePercent(-5,0,50),0);
+  assert.equal(gaugePercent(99,0,50),100);
+  assert.equal(gaugePercent(1,5,5),0);
+});
+test("custom cards require an object with type and cannot directly embed this dashboard",()=>{
+  assert.deepEqual(parseCardConfig('{"type":"entities","entities":["sensor.test"]}'),{type:"entities",entities:["sensor.test"]});
+  assert.throws(()=>parseCardConfig('[]'));
+  assert.throws(()=>parseCardConfig('{"type":"custom:neonplan3d-dashboard-card"}'));
+});
 test("empty dashboard has one valid start page",()=>{
   const d=emptyDashboard();
   assert.equal(d.pages.length,1);

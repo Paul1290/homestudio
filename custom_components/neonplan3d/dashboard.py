@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import json
 from typing import Any
 
 import voluptuous as vol
@@ -29,9 +30,36 @@ def _bounds(value):
     return b
 
 
+def _card_config(value):
+    if not isinstance(value, dict) or not isinstance(value.get("type"), str) or not value["type"]:
+        raise vol.Invalid("Card type required")
+    if "dashboard-card" in value["type"] or "dashboard-panel" in value["type"]:
+        raise vol.Invalid("Recursive dashboard")
+    try:
+        encoded = json.dumps(value, allow_nan=False)
+    except (ValueError, TypeError, RecursionError):
+        raise vol.Invalid("Invalid card configuration")
+    if len(encoded) > 20000:
+        raise vol.Invalid("Card configuration too large")
+    return value
+
+
+_COLOR = vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$"))
+_VIEW = vol.Schema({
+    **{vol.Optional(k): bool for k in ("explode", "surroundings", "room_names", "floor_thumbs", "controls", "room_panel", "roof_fade", "angle_lock", "view_only", "energy", "flows", "weather", "walk", "marker_names")},
+    vol.Optional("theme"): vol.All(str, vol.Length(max=40)),
+    vol.Optional("zoom_style"): vol.All(str, vol.Length(max=40)),
+    vol.Optional("weather_entity"): vol.All(str, vol.Length(max=255)),
+    vol.Optional("accent"): _COLOR,
+    vol.Optional("quality"): vol.In(["auto", "low", "high"]),
+    vol.Optional("markers"): vol.In(["none", "important", "all", "room"]),
+    vol.Optional("walls"): vol.In(["auto", "cut"]),
+    vol.Optional("floor_stack"): vol.In(["dim", "stacked", "single"]),
+    vol.Optional("heatmap"): vol.In(["none", "temperature", "humidity", "co2", "values"]),
+})
 _WIDGET = vol.Schema({
     vol.Required("id"): _ID,
-    vol.Required("kind"): vol.In(["building", "sensor", "clock", "weather", "text", "navigation", "sidebar", "chart", "ha-card"]),
+    vol.Required("kind"): vol.In(["building", "sensor", "clock", "weather", "text", "navigation", "sidebar", "chart", "ha-card", "entities", "gauge", "settings"]),
     vol.Required("title"): _TITLE,
     vol.Required("bounds"): _bounds,
     vol.Optional("responsive"): {vol.In(["desktop", "tablet", "phone"]): _bounds},
@@ -44,6 +72,21 @@ _WIDGET = vol.Schema({
     vol.Optional("showRoof"): bool,
     vol.Optional("showFurniture"): bool,
     vol.Optional("transparent"): bool,
+    vol.Optional("view"): _VIEW,
+    vol.Optional("appearance"): {
+        vol.Optional("background"): _COLOR,
+        vol.Optional("color"): _COLOR,
+        vol.Optional("radius"): vol.All(vol.Coerce(float), vol.Range(min=0, max=40)),
+        vol.Optional("fontScale"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2.5)),
+        vol.Optional("opacity"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1)),
+    },
+    vol.Optional("entities"): vol.All([vol.All(str, vol.Length(max=255))], vol.Length(max=30)),
+    vol.Optional("targetWidgetId"): _ID,
+    vol.Optional("min"): vol.All(vol.Coerce(float), vol.Range(min=-1000000000, max=1000000000)),
+    vol.Optional("max"): vol.All(vol.Coerce(float), vol.Range(min=-1000000000, max=1000000000)),
+    vol.Optional("icon"): vol.All(str, vol.Length(max=100)),
+    vol.Optional("showTitle"): bool,
+    vol.Optional("cardConfig"): _card_config,
 })
 _PAGE = vol.Schema({
     vol.Required("id"): _ID,
