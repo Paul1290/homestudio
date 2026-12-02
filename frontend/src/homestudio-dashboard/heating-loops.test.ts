@@ -122,7 +122,7 @@ test("long narrow spiral covers the central strip with a paired turn",()=>{
  const room: Point[]=[[0,0],[9,0],[9,1.3],[0,1.3]];
  const c=heatingCircuitLayout(room,{mode:"loops",spacing:.18}).circuits[0];
  assert.equal(c.pattern,"spiral");
- assert.ok(c.path?.some(([x,y])=>x>8&&Math.abs(y-.65)<.12));
+ assert.ok(c.path?.some(([x,y],i,path)=>i>0&&x>8&&path[i-1][0]>8&&Math.min(y,path[i-1][1])<=.65&&Math.max(y,path[i-1][1])>=.65));
 });
 test("manual circuit split is not moved to the corner",()=>{
  const room: Point[]=[[0,0],[10,0],[10,8],[5.3,8],[5.3,4],[0,4]];
