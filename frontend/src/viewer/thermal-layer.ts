@@ -1,7 +1,8 @@
 import {Group,Mesh,MeshBasicMaterial,CylinderGeometry,TorusGeometry,Vector3,Float32BufferAttribute,CanvasTexture,Sprite,SpriteMaterial} from "three";
-import {thermalColor,portPoint,resolvePoint,roleColor,reading,type ThermalFloor,type ThermalTank,type ThermalMode} from "../homestudio-dashboard/thermal.ts";
+import {thermalColor,portPoint,resolvePoint,roleColor,reading,badgeOptions,visibleThermalReading,type ThermalFloor,type ThermalTank,type ThermalMode} from "../homestudio-dashboard/thermal.ts";
 type State={state:string};
-type TankVisual={tank:ThermalTank;body:Mesh<CylinderGeometry,MeshBasicMaterial>;values:(number|null)[];target:(number|null)[];label:Sprite;canvas:HTMLCanvasElement;key:string};
+type Badge={sprite:Sprite;canvas:HTMLCanvasElement;key:string};
+type TankVisual={tank:ThermalTank;body:Mesh<CylinderGeometry,MeshBasicMaterial>;values:(number|null)[];target:(number|null)[];badges:Badge[]};
 type Flow={mesh:Mesh;path:Vector3[];length:number;offset:number;entity:string};
 export class ThermalLayer {
  readonly group=new Group();private tanks:TankVisual[]=[];private flows:Flow[]=[];private states:Record<string,State>={};private mode:ThermalMode="normal";
@@ -22,22 +23,58 @@ export class ThermalLayer {
   for(const y of [h*.08,h*.35,h*.65,h*.92]){const ring=new Mesh(new TorusGeometry(r+.008,.016,8,40),metal);ring.rotation.x=Math.PI/2;ring.position.y=y;g.add(ring);}
   for(const a of [0,2.1,4.2]){const foot=new Mesh(new CylinderGeometry(.035,.045,.12,12),metal);foot.position.set(Math.sin(a)*r*.7,.04,Math.cos(a)*r*.7);g.add(foot);}
   for(const p of t.ports){const pt=portPoint(t,p),a=p.angle*Math.PI/180,y=pt.y-t.y;const from=new Vector3(Math.sin(a)*r,y,Math.cos(a)*r),to=new Vector3(pt.x-t.x,y,pt.z-t.z);this.tube(g,from,to,p.diameter/2,roleColor(p.role));const collar=new Mesh(new CylinderGeometry(p.diameter*.85,p.diameter*.85,.045,12),metal);collar.position.copy(to);collar.quaternion.setFromUnitVectors(new Vector3(0,1,0),new Vector3(Math.sin(a),0,Math.cos(a)));g.add(collar);}
-  const canvas=document.createElement("canvas");canvas.width=512;canvas.height=256;const texture=new CanvasTexture(canvas);const label=new Sprite(new SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));label.position.set(r+.6,h*.64,0);label.scale.set(1.7,.85,1);g.add(label);label.renderOrder=20;
-  const v:TankVisual={tank:t,body,values:[null,null,null],target:[null,null,null],label,canvas,key:"unpainted"};this.tanks.push(v);this.paint(v);
+  const opts=badgeOptions(t);
+  const badges=Array.from({length:3},(_,i):Badge=>{
+   const canvas=document.createElement("canvas");canvas.width=320;canvas.height=120;
+   const sprite=new Sprite(new SpriteMaterial({map:new CanvasTexture(canvas),transparent:true,depthTest:true,depthWrite:false,opacity:opts.opacity}));
+   const width=Math.min(t.diameter*.88,t.height*.65)*opts.scale;
+   sprite.scale.set(width,width*120/320,1);sprite.position.set(0,h*(.2+.3*i),r+.045);sprite.visible=false;sprite.renderOrder=20;g.add(sprite);
+   return {sprite,canvas,key:""};
+  });
+  const v:TankVisual={tank:t,body,values:[null,null,null],target:[null,null,null],badges};this.tanks.push(v);this.paint(v);
  }
  private paint(v:TankVisual){
   const attr=v.body.geometry.getAttribute("color");const pos=v.body.geometry.getAttribute("position");
   const colors=v.values.map(thermalColor);
   for(let i=0;i<pos.count;i++){const k=Math.max(0,Math.min(1,pos.getY(i)/(v.tank.height*.86)+.5))*2;const n=Math.min(1,Math.floor(k)),f=k-n;const a=colors[n],b=colors[n+1];attr.setXYZ(i,a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f);}attr.needsUpdate=true;
-  const key=v.target.map(n=>n===null?"–":n.toFixed(1)).join("|");if(key===v.key)return;v.key=key;
-  const c=v.canvas.getContext("2d");if(!c)return;c.clearRect(0,0,512,256);c.fillStyle="#101c2e";c.fillRect(0,0,512,256);c.fillStyle="#eaf4ff";c.font="bold 34px sans-serif";c.fillText(v.tank.name.slice(0,24),20,43);c.font="30px sans-serif";
-  for(let i=0;i<3;i++){const k=2-i,col=thermalColor(v.target[k]);c.fillStyle="rgb("+col.map(x=>Math.round(x*255)).join(",")+")";c.fillRect(20,65+i*58,14,39);c.fillStyle="#edf6ff";c.fillText(["Oben","Mitte","Unten"][i]+"   "+(v.target[k]===null?"–":v.target[k]!.toFixed(1)+" °C"),48,95+i*58);}
-  v.label.material.map!.needsUpdate=true;
  }
- update(states:Record<string,State>,mode:ThermalMode){this.states=states;this.mode=mode;this.group.visible=mode!=="off";for(const v of this.tanks){v.target=[v.tank.bottom,v.tank.middle,v.tank.top].map(id=>reading(states[id]?.state));}this.step(0,1);}
- step(now:number,dt:number):boolean{
+ private paintBadges(v:TankVisual){
+  const opts=badgeOptions(v.tank);
+  for(let i=0;i<3;i++){
+   const b=v.badges[i],n=v.target[i];b.sprite.visible=visibleThermalReading(v.tank,i,n);
+   if(!b.sprite.visible||n===null)continue;
+   const value=n.toFixed(opts.decimals).replace(".",",")+" °C";
+   if(value===b.key)continue;b.key=value;
+   const c=b.canvas.getContext("2d");if(!c)continue;
+   c.clearRect(0,0,320,120);
+   const accent="rgb("+thermalColor(n).map(x=>Math.round(x*255)).join(",")+")";
+   c.beginPath();c.moveTo(29,8);c.lineTo(291,8);c.quadraticCurveTo(312,8,312,29);c.lineTo(312,91);c.quadraticCurveTo(312,112,291,112);c.lineTo(29,112);c.quadraticCurveTo(8,112,8,91);c.lineTo(8,29);c.quadraticCurveTo(8,8,29,8);c.closePath();
+   const glass=c.createLinearGradient(0,8,0,112);glass.addColorStop(0,"rgba(66,94,117,.96)");glass.addColorStop(.48,"rgba(20,37,57,.94)");glass.addColorStop(1,"rgba(11,24,40,.93)");c.fillStyle=glass;c.fill();c.strokeStyle="rgba(220,242,255,.62)";c.lineWidth=2;c.stroke();
+   c.fillStyle=accent;c.beginPath();c.arc(31,60,8,0,Math.PI*2);c.fill();
+   c.textAlign="center";c.textBaseline="middle";
+   if(opts.levelName){c.font="600 23px sans-serif";c.fillStyle="#c6d6e5";c.fillText(["Unten","Mitte","Oben"][i],175,34);c.font="bold 44px sans-serif";c.fillStyle="#f5fbff";c.fillText(value,175,77,244);}
+   else{c.font="bold 53px sans-serif";c.fillStyle="#f5fbff";c.fillText(value,175,62,244);}
+   b.sprite.material.map!.needsUpdate=true;
+  }
+ }
+ private placeBadges(v:TankVisual,camera:Vector3){
+  const t=v.tank,o=badgeOptions(t),r=t.diameter/2;
+  const dx=camera.x-t.x,dz=camera.z-t.z,len=Math.hypot(dx,dz);
+  const x=len>.001?dx/len:0,z=len>.001?dz/len:1;
+  for(let i=0;i<3;i++){
+   const b=v.badges[i].sprite;
+   if(!b.visible)continue;
+   // Follow the visible side of the tank, or the camera-relative left/right of its silhouette.
+   const side=o.position==="left"?-1:o.position==="right"?1:0;
+   const shift=side*(r+b.scale.x/2+o.offset);
+   const front=side===0?r+.045:r*.25+.045;
+   b.position.set(x*front+z*shift,t.height*(.2+.3*i),z*front-x*shift);
+  }
+ }
+ update(states:Record<string,State>,mode:ThermalMode){this.states=states;this.mode=mode;this.group.visible=mode!=="off";for(const v of this.tanks){v.target=[v.tank.bottom,v.tank.middle,v.tank.top].map(id=>id?reading(states[id]?.state):null);this.paintBadges(v);}this.step(0,1);}
+ step(now:number,dt:number,camera?:Vector3):boolean{
   if(this.mode==="off")return false;let moving=false;
-  for(const v of this.tanks){let changed=false;v.values=v.values.map((n,i)=>{const t=v.target[i];if(t===null||n===null){changed=changed||n!==t;return t;}if(Math.abs(n-t)<.03){changed=changed||n!==t;return t;}changed=true;moving=true;return n+(t-n)*Math.min(1,dt/400);});if(changed||!v.key)this.paint(v);}
+  for(const v of this.tanks){let changed=false;v.values=v.values.map((n,i)=>{const t=v.target[i];if(t===null||n===null){changed=changed||n!==t;return t;}if(Math.abs(n-t)<.03){changed=changed||n!==t;return t;}changed=true;moving=true;return n+(t-n)*Math.min(1,dt/400);});if(changed)this.paint(v);if(camera)this.placeBadges(v,camera);}
   for(const f of this.flows){const st=this.states[f.entity]?.state;const on=st==="on"||st==="heating"||(reading(st)??0)>0;f.mesh.visible=on;if(!on)continue;moving=true;let at=(now*.0008+f.offset)%f.length;for(let i=1;i<f.path.length;i++){const a=f.path[i-1],b=f.path[i],l=a.distanceTo(b);if(l<.001)continue;if(at<=l){f.mesh.position.copy(a).lerp(b,at/l);f.mesh.quaternion.setFromUnitVectors(new Vector3(0,1,0),b.clone().sub(a).normalize());break;}at-=l;}}
   return moving;
  }

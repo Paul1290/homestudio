@@ -2,7 +2,12 @@ import type {Vec2} from "../model.ts";
 export type ThermalMode="normal"|"focus"|"off";
 export type ThermalRole="supply"|"return"|"neutral";
 export interface ThermalPort {id:string;name:string;height:number;angle:number;diameter:number;role:ThermalRole}
-export interface ThermalTank {id:string;name:string;x:number;z:number;y:number;diameter:number;height:number;top:string;middle:string;bottom:string;ports:ThermalPort[]}
+export type ThermalBadgePosition="inside"|"right"|"left"|"off";
+export interface ThermalBadgeOptions {position?:ThermalBadgePosition;scale?:number;opacity?:number;offset?:number;levelName?:boolean;decimals?:0|1;top?:boolean;middle?:boolean;bottom?:boolean}
+export function badgeOptions(t:ThermalTank){return {position:"inside" as ThermalBadgePosition,scale:1,opacity:.85,offset:.12,levelName:false,decimals:1 as 0|1,top:true,middle:true,bottom:true,...t.badges};}
+export const thermalLevels=["bottom","middle","top"] as const;
+export function visibleThermalReading(t:ThermalTank,i:number,value:number|null):boolean {const level=thermalLevels[i];const o=badgeOptions(t);return !!level&&o.position!=="off"&&o[level]!==false&&!!t[level]&&value!==null&&Number.isFinite(value);}
+export interface ThermalTank {badges?:ThermalBadgeOptions;id:string;name:string;x:number;z:number;y:number;diameter:number;height:number;top:string;middle:string;bottom:string;ports:ThermalPort[]}
 export interface ThermalPoint {x:number;y:number;z:number;port?:string}
 export interface ThermalPipe {id:string;name:string;role:ThermalRole;diameter:number;entity:string;points:ThermalPoint[]}
 export interface ThermalFloor {tanks:ThermalTank[];pipes:ThermalPipe[]}

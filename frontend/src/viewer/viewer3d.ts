@@ -6259,7 +6259,7 @@ export class FloorplanViewer {
     const robotsMoving = this.stepRobots(now);
     const fansTurning = this.stepFans(now);
     const liveMoving = this.stepLive(now);
-    let thermalMoving=false;for(const [id,l] of this.thermalLayers)if(this.floorMap.get(id)?.group.visible&&l.step(now,dt))thermalMoving=true;
+    let thermalMoving=false;for(const [id,l] of this.thermalLayers)if(this.floorMap.get(id)?.group.visible&&l.step(now,dt,this.camera.position))thermalMoving=true;
     const weatherMoving = this.stepWeather(now);
     const moving = cameraMoving || floorsMoving || openingsMoving || flashing || roofMoving || morphMoving;
     if(thermalMoving&&!moving&&!this.weatherTimer)this.weatherTimer=setTimeout(()=>{this.weatherTimer=undefined;this.invalidate();},this.lowQuality?100:50);
