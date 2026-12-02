@@ -234,7 +234,7 @@ export function buildLightSurface(
   const blockers: Blocker[] = [];
   walls.forEach((w, wi) => {
     // rows of light cells up to the wall's own height
-    const H = Math.min(floor.height, w.height ?? floor.height);
+    const H = (w.height ?? floor.height);
     const c = Math.min(cut, H - 0.02);
     const dx = w.b[0] - w.a[0];
     const dz = w.b[1] - w.a[1];

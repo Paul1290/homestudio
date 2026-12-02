@@ -467,3 +467,11 @@ test("beside a window only the reveal is drawn: no wall face under the sill or o
   // the reveal itself stays closed: 1.3 m high across the wall's thickness
   near(reveal, 1.3 * EXT, 1e-5);
 });
+
+
+test("explicit wall heights can exceed the nominal floor height", () => {
+  const wall = { height: 3.8 } as Parameters<typeof wallHeight>[0];
+  assert.equal(wallHeight(wall, 2.65), 3.8);
+  assert.equal(wallHeight({ ...wall, height: 1.2 }, 2.65), 1.2);
+  assert.equal(wallHeight({ ...wall, height: undefined }, 2.65), 2.65);
+});

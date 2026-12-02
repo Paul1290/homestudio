@@ -1082,7 +1082,7 @@ export function topJump(top: (t: number) => number, lo: number, hi: number, min 
 export function wallHeight(wall: Wall, floorHeight: number): number {
   // a sloping wall may rise above the floor height at its high end (a lean-to's tall side, D569)
   if (wall.slope) return Math.max(wall.slope.h0, wall.slope.h1);
-  return Math.min(floorHeight, wall.height ?? floorHeight);
+  return wall.height ?? floorHeight;
 }
 
 function unit(v: Vec2): Vec2 {

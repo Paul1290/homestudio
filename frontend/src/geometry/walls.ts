@@ -698,7 +698,7 @@ export function placeWallPlate(
     const px = w.a[0] + u[0] * s;
     const pz = w.a[1] + u[1] * s;
     const at = inside ? face + side * (d / 2) : t;
-    const top = w.slope ? slopeTop(w.slope, f.x, f.z) : Math.min(floorHeight, w.height ?? floorHeight);
+    const top = w.slope ? slopeTop(w.slope, f.x, f.z) : (w.height ?? floorHeight);
     best = { x: px + n[0] * at, z: pz + n[1] * at, top, off };
   }
   if (!best) return { x: f.x, z: f.z, y: base };
