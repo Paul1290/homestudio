@@ -1,3 +1,4 @@
+import type { Point } from "./heating-loops.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { heatingStrips, heatingLoops, heatingLook, heatingCircuitLayout } from "./heating-loops.ts";
@@ -106,4 +107,25 @@ test("irregular L rooms fall back rather than crossing walls",()=>{
   const c=heatingCircuitLayout(room).circuits[0];
   assert.equal(c.fallback,true);
   assert.ok(c.shapes.flat().every(([x,y])=>x<=1||y<=1));
+});
+
+test("automatic split follows the L-room corner in either direction",()=>{
+ const room: Point[]=[[0,0],[10,0],[10,8],[5.3,8],[5.3,4],[0,4]];
+ for(const direction of ["horizontal","vertical"] as const){
+  const r=heatingCircuitLayout(room,{mode:"loops",circuitCount:2,direction});
+  assert.ok(r.circuits.every(c=>c.pattern==="spiral"&&c.path&&c.path.length>10));
+  assert.ok(Math.abs(r.splits[0]-(direction==="horizontal"?.5:.53))<1e-8);
+  assert.ok(r.circuits.every(c=>c.shapes.flat().every(([x,y])=>x>0&&x<10&&y>0&&y<8&&(y<4||x>5.3))));
+ }
+});
+test("long narrow spiral covers the central strip with a paired turn",()=>{
+ const room: Point[]=[[0,0],[9,0],[9,1.3],[0,1.3]];
+ const c=heatingCircuitLayout(room,{mode:"loops",spacing:.18}).circuits[0];
+ assert.equal(c.pattern,"spiral");
+ assert.ok(c.path?.some(([x,y])=>x>8&&Math.abs(y-.65)<.12));
+});
+test("manual circuit split is not moved to the corner",()=>{
+ const room: Point[]=[[0,0],[10,0],[10,8],[5.3,8],[5.3,4],[0,4]];
+ const r=heatingCircuitLayout(room,{mode:"loops",circuitCount:2,direction:"vertical",circuitSplits:[.4]});
+ assert.deepEqual(r.splits,[.4]);
 });

@@ -104,41 +104,90 @@ export interface HeatingCircuitLayout {
 /** Divide parallel runs into adjacent bands with approximately equal pipe length.
  * Manual splits are relative to the room's extent; bends never connect across bands.
  */
+function hsBandInfo(room: readonly Point[],lo: number,hi: number){
+ if(hi-lo<1e-8||room.length<3)return null;
+ const ys=[lo,hi,...room.map(p=>p[1]).filter(y=>y>lo&&y<hi)].sort((a,b)=>a-b);
+ let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity,area=0;
+ for(let k=1;k<ys.length;k++){
+  const a=ys[k-1],b=ys[k],mid=(a+b)/2;if(b-a<1e-9)continue;
+  const edges: [number,number,number][]=[];
+  for(let i=0;i<room.length;i++){
+   const p=room[i],q=room[(i+1)%room.length];
+   if((p[1]>mid)===(q[1]>mid))continue;
+   const at=(y: number)=>p[0]+(y-p[1])*(q[0]-p[0])/(q[1]-p[1]);
+   edges.push([at(mid),at(a),at(b)]);
+  }
+  edges.sort((p,q)=>p[0]-q[0]);
+  for(let i=0;i+1<edges.length;i+=2){
+   const l=edges[i],r=edges[i+1];if(r[0]-l[0]<1e-9)continue;
+   x0=Math.min(x0,l[1],l[2]);x1=Math.max(x1,r[1],r[2]);y0=Math.min(y0,a);y1=Math.max(y1,b);area+=(r[0]-l[0])*(b-a);
+  }
+ }
+ if(area<1e-8)return null;
+ return {x0,x1,y0,y1,area,rect:Math.abs((x1-x0)*(y1-y0)-area)<1e-6};
+}
+function hsSpiralSplits(room: readonly Point[],min: number,max: number,base: number[],look: HeatingLook,count: number): number[]{
+ if(count<2||max-min<1e-6)return base;
+ const span=max-min,whole=hsBandInfo(room,min,max);
+ if(!whole||whole.rect)return base;
+ const band=(a: number,b: number)=>{const info=hsBandInfo(room,a,b);if(!info)return null;const margin=look.edgeGap??.08,half=look.width/2,gap=(look.circuitGap??.3)/2;
+  const w=info.x1-info.x0-2*(margin+half),h=info.y1-info.y0-(a<=min+1e-7||info.y0>a+1e-7?margin:gap)-half-(b>=max-1e-7||info.y1<b-1e-7?margin:gap)-half;
+  return {area:info.area,ok:info.rect&&Math.min(w,h)>=3.05*look.spacing};
+ };
+ const old=[min,...base.map(v=>min+span*v),max];
+ if(old.slice(1).every((v,i)=>band(old[i],v)?.ok))return base;
+ const raw=[min,max,...old,...room.map(p=>p[1])].sort((a,b)=>a-b);
+ const cuts=raw.filter((v,i)=>i===0||v-raw[i-1]>1e-7);
+ if(cuts.length>140)return base;
+ const n=cuts.length,target=whole.area/count,dp=Array.from({length:count+1},()=>Array(n).fill(Infinity)),prev=Array.from({length:count+1},()=>Array(n).fill(-1)),cache=new Map<number,ReturnType<typeof band>>();
+ dp[0][0]=0;
+ for(let k=1;k<=count;k++)for(let j=k;j<n;j++){
+  if(n-1-j<count-k)continue;
+  for(let i=k-1;i<j;i++){
+   if(!Number.isFinite(dp[k-1][i]))continue;
+   const key=i*n+j;if(!cache.has(key))cache.set(key,band(cuts[i],cuts[j]));
+   const b=cache.get(key);if(!b||b.area<target*.12)continue;
+   const imbalance=(b.area/target-1)**2;
+   const cost=dp[k-1][i]+(b.ok?0:100)+imbalance*3;
+   if(cost<dp[k][j]){dp[k][j]=cost;prev[k][j]=i;}
+  }
+ }
+ if(!Number.isFinite(dp[count][n-1]))return base;
+ const result: number[]=[];let j=n-1;
+ for(let k=count;k>1;k--){j=prev[k][j];result.unshift((cuts[j]-min)/span);}
+ return result;
+}
+
+
 function hsSpiralBand(room: readonly Point[],lo: number,hi: number,look: HeatingLook,first: boolean,last: boolean): HeatingCircuit | null{
  const s=look.spacing,half=look.width/2,edge=(look.edgeGap??.08)+half;
  if(room.length<3||hi<=lo)return null;
- let poly: Point[]=room.map(p=>[p[0],p[1]]);
- for(const [limit,sign] of [[lo,1],[hi,-1]]){
-  const out: Point[]=[];
-  for(let i=0;i<poly.length;i++){
-   const a=poly[i],b=poly[(i+1)%poly.length],ina=(a[1]-limit)*sign>=-1e-8,inb=(b[1]-limit)*sign>=-1e-8;
-   if(ina)out.push(a);
-   if(ina!==inb){const f=(limit-a[1])/(b[1]-a[1]);out.push([a[0]+(b[0]-a[0])*f,limit]);}
-  }
-  poly=out;
- }
- if(poly.length<3)return null;
- const x0=Math.min(...poly.map(p=>p[0])),x1=Math.max(...poly.map(p=>p[0])),y0=Math.min(...poly.map(p=>p[1])),y1=Math.max(...poly.map(p=>p[1]));
- const area=Math.abs(poly.reduce((sum,p,i)=>{const q=poly[(i+1)%poly.length];return sum+p[0]*q[1]-q[0]*p[1]},0))/2;
- if(Math.abs((x1-x0)*(y1-y0)-area)>1e-6)return null;
+ const info=hsBandInfo(room,lo,hi);if(!info?.rect)return null;
+ const {x0,x1,y0,y1}=info;
  const L=x0+edge,R=x1-edge,T=y0+(first||y0>lo+1e-6?edge:(look.circuitGap??.3)/2+half),B=y1-(last||y1<hi-1e-6?edge:(look.circuitGap??.3)/2+half);
  if(Math.min(R-L,B-T)<3.05*s)return null;
  let side: string=look.startSide??"top";
  if(look.direction==="vertical")side=({top:"left",right:"bottom",bottom:"right",left:"top"} as Record<string,string>)[side]??"top";
  const turn=({top:0,right:1,bottom:2,left:3} as Record<string,number>)[side]??0;
- const w=turn%2?B-T:R-L,h=turn%2?R-L:B-T;
- const transform=(p: Point): Point=>turn===1?[R-p[1],T+p[0]]:turn===2?[R-p[0],B-p[1]]:turn===3?[L+p[1],B-p[0]]:[L+p[0],T+p[1]];
- const rings=Math.min(250,Math.max(1,Math.floor((Math.min(w,h)-3.05*s)/(4*s))+1));
- const inward=(offset: number): Point[]=>{
+ const w0=turn%2?B-T:R-L,h0=turn%2?R-L:B-T;
+ const base=(p: Point): Point=>turn===1?[R-p[1],T+p[0]]:turn===2?[R-p[0],B-p[1]]:turn===3?[L+p[1],B-p[0]]:[L+p[0],T+p[1]];
+ const swap=w0<h0,w=swap?h0:w0,h=swap?w0:h0;
+ const transform=(p: Point): Point=>base(swap?[w0-p[1],p[0]]:p);
+ const rings=Math.min(250,Math.max(1,Math.floor((h-3.05*s)/(4*s))+1));
+ const d=2*s*(rings-1),height=h-2*d;
+ const useU=height>=4.8*s;
+ const yA=useU?d+2*s:h/2,yB=useU?h-d-2*s:yA;
+ const inward=(offset: number,lastY: number): Point[]=>{
   const out: Point[]=[[offset,offset]];
   for(let k=0;k<rings;k++){
-   const d=offset+2*s*k,l=d,r=w-d,t=d,b=h-d;
+   const z=offset+2*s*k,l=z,r=w-z,t=z,b=h-z;
    if(k>0)out.push([l,t]);
-   out.push([r,t],[r,b],[l,b],[l,k<rings-1?t+2*s:Math.min(b-.25*s,t+2*s)]);
+   out.push([r,t],[r,b],[l,b],[l,k<rings-1?t+2*s:lastY]);
   }
   return out;
  };
- const path=[...inward(0),...inward(s).reverse()];
+ const middle: Point[]=useU?[[w-d-2*s,yA],[w-d-2*s,yB]]:[];
+ const path=[...inward(0,yA),...middle,...inward(s,yB).reverse()];
  const round=[path[0]],radius=Math.min(look.bendRadius??.08,s*.45);
  for(let i=1;i<path.length-1;i++){
   const a=path[i-1],b=path[i],c=path[i+1],d=Math.hypot(a[0]-b[0],a[1]-b[1]),e=Math.hypot(c[0]-b[0],c[1]-b[1]);
@@ -195,6 +244,7 @@ export function heatingCircuitLayout(polygon: readonly Point[], options: Partial
   } else splits=Array.from({length:count-1},(_,i)=>(i+1)/count);
   // Lay each circuit out independently, with the first and last runs anchored to its
   // boundaries. Unlike removing rows from a shared grid, clearance changes continuously.
+  if(look.pattern==="spiral"&&!validCircuitSplits(look.circuitSplits,count))splits=hsSpiralSplits(room,min,max,splits,look,count);
   const circuits=Array.from({length:count},(_,i): HeatingCircuit=>{
     if(look.pattern==="spiral"){
       const spiral=hsSpiralBand(room,i===0?min:min+splits[i-1]*span,i===count-1?max:min+splits[i]*span,look,i===0,i===count-1);
