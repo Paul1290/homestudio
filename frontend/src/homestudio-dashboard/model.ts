@@ -20,6 +20,7 @@ export interface ViewOptions {
   theme?: string; zoom_style?: string; quality?: "auto"|"low"|"high"; markers?: "none"|"important"|"all"|"room";
   walls?: "auto"|"cut"; floor_stack?: "dim"|"stacked"|"single"; heatmap?: "none"|"temperature"|"humidity"|"co2"|"values";
   explode?: boolean; surroundings?: boolean; room_names?: boolean; floor_thumbs?: boolean; controls?: boolean;
+  thermal_mode?: "normal"|"focus"|"off";
   room_panel?: boolean; roof_fade?: boolean; roof_fade_start?: number; roof_fade_range?: number; angle_lock?: boolean; view_only?: boolean; energy?: boolean; flows?: boolean;
   weather?: boolean; weather_entity?: string; accent?: string; walk?: boolean; marker_names?: boolean;
 }

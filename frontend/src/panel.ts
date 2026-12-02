@@ -92,6 +92,7 @@ export class Floorplan3dPanel extends LitElement {
     _wallMode: { state: true },
     _explode: { state: true },
     _keepRoof: { state: true },
+    _thermalMode: {state:true},
     _plain: { state: true },
     _roomBar: { state: true },
     _quality: { state: true },
@@ -167,6 +168,7 @@ export class Floorplan3dPanel extends LitElement {
   private declare _wallMode: WallMode;
   private declare _explode: boolean;
   private declare _keepRoof: boolean;
+  private declare _thermalMode: "normal"|"focus"|"off";
   /** The plain floor plan without furniture, remembered on this device. */
   private declare _plain: boolean;
   /** The room bar at the bottom: off, the rooms, or the favourites and the rooms – remembered on this device. */
@@ -263,6 +265,7 @@ export class Floorplan3dPanel extends LitElement {
     this._wallMode = prefs.get("walls") === "cut" ? "cut" : "auto";
     this._explode = prefs.get("explode") !== "0";
     this._keepRoof = prefs.get("roof") === "1";
+    this._thermalMode="normal";
     this._plain = prefs.get("plain") === "1";
     const bar = prefs.get("roombar");
     this._roomBar = bar === "rooms" || bar === "all" ? bar : "off";
@@ -1115,7 +1118,7 @@ export class Floorplan3dPanel extends LitElement {
         ${this.data.error && !b ? html`<p class="fp3d-message">${this.t("load_error")}: ${this.data.error}</p>` : nothing}
         ${!b && !this.data.error ? html`<p class="fp3d-message">${this.t("loading")}</p>` : nothing}
         ${b
-          ? this._mode === "editor" && this.isAdmin
+          ? (this._mode === "editor" || this._mode === "heat") && this.isAdmin
             ? this.renderEditor(b)
             : this._mode === "dashboard" && this.isAdmin
               ? html`<neonplan3d-dashboard-editor class="fp3d-body" .hass=${this.hass} .editing=${true}></neonplan3d-dashboard-editor>`
@@ -1268,6 +1271,7 @@ export class Floorplan3dPanel extends LitElement {
       class="fp3d-body"
       .hass=${this.hass}
       .building=${b}
+      .heatStudio=${this._mode==="heat"}
       .planId=${this.data.planId}
       .plans=${this.data.plans}
       .trash=${this.data.trash}
@@ -1413,6 +1417,7 @@ export class Floorplan3dPanel extends LitElement {
           .wallMode=${this._wallMode}
           .explode=${this._explode}
           .keepRoof=${this._keepRoof}
+          .thermalMode=${this._thermalMode}
           .plain=${this._plain}
           .markerMode=${this._markers}
           .pinSize=${this._pinSize}
@@ -1511,6 +1516,7 @@ export class Floorplan3dPanel extends LitElement {
             ${this._showOpen
               ? html`<div class="fp3d-show-veil" @click=${() => (this._showOpen = false)}></div>
                   <div class="fp3d-show-panel">
+          <div class="fp3d-seg" title="Heizungsdarstellung">${(["normal","focus","off"] as const).map(m=>html`<button aria-pressed=${this._thermalMode===m} @click=${()=>this._thermalMode=m}>${{normal:"Wärme an",focus:"Wärme Fokus",off:"Wärme aus"}[m]}</button>`)}</div>
           <div class="fp3d-seg">
             <button aria-pressed=${this._wallMode === "auto"} @click=${() => this.setWallMode("auto")}>${this.t("walls_auto")}</button>
             <button aria-pressed=${this._wallMode === "cut"} @click=${() => this.setWallMode("cut")}>${this.t("walls_cut")}</button>

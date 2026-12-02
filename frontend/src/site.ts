@@ -34,6 +34,7 @@ export function placePoint(p: Vec2, site: PlanSite): Vec2 {
 }
 
 /** One plan's floor moved to its place on the property, its ids prefixed. */
+import { shiftThermal } from "./homestudio-dashboard/thermal.ts";
 export function placeFloor(f: Floor, plan: string, site: PlanSite): Floor {
   const id = (x: string) => `${plan}${SITE_SEP}${x}`;
   const mv = (p: Vec2) => placePoint(p, site);
@@ -41,6 +42,7 @@ export function placeFloor(f: Floor, plan: string, site: PlanSite): Floor {
   return {
     ...f,
     id: id(f.id),
+    thermal: shiftThermal(f.thermal,mv,site.rot,id),
     rooms: f.rooms.map((r) => ({ ...r, id: id(r.id), points: r.points.map(mv), start_view: null })),
     openings: f.openings.map((o) => ({ ...o, id: id(o.id), room_id: id(o.room_id), wall: o.wall ? id(o.wall) : o.wall })),
     furniture: f.furniture.map((m) => {
@@ -101,6 +103,7 @@ export function composeSite(main: Building, others: readonly SitePlan[]): Buildi
       same.rooms.push(...placed.rooms);
       same.openings.push(...placed.openings);
       same.furniture.push(...placed.furniture);
+      if(placed.thermal) same.thermal={tanks:[...(same.thermal?.tanks??[]),...placed.thermal.tanks],pipes:[...(same.thermal?.pipes??[]),...placed.thermal.pipes]};
       same.placements.push(...placed.placements);
       same.outdoor.push(...placed.outdoor);
       same.walls = [...(same.walls ?? []), ...(placed.walls ?? [])];

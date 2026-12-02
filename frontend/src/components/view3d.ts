@@ -281,6 +281,7 @@ export class Fp3dView3d extends LitElement {
     wallMode: { attribute: false },
     explode: { type: Boolean },
     keepRoof: { attribute: false },
+    thermalMode:{attribute:false},
     roofFadeStart: { attribute: false },
     roofFadeRange: { attribute: false },
     surroundings: { attribute: false },
@@ -431,6 +432,7 @@ export class Fp3dView3d extends LitElement {
   declare explode: boolean;
   /** The roof stays while zooming in (no lift, no fade). */
   declare keepRoof: boolean;
+  declare thermalMode?: "normal"|"focus"|"off";
   declare roofFadeStart?: number;
   declare roofFadeRange?: number;
   /** Draw the surroundings from the map; false: this view leaves them out (a card option). */
@@ -1120,6 +1122,7 @@ export class Fp3dView3d extends LitElement {
       countView("3d");
       this.viewer.setAutoOrbit(this.autoOrbit ? 0.06 : 0);
       this.viewer.setKeepRoof(this.keepRoof);
+      this.viewer.setThermalMode(this.thermalMode??"normal");
       this.viewer.setRoofFade(this.roofFadeStart, this.roofFadeRange);
       this.viewer.setHideRoof(this.roofHidden);
       this._low = this.viewer.low;
@@ -1237,7 +1240,8 @@ export class Fp3dView3d extends LitElement {
     }
     if (changed.has("building") || changed.has("theme") || changed.has("floorThumbs") || changed.has("packs")) this.scheduleThumbs();
     // with symbols only in rooms, opening or closing a room changes which ones show
-    const forced = ["building", "markerMode", "heatMode", "flows", "alerts", "dimmed"].some((k) => changed.has(k)) || (this.markerMode === "room" && changed.has("roomId"));
+    if(changed.has("thermalMode"))v.setThermalMode(this.thermalMode??"normal");
+    const forced = ["building", "markerMode", "heatMode", "flows", "alerts", "dimmed", "thermalMode"].some((k) => changed.has(k)) || (this.markerMode === "room" && changed.has("roomId"));
     // time travel: a tick moves the clock even when no replayed state changed – the trail and a camera's
     // detections follow it (one sync per tick at most, and only when they are shown)
     const ticked = this.replayTicked && !!this.replay;
@@ -1331,6 +1335,7 @@ export class Fp3dView3d extends LitElement {
         weatherEntityId: this.weatherEntityId,
       });
       this.watched = [...new Set([...this.watched, ...Object.values(b.settings.homestudio_heating?.entities ?? {}), ...b.floors.flatMap(f=>f.rooms.flatMap(r=>[r.heating?.entity,...(r.heating?.circuitEntities??[])].filter((id):id is string=>typeof id==="string"&&!!id)))])];
+      this.watched=[...new Set([...this.watched,...b.floors.flatMap(f=>[...(f.thermal?.tanks??[]).flatMap(t=>[t.top,t.middle,t.bottom]),...(f.thermal?.pipes??[]).map(p=>p.entity)].filter(Boolean))])];
       if (anyModule()) this.watched = [...new Set([...this.watched, ...moduleWatched(this.sceneHost(hass, b))])];
       // the helper that picks the style: its change alone redraws the house (#1170)
       const styleHelper = this.styleEntity || b.settings.style_entity;
@@ -1827,21 +1832,23 @@ export class Fp3dView3d extends LitElement {
     this.watchWinter(winter);
     v.setFlows(this.dimmed ? energyFlows : [...energyFlows, ...pool.flows, ...lineFlows(lines)]);
     v.setPipes(pool.tubes);
+    v.setThermalStates(hass.states);
     v.setPatches([
       ...this.scene.filter((p): p is Extract<ScenePiece, { kind: "patch" }> => p.kind === "patch").map((p) => ({ floorId: p.floorId, points: p.points, y: p.y, color: p.color, opacity: this.dimmed ? p.opacity * 0.4 : p.opacity, ...(p.glow ? { glow: true } : {}) })),
       ...b.floors.flatMap(floor => floor.rooms.flatMap(room => {
         const legacy = b.settings.homestudio_heating;
         const cfg = heatingLook(room.heating ?? { mode: legacy?.mode ?? "surface", entity: legacy?.entities[room.id] ?? null });
-        if (cfg.mode === "off" || room.outdoor) return [];
+        if (cfg.mode === "off" || room.outdoor || this.thermalMode==="off") return [];
         const active = (id: string | null | undefined) => {
           if (!id) return false;
           const state = hass.states[id];
           return id.startsWith("climate.") ? state?.attributes.hvac_action === "heating" : heatSensorOn(hass,id)===true;
         };
         const ids = Array.from({length:cfg.circuitCount??1},(_,i)=>cfg.circuitEntities?.[i]??cfg.entity);
+        const focus=this.thermalMode==="focus";
         const polygons = cfg.mode === "loops"
-          ? ids.some(active) ? heatingCircuitLayout(room.points,cfg).circuits.flatMap((c,i)=>active(ids[i])?c.shapes:[]) : []
-          : ids.some(active)?[room.points]:[];
+          ? (focus&&ids.some(Boolean))||ids.some(active) ? heatingCircuitLayout(room.points,cfg).circuits.flatMap((c,i)=>(focus&&!!ids[i])||active(ids[i])?c.shapes:[]) : []
+          : (focus&&ids.some(Boolean))||ids.some(active)?[room.points]:[];
         return polygons.map(points => ({ floorId: floor.id, points, y: 0.025, color: heatingRgb(cfg.color), opacity: cfg.brightness * (this.dimmed ? 0.3 : cfg.mode === "loops" ? 1 : 0.5), glow: true }));
       })),
       ...lawnSnow(b, snow),

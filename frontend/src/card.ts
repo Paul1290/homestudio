@@ -546,6 +546,7 @@ clearTimeout(this.cleanTimer);
               .wallMode=${walls}
               .explode=${explode}
               .keepRoof=${c?.roof_fade === false}
+              .thermalMode=${c?.thermal_mode??"normal"}
               .roofFadeStart=${c?.roof_fade_start}
               .roofFadeRange=${c?.roof_fade_range}
               .plain=${c?.plain === true}

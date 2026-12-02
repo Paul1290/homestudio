@@ -24,6 +24,8 @@ import { MIN_SIZE, packGlowCentre, packGlowCentres, pushAwning, pushCameraModel,
 import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { pushGate } from "./outdoor.ts";
 import { pinKey } from "./pin-key.ts";
+import { ThermalLayer } from "./thermal-layer.ts";
+import type { ThermalMode } from "../homestudio-dashboard/thermal.ts";
 import { roofVisibility, roofRadiusRatio, floorCameraPhi, roofDetailsVisible } from "./roof-fade.ts";
 import { weatherShelters, shelterTop, cameraSheltered, type WeatherShelter } from "./weather-shelter.ts";
 // the walk through the house at eye height (lives with the viewer it drives)
@@ -688,6 +690,9 @@ export class FloorplanViewer {
   private solarActive = false;
   private roofO = 0;
   /** The roof stays put while the camera comes close (no lift, no fade): the editor's roof tool, or a choice of the viewer. */
+  private thermalMode:ThermalMode="normal";
+  private thermalLayers=new Map<string,ThermalLayer>();
+  private thermalStates:Record<string,{state:string}>={};
   private keepRoof = false;
   private roofFadeStart?: number;
   private roofFadeRange?: number;
@@ -1026,6 +1031,8 @@ export class FloorplanViewer {
     this.invalidate();
   }
 
+  setThermalMode(mode:ThermalMode):void {if(mode===this.thermalMode)return;this.thermalMode=mode;for(const fv of this.floors){fv.appliedO=-1;this.applyFloor(fv);}for(const l of this.thermalLayers.values())l.update(this.thermalStates,mode);this.invalidate();}
+  setThermalStates(states:Record<string,{state:string}>):void {this.thermalStates=states;for(const l of this.thermalLayers.values())l.update(states,this.thermalMode);this.invalidate();}
   setKeepRoof(on: boolean): void {
     if (on === this.keepRoof) return;
     this.keepRoof = on;
@@ -2827,6 +2834,7 @@ export class FloorplanViewer {
   }
 
   private clear(): void {
+    for(const l of this.thermalLayers.values())l.dispose();this.thermalLayers.clear();
     // robots share one geometry: keep them out of the floor groups while those are disposed
     for (const r of this.robots.values()) r.group.removeFromParent();
     for (const f of this.fans.values()) f.group.removeFromParent();
@@ -3466,6 +3474,7 @@ export class FloorplanViewer {
       });
     }
     this.floorMap = new Map(this.floors.map((f) => [f.floor.id, f]));
+    for(const fv of this.floors){const d=fv.floor.thermal;if(!d||(!d.tanks.length&&!d.pipes.length))continue;const l=new ThermalLayer(d);this.thermalLayers.set(fv.floor.id,l);fv.group.add(l.group);l.update(this.thermalStates,this.thermalMode);}
     for (const fv of this.floors) {
       this.buildFridges(fv);
       this.buildPipes(fv);
@@ -3646,7 +3655,7 @@ export class FloorplanViewer {
     const zoom = this.keepRoof ? 1 : roofVisibility(ratio, this.roofFadeStart ?? this.building?.settings.roof_fade_start, this.roofFadeRange ?? this.building?.settings.roof_fade_range);
     // a house with a single floor shows that floor as its house view, roof included (D208)
     const house = this.floorId === null || this.floors.length === 1;
-    const target = house && this.roomId === null && this.wallMode !== "cut" && !this.hideRoof ? ROOF_OPACITY * zoom : 0;
+    const target = house && this.roomId === null && this.wallMode !== "cut" && !this.hideRoof && this.thermalMode!=="focus" ? ROOF_OPACITY * zoom : 0;
     const k = 1 - Math.exp(-dt / FLOOR_TAU);
     const before = this.roofO;
     this.roofO += (target - this.roofO) * k;
@@ -3775,44 +3784,45 @@ export class FloorplanViewer {
     fv.group.position.y = fv.floor.elevation + fv.y;
     fv.group.visible = fv.o > 0.02;
     // a multiply layer cannot fade, so it goes with the first step; the tablet level leaves it out
-    fv.shadowMesh.visible = fv.o > 0.98 && !this.lowQuality;
+    fv.shadowMesh.visible = fv.o > 0.98 && !this.lowQuality && this.thermalMode!=="focus";
     if (Math.abs(fv.appliedO - fv.o) < 1e-3) return;
     fv.appliedO = fv.o;
     const m = fv.materials;
-    const solid = fv.o > 0.999;
+    const alpha=fv.o*(this.thermalMode==="focus"?.19:1);
+    const solid = alpha > 0.999;
     for (const mat of [m.floor, m.wall, m.frames, m.blinds, m.lamps]) {
       if (mat.transparent === solid) {
         mat.transparent = !solid;
         mat.depthWrite = solid;
         mat.needsUpdate = true;
       }
-      mat.opacity = fv.o;
+      mat.opacity = alpha;
     }
-    m.pattern.opacity = fv.o;
-    m.glow.opacity = fv.o;
-    m.lines.opacity = fv.o;
+    m.pattern.opacity = alpha;
+    m.glow.opacity = alpha;
+    m.lines.opacity = alpha;
     // a natural style's glass is a light tint (glassLook): fading keeps its own opacity (#1081)
-    m.glass.opacity = fv.o * glassOpacity(m.glass);
-    m.glassWall.opacity = fv.o;
-    m.flow.opacity = fv.o;
-    m.solarLive.opacity = fv.o;
-    m.lamps.opacity = fv.o;
-    m.halos.opacity = fv.o;
-    m.cones.opacity = fv.o;
-    m.screens.opacity = fv.o;
+    m.glass.opacity = alpha * glassOpacity(m.glass);
+    m.glassWall.opacity = alpha;
+    m.flow.opacity = alpha;
+    m.solarLive.opacity = alpha;
+    m.lamps.opacity = alpha;
+    m.halos.opacity = alpha;
+    m.cones.opacity = alpha;
+    m.screens.opacity = alpha;
     for (const mat of [m.earth, m.earthWell]) {
       if (mat.transparent === solid) {
         mat.transparent = !solid;
         mat.depthWrite = solid;
         mat.needsUpdate = true;
       }
-      mat.opacity = fv.o;
+      mat.opacity = alpha;
     }
-    m.earthLines.opacity = fv.o;
+    m.earthLines.opacity = alpha;
     for (const pic of fv.screenPics.values()) {
       const mat = pic.mesh.material as MeshBasicMaterial;
-      mat.transparent = fv.o < 0.999;
-      mat.opacity = fv.o;
+      mat.transparent = alpha < 0.999;
+      mat.opacity = alpha;
     }
   }
 
@@ -6249,8 +6259,10 @@ export class FloorplanViewer {
     const robotsMoving = this.stepRobots(now);
     const fansTurning = this.stepFans(now);
     const liveMoving = this.stepLive(now);
+    let thermalMoving=false;for(const [id,l] of this.thermalLayers)if(this.floorMap.get(id)?.group.visible&&l.step(now,dt))thermalMoving=true;
     const weatherMoving = this.stepWeather(now);
     const moving = cameraMoving || floorsMoving || openingsMoving || flashing || roofMoving || morphMoving;
+    if(thermalMoving&&!moving&&!this.weatherTimer)this.weatherTimer=setTimeout(()=>{this.weatherTimer=undefined;this.invalidate();},this.lowQuality?100:50);
     const busy: string[] = [];
     // a finger or the mouse turning the view draws frames too, though no inertia runs yet
     if (cameraMoving || this.controls.busy) busy.push("camera");

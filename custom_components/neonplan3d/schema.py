@@ -823,6 +823,16 @@ FREE_WALL_SCHEMA = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+_THERMAL_ROLE = vol.In(["supply", "return", "neutral"])
+_THERMAL_ENTITY = vol.All(str, vol.Length(max=255))
+_THERMAL_POS = vol.All(vol.Coerce(float), vol.Range(min=-1000, max=1000))
+_THERMAL_DIAM = vol.All(vol.Coerce(float), vol.Range(min=0.01, max=0.2))
+_THERMAL_PORT = vol.Schema({vol.Required("id"): _ID, vol.Required("name"): str, vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=0,max=100)), vol.Required("angle"): vol.All(vol.Coerce(float),vol.Range(min=0,max=359)), vol.Required("diameter"): _THERMAL_DIAM, vol.Required("role"): _THERMAL_ROLE})
+_THERMAL_TANK = vol.Schema({vol.Required("id"): _ID, vol.Required("name"): str, vol.Required("x"): _THERMAL_POS, vol.Required("z"): _THERMAL_POS, vol.Required("y"): _THERMAL_POS, vol.Required("diameter"): vol.All(vol.Coerce(float),vol.Range(min=0.2,max=3)), vol.Required("height"): vol.All(vol.Coerce(float),vol.Range(min=0.3,max=5)), **{vol.Required(k): _THERMAL_ENTITY for k in ("top","middle","bottom")},vol.Required("ports"):vol.All([_THERMAL_PORT],vol.Length(max=24))})
+_THERMAL_POINT = vol.Schema({vol.Required("x"): _THERMAL_POS,vol.Required("y"): _THERMAL_POS,vol.Required("z"): _THERMAL_POS,vol.Optional("port"):vol.All(str,vol.Length(max=255))})
+_THERMAL_PIPE = vol.Schema({vol.Required("id"): _ID,vol.Required("name"):str,vol.Required("role"):_THERMAL_ROLE,vol.Required("diameter"):_THERMAL_DIAM,vol.Required("entity"):_THERMAL_ENTITY,vol.Required("points"):vol.All([_THERMAL_POINT],vol.Length(min=2,max=256))})
+_THERMAL = vol.Schema({vol.Required("tanks"):vol.All([_THERMAL_TANK],vol.Length(max=100)),vol.Required("pipes"):vol.All([_THERMAL_PIPE],vol.Length(max=300))})
+
 FLOOR_SCHEMA = vol.Schema(
     {
         vol.Required("id"): _ID,
@@ -830,6 +840,7 @@ FLOOR_SCHEMA = vol.Schema(
         vol.Required("elevation"): vol.All(vol.Coerce(float), vol.Range(min=-100, max=500)),
         vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=1, max=20)),
         vol.Required("cut_height"): vol.All(vol.Coerce(float), vol.Range(min=0.2, max=20)),
+        vol.Optional("thermal"): _THERMAL,
         vol.Required("rooms"): vol.All([ROOM_SCHEMA], vol.Length(max=MAX_ROOMS)),
         vol.Required("openings"): vol.All([OPENING_SCHEMA], vol.Length(max=MAX_ITEMS)),
         vol.Required("furniture"): vol.All([FURNITURE_SCHEMA], vol.Length(max=MAX_ITEMS)),

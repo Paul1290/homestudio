@@ -1,0 +1,4 @@
+import {test} from "node:test";import assert from "node:assert/strict";import {thermalColor,reading,portPoint,resolvePoint,type ThermalTank} from "./thermal.ts";
+const t:ThermalTank={id:"t",name:"Tank",x:2,z:3,y:0,height:2,diameter:1,top:"",middle:"",bottom:"",ports:[{id:"p",name:"Vorlauf",height:75,angle:90,diameter:.04,role:"supply"}]};
+test("port follows tank and elevation",()=>{const p=portPoint(t,t.ports[0]);assert.equal(p.y,1.5);assert.ok(Math.abs(p.x-2.6)<1e-8);assert.equal(resolvePoint(p,[{...t,x:4}]).x,4.6);});
+test("temperature and missing data",()=>{assert.equal(reading("unknown"),null);assert.equal(reading(""),null);assert.equal(reading("0"),0);assert.ok(thermalColor(15)[2]>thermalColor(80)[2]);assert.notDeepEqual(thermalColor(null),thermalColor(0));});

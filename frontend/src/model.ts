@@ -438,6 +438,7 @@ export interface Background {
 }
 
 export interface Floor {
+  thermal?: import("./homestudio-dashboard/thermal.ts").ThermalFloor;
   id: string;
   name: string;
   elevation: number;

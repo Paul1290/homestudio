@@ -38,6 +38,7 @@ export interface CardConfig {
   /** A "Cameras" button that opens the camera wall, every camera's live picture (Pro: camera cockpit). */
   camera_wall?: boolean;
   /** The roof lifts and fades while zooming in (default true); false keeps it on the house. */
+  thermal_mode?: "normal"|"focus"|"off";
   roof_fade?: boolean;
   roof_fade_start?: number;
   roof_fade_range?: number;

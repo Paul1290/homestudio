@@ -1,3 +1,4 @@
+import { emptyThermal, portPoint, resolvePoint, roleColor, type ThermalTank, type ThermalPipe, type ThermalPoint, type ThermalRole, type ThermalPort } from "../homestudio-dashboard/thermal.ts";
 import { heatingLook, heatingCircuitLayout, type HeatingLook } from "../homestudio-dashboard/heating-loops.ts";
 // 2D editor: floors, rooms (rectangles and free shapes), snapping, undo, background template.
 
@@ -386,6 +387,10 @@ const onVeil = (e: Event): boolean => e.target === e.currentTarget && (pressedOn
 
 export class Fp3dEditor extends LitElement {
   static properties = {
+    heatStudio: {type:Boolean},
+    _thermalAction: {state:true},
+    _thermalSelected: {state:true},
+    _thermalDraft: {state:true},
     _shiftX: { state: true },
     _shiftAll: { state: true },
     _bgEdit: { state: true },
@@ -509,6 +514,10 @@ export class Fp3dEditor extends LitElement {
 
   declare hass: HomeAssistant;
   declare building: Building;
+  declare heatStudio:boolean;
+  private declare _thermalAction:"select"|"tank"|"pipe"|"move";
+  private declare _thermalSelected:string;
+  private declare _thermalDraft:ThermalPoint[];
   /** The floor plan edited, the list of plans and the bin (from the panel's controller). */
   declare planId: string;
   declare plans: PlanEntry[];
@@ -888,6 +897,7 @@ export class Fp3dEditor extends LitElement {
     } catch {
       // no storage: the default
     }
+    this.heatStudio=false;this._thermalAction="select";this._thermalSelected="";this._thermalDraft=[];
     this._doc3d = this._doc;
     this._sideOpen = false;
     let pinned = true;
@@ -969,6 +979,8 @@ export class Fp3dEditor extends LitElement {
     if (changed.has("_doc")) setTerrain(this._doc);
     if (changed.has("hass") && this.hass && !languageReady(this.hass.language)) void loadLanguage(this.hass.language).then(() => this.requestUpdate());
     // the 3D pane and the wall view's 3D both show the draft (otherwise a piece moved in the wall view jumps back)
+    if(changed.has("heatStudio")&&this.heatStudio){this.setTool("select");this._split=true;this.setSideFolded(false);}
+    if(changed.has("_floorId")){this._thermalDraft=[];this._thermalSelected="";this._thermalAction="select";}
     if (changed.has("_doc") && (this._split || this._wallView)) this.queue3d();
     if ((changed.has("_split") && this._split) || (changed.has("_wallView") && this._wallView)) this._doc3d = this._doc;
     if (changed.has("_runDraft") && this._wallView) this._doc3d = this.docWithDraft();
@@ -1306,6 +1318,7 @@ export class Fp3dEditor extends LitElement {
         .pivotMark=${true}
         .hass=${this.hass}
         .building=${this._doc3d}
+        .thermalMode=${this.heatStudio?"focus":undefined}
         .floorId=${this.houseTool ? null : this._floorId}
         .roomId=${null}
         .wallMode=${this.houseTool ? "auto" : this._wall3d}
@@ -1686,6 +1699,7 @@ export class Fp3dEditor extends LitElement {
     }
     const world = this.toWorld(...local);
     const target = e.target as Element;
+    if(this.heatStudio&&this._tool==="select"&&this.isAdmin&&!this._doc.settings.lock_plan){this.thermalClick(world,target);return;}
     if (this._wallPick) {
       this.pickWall(world);
       return;
@@ -6330,6 +6344,7 @@ export class Fp3dEditor extends LitElement {
               ${this.room && this._tool === "select" ? this.renderSplitMarks(this.room) : nothing}
               ${floor ? this.renderHeadroom(floor) : nothing}
               ${this._tool === "roof" ? svg`${this.renderRoofSections()}${this.renderRoofWindows()}` : this._tool === "energy" ? svg`${this.renderRoofSections()}${this.renderSolarFields()}${this.renderCables()}${this.renderEnergyMarkers()}` : this._tool === "pool" && floor && this.pipeRules ? this.renderPoolPlan(floor) : nothing} ${this.renderDraft()} ${this.renderGuides()}
+              ${floor&&this.heatStudio?this.renderThermalPlan(floor):nothing}
             </svg>
             ${this.renderContext()}
             <p class="fp3d-hint ${this._fixedHint ? "fp3d-hint-fixed" : ""}">${!floor ? this.t("hint_empty") : this._bgMap ? this.t(`bg_map_${this._bgMap.length + 1}` as I18nKey) : this._wallPick ? this.t("hint_wall_pick") : this._fixedHint ? this.t("fixed_drag_hint") : this._tool === "outdoor" && this._outdoorFree ? this.t("hint_outdoor_free") : this._tool === "pool" && this._jointPlace ? this.t("hint_joint_place") : this._tool === "pool" && this._pipeMode ? this.t(!this.poolArea ? "hint_pipe_pool" : this._pipeDraft ? "hint_pipe_next" : "hint_pipe_start") : this._tool === "pool" && released("pool") ? this.t("hint_pool_tech") : this.t(`hint_${this._tool}` as I18nKey)}</p>
@@ -11238,11 +11253,71 @@ export class Fp3dEditor extends LitElement {
     </div>`;
   }
 
+  private thermalChange(fn:(data:ReturnType<typeof emptyThermal>)=>void){
+    if(!this.isAdmin||this._doc.settings.lock_plan)return;
+    this.change((_,f)=>{f.thermal??=emptyThermal();fn(f.thermal);});
+  }
+  private thermalClick(at:Vec2,target:Element){
+    const floor=this.floor;if(!floor)return;const data=floor.thermal??emptyThermal();
+    const [x,z]=at.map(v=>Math.round(v*100)/100);
+    const port=target.closest("[data-thermal-port]")?.getAttribute("data-thermal-port");
+    const id=target.closest("[data-thermal-id]")?.getAttribute("data-thermal-id");
+    if(this._thermalAction==="tank"){
+      const tank:ThermalTank={id:uid("tank"),name:"Pufferspeicher",x,z,y:0,diameter:.9,height:Math.min(2,floor.height),top:"",middle:"",bottom:"",ports:[{id:uid("port"),name:"Vorlauf",height:85,angle:90,diameter:.04,role:"supply"},{id:uid("port"),name:"Rücklauf",height:15,angle:90,diameter:.04,role:"return"}]};
+      this.thermalChange(d=>d.tanks.push(tank));this._thermalSelected=tank.id;this._thermalAction="select";return;
+    }
+    if(this._thermalAction==="move"){this.thermalChange(d=>{const t=d.tanks.find(t=>t.id===this._thermalSelected);if(t){t.x=x;t.z=z;}});this._thermalAction="select";return;}
+    if(this._thermalAction==="pipe"){
+      const point=port?resolvePoint({x,y:.15,z,port},data.tanks):{x,y:.15,z};
+      this._thermalDraft=[...this._thermalDraft,point];
+      if(port&&this._thermalDraft.length>1)this.finishThermalPipe();return;
+    }
+    this._thermalSelected=id??"";
+  }
+  private finishThermalPipe(){
+    if(this._thermalDraft.length<2)return;
+    const points=this._thermalDraft;const pipe:ThermalPipe={id:uid("pipe"),name:"Heizungsrohr",role:"supply",diameter:.032,entity:"",points};
+    this.thermalChange(d=>d.pipes.push(pipe));this._thermalSelected=pipe.id;this._thermalDraft=[];this._thermalAction="select";
+  }
+  private renderThermalPlan(floor:Floor){
+    const d=floor.thermal??emptyThermal();
+    const line=(points:ThermalPoint[])=>points.map(q=>{const p=resolvePoint(q,d.tanks);return this.toScreen([p.x,p.z]).join(",");}).join(" ");
+    return svg`<g>${d.pipes.map(p=>svg`<g data-thermal-id=${p.id}><polyline points=${line(p.points)} fill="none" stroke="transparent" stroke-width="15"/><polyline points=${line(p.points)} fill="none" stroke=${roleColor(p.role)} stroke-width=${this._thermalSelected===p.id?6:3} stroke-linejoin="round" stroke-linecap="round"/></g>`)}
+      ${this._thermalDraft.length?svg`<polyline points=${line(this._thermalDraft)} fill="none" stroke="#fddc77" stroke-dasharray="5 4" stroke-width="3"/>`:nothing}
+      ${d.tanks.map(t=>{const [x,y]=this.toScreen([t.x,t.z]);return svg`<g data-thermal-id=${t.id}><circle cx=${x} cy=${y} r=${Math.max(8,t.diameter*this._view.scale/2)} fill="#19384e" stroke=${this._thermalSelected===t.id?"#ffdb78":"#72d9ed"} stroke-width="2"/><text x=${x} y=${y+4} text-anchor="middle" fill="#fff" font-size="10">PS</text><text x=${x} y=${y+Math.max(8,t.diameter*this._view.scale/2)+12} text-anchor="middle" fill="#b9e5ee" font-size="11">${t.name}</text>${t.ports.map(p=>{const q=portPoint(t,p),[px,py]=this.toScreen([q.x,q.z]);return svg`<circle data-thermal-port=${q.port??""} cx=${px} cy=${py} r="5" stroke="#fff" fill=${roleColor(p.role)}><title>${p.name} · ${p.height}%</title></circle>`;})}</g>`;})}</g>`;
+  }
+  private renderThermalEditor(floor:Floor){
+    const d=floor.thermal??emptyThermal(),t=d.tanks.find(v=>v.id===this._thermalSelected),p=d.pipes.find(v=>v.id===this._thermalSelected);
+    const locked=!this.isAdmin||!!this._doc.settings.lock_plan;
+    const num=(label:string,value:number,min:number,max:number,step:number,fn:(v:number)=>void)=>html`<label class="fp3d-field">${label}<input type="number" min=${min} max=${max} step=${step} .value=${String(value)} ?disabled=${locked} @change=${(e:Event)=>{const v=(e.target as HTMLInputElement).valueAsNumber;if(Number.isFinite(v))fn(Math.min(max,Math.max(min,v)));}}></label>`;
+    const field=(label:string,value:string,fn:(v:string)=>void)=>html`<label class="fp3d-field fp3d-wide">${label}<input .value=${value} ?disabled=${locked} @change=${(e:Event)=>fn((e.target as HTMLInputElement).value.slice(0,120))}></label>`;
+    const role=(value:ThermalRole,fn:(v:ThermalRole)=>void)=>html`<label class="fp3d-field">Typ<select .value=${value} ?disabled=${locked} @change=${(e:Event)=>fn((e.target as HTMLSelectElement).value as ThermalRole)}><option value="supply">Vorlauf</option><option value="return">Rücklauf</option><option value="neutral">Neutral</option></select></label>`;
+    const tank=(patch:Partial<ThermalTank>)=>this.thermalChange(d=>Object.assign(d.tanks.find(v=>v.id===t?.id)!,patch));
+    const pipe=(patch:Partial<ThermalPipe>)=>this.thermalChange(d=>Object.assign(d.pipes.find(v=>v.id===p?.id)!,patch));
+    const port=(id:string,patch:Partial<ThermalPort>)=>this.thermalChange(d=>{const a=d.tanks.find(v=>v.id===t?.id)?.ports.find(v=>v.id===id);if(a)Object.assign(a,patch);});
+    const sensor=(label:string,id:string,fn:(v:string)=>void)=>this.entitySelect(label,id||null,undefined,this.entityOptions(x=>x.startsWith("sensor.")||x.startsWith("input_number.")),v=>fn(v==="none"?"":v));
+    return html`<section><h2 style="margin:8px 0">Wärmestudio</h2><p class="fp3d-sub">${floor.name} · Anlagentechnik in 2D und 3D</p>
+      <div class="fp3d-form"><button class="fp3d-btn" ?disabled=${locked} aria-pressed=${this._thermalAction==="tank"} @click=${()=>{this._thermalAction="tank";this._thermalDraft=[];}}>＋ Speicher</button><button class="fp3d-btn" ?disabled=${locked} aria-pressed=${this._thermalAction==="pipe"} @click=${()=>{this._thermalAction="pipe";this._thermalDraft=[];}}>＋ Rohr legen</button><button class="fp3d-btn fp3d-wide" @click=${()=>{this._thermalAction="select";this._thermalDraft=[];}}>Auswahl / Abbrechen</button></div>
+      <p class="fp3d-sub">${this._thermalAction==="tank"?"Position im Grundriss anklicken.":this._thermalAction==="pipe"?"Anschluss oder Startpunkt anklicken, dann Ecken und Endpunkt. Zweiter Anschluss beendet das Rohr.":this._thermalAction==="move"?"Neue Speicherposition anklicken.":"Speicher oder Rohr im Grundriss oder in der Liste auswählen."}</p>
+      ${this._thermalAction==="pipe"?html`<button class="fp3d-btn primary" ?disabled=${this._thermalDraft.length<2} @click=${()=>this.finishThermalPipe()}>Rohr fertigstellen (${this._thermalDraft.length} Punkte)</button>`:nothing}
+      <h3>Objekte · ${d.tanks.length+d.pipes.length}</h3>
+      ${[...d.tanks,...d.pipes].map(o=>html`<button class="fp3d-btn" style="width:100%;margin-bottom:5px;text-align:left" aria-pressed=${o.id===this._thermalSelected} @click=${()=>{this._thermalSelected=o.id;this._thermalAction="select";}}>${"ports" in o?"◉":"━"} ${o.name}</button>`)}
+      ${t?html`<h3>Schichtspeicher</h3><div class="fp3d-form">${field("Name",t.name,v=>tank({name:v}))}${num("Durchmesser (m)",t.diameter,.2,3,.05,v=>tank({diameter:v}))}${num("Höhe (m)",t.height,.3,5,.05,v=>tank({height:v}))}${num("Bodenabstand (m)",t.y,0,10,.05,v=>tank({y:v}))}${num("X (m)",t.x,-1000,1000,.05,v=>tank({x:v}))}${num("Z (m)",t.z,-1000,1000,.05,v=>tank({z:v}))}
+      <button class="fp3d-btn fp3d-wide" ?disabled=${locked} @click=${()=>this._thermalAction="move"}>Im Plan verschieben</button>
+      ${sensor("Temperatur oben",t.top,v=>tank({top:v}))}${sensor("Temperatur Mitte",t.middle,v=>tank({middle:v}))}${sensor("Temperatur unten",t.bottom,v=>tank({bottom:v}))}</div>
+      <h3>Anschlüsse</h3><p class="fp3d-sub">Höhe in Prozent; Winkel: 0° +Z, 90° +X. Anschlüsse können im Plan direkt angeklickt werden.</p>
+      ${t.ports.map(q=>html`<details class="fp3d-points"><summary>${q.name} · ${q.height}% / ${q.angle}°</summary><div class="fp3d-form">${field("Name",q.name,v=>port(q.id,{name:v}))}${num("Höhe (%)",q.height,0,100,1,v=>port(q.id,{height:v}))}${num("Winkel (°)",q.angle,0,359,1,v=>port(q.id,{angle:v}))}${num("Durchmesser (mm)",q.diameter*1000,10,200,1,v=>port(q.id,{diameter:v/1000}))}${role(q.role,v=>port(q.id,{role:v}))}<button class="fp3d-btn" ?disabled=${locked} @click=${()=>this.thermalChange(d=>{const a=d.tanks.find(a=>a.id===t.id)!;d.pipes.forEach(p=>p.points=p.points.map(pt=>pt.port===t.id+":"+q.id?{...portPoint(a,q),port:undefined}:pt));a.ports=a.ports.filter(x=>x.id!==q.id);})}>Entfernen</button></div></details>`)}
+      <button class="fp3d-btn" ?disabled=${locked||t.ports.length>=24} @click=${()=>tank({ports:[...t.ports,{id:uid("port"),name:"Anschluss "+(t.ports.length+1),height:50,angle:0,diameter:.04,role:"neutral"}]})}>＋ Anschluss</button>`:nothing}
+      ${p?html`<h3>Rohrleitung</h3><div class="fp3d-form">${field("Name",p.name,v=>pipe({name:v}))}${role(p.role,v=>pipe({role:v}))}${num("Durchmesser (mm)",p.diameter*1000,10,200,1,v=>pipe({diameter:v/1000}))}${this.entitySelect("Durchfluss / Pumpenstatus",p.entity||null,undefined,this.entityOptions(x=>/^(sensor|switch|binary_sensor|input_boolean)\./.test(x)),v=>pipe({entity:v==="none"?"":v}))}</div><h3>Wegpunkte</h3>${p.points.map((q,i)=>html`<details class="fp3d-points"><summary>Punkt ${i+1} ${q.port?"· Anschluss":""}</summary><div class="fp3d-form">${q.port?html`<button class="fp3d-btn" @click=${()=>pipe({points:p.points.map((pt,j)=>j===i?{...resolvePoint(pt,d.tanks),port:undefined}:pt)})}>Anschluss lösen</button>`:html`${(["x","y","z"] as const).map(k=>num(k.toUpperCase()+" (m)",q[k],k==="y"?-20:-1000,k==="y"?50:1000,.05,v=>pipe({points:p.points.map((pt,j)=>j===i?{...pt,[k]:v}:pt)})))}`}</div></details>`) }`:nothing}
+      ${t||p?html`<button class="fp3d-btn" style="margin-top:12px;color:#ff8f91" ?disabled=${locked} @click=${()=>{if(!confirm("Objekt löschen?"))return;this.thermalChange(d=>{if(t){d.pipes.forEach(p=>p.points=p.points.map(q=>q.port?.startsWith(t.id+":")?{...resolvePoint(q,d.tanks),port:undefined}:q));d.tanks=d.tanks.filter(v=>v.id!==t.id);}if(p)d.pipes=d.pipes.filter(v=>v.id!==p.id);});this._thermalSelected="";}}>Objekt löschen</button>`:nothing}
+      </section>`;
+  }
   private renderSide(floor: Floor | undefined) {
     const floors = this._doc?.floors ?? [];
     const room = this.room;
     const admin = this.isAdmin;
     const areas = Object.values(this.hass?.areas ?? {}).sort((a, b) => a.name.localeCompare(b.name));
+    if(this.heatStudio&&floor&&this._tool==="select")return this.renderThermalEditor(floor);
     if (this._tool === "roof") return this.renderRoofPanel();
     if (this._tool === "energy") return this.renderEnergyPanel();
     if (this._tool === "pool") return this.renderPoolPanel(floor);
