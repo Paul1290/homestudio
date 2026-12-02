@@ -362,7 +362,7 @@ clearTimeout(this.cleanTimer);
     if (differs("floor")) this._floorId = undefined;
     if (differs("room") || differs("rooms")) this.roomApplied = false;
     if (differs("rooms")) this._floorId = undefined;
-    if (differs("walls")) this._walls = savedWalls();
+    if (differs("walls") || differs("floor_navigation")) this._walls = config.floor_navigation ? null : savedWalls();
     if (differs("heatmap")) this._heat = null;
     if (differs("explode")) this._explode = null;
     this._orbit = false;
@@ -504,7 +504,7 @@ clearTimeout(this.cleanTimer);
       (!!this._roomId && c?.room_panel === false) || (!this.thumbs && this.canSwitch && !this._roomId && !!floorId && (b?.floors.length ?? 0) > 1);
     const shows = (x: CardControl) => c?.controls === true || (Array.isArray(c?.controls) && c.controls.includes(x));
     const heats = (["temperature", "humidity", "co2"] as const).filter((m) => shows(m));
-    const walls = this._walls ?? c?.walls ?? "auto";
+    const walls = c?.floor_navigation ? (this._walls ?? c.walls ?? "auto") : (this._walls ?? c?.walls ?? "auto");
     const heat = this._heat ?? c?.heatmap ?? "none";
     const explode = this._explode ?? c?.explode ?? true;
     // full screen, the screen below the dashboard header, or a fixed height

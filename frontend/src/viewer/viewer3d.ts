@@ -24,7 +24,7 @@ import { MIN_SIZE, packGlowCentre, packGlowCentres, pushAwning, pushCameraModel,
 import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { pushGate } from "./outdoor.ts";
 import { pinKey } from "./pin-key.ts";
-import { roofVisibility } from "./roof-fade.ts";
+import { roofVisibility, roofRadiusRatio, floorCameraPhi } from "./roof-fade.ts";
 import { weatherShelters, shelterTop, cameraSheltered, type WeatherShelter } from "./weather-shelter.ts";
 // the walk through the house at eye height (lives with the viewer it drives)
 export { FloorMap, WalkCamera, type WalkState } from "./walk.ts";
@@ -3643,10 +3643,12 @@ export class FloorplanViewer {
   private placeRoof(dt = 1000): boolean {
     const roof = this.roof;
     if (!roof) return false;
-    const zoom = this.keepRoof ? 1 : roofVisibility(this.controls.view.radius / this.houseRadius, this.roofFadeStart ?? this.building?.settings.roof_fade_start, this.roofFadeRange ?? this.building?.settings.roof_fade_range);
+    const initialRadius = this.startView?.radius ?? this.houseRadius;
+    const ratio = roofRadiusRatio(this.controls.view.radius, Math.max(this.controls.minRadius + 0.001, initialRadius), this.controls.minRadius);
+    const zoom = this.keepRoof ? 1 : roofVisibility(ratio, this.roofFadeStart ?? this.building?.settings.roof_fade_start, this.roofFadeRange ?? this.building?.settings.roof_fade_range);
     // a house with a single floor shows that floor as its house view, roof included (D208)
     const house = this.floorId === null || this.floors.length === 1;
-    const target = house && this.wallMode !== "cut" && !this.hideRoof ? ROOF_OPACITY * zoom : 0;
+    const target = house && this.roomId === null && this.wallMode !== "cut" && !this.hideRoof ? ROOF_OPACITY * zoom : 0;
     const k = 1 - Math.exp(-dt / FLOOR_TAU);
     const before = this.roofO;
     this.roofO += (target - this.roofO) * k;
@@ -3667,7 +3669,7 @@ export class FloorplanViewer {
       // the windows stay in the slope over their floor's rooms while the roof lifts away (not in the cut view)
       if (part.win) {
         part.win.position.y = fv.floor.elevation + ride.y + part.base + gap;
-        part.win.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut";
+        part.win.visible = !this.hideRoof && fv.group.visible && fv.to > 0.99 && fv.o > 0.5 && this.wallMode !== "cut" && (house ? this.roofO > 0.02 : fv.floor.id === this.floorId);
       }
       // a dormer's cheeks: in the house view they go with the roof (lifted, gone once it has faded – a box stood in
       // the room below while the roof was lifted, #1167); in the floor view they stay as the room's walls
@@ -3676,7 +3678,7 @@ export class FloorplanViewer {
         // (only an attic's: over a floor with its own ceiling they stood in its rooms or floated over it, #1167 –
         // and only where they stand on the floor like walls: a dormer high up on the slope left its cheeks hanging
         // over the bed as slanting triangles once the slope around them was gone, #1315)
-        part.cheeks.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut" && (house ? this.roofO > ROOF_OPACITY * 0.6 : part.attic && part.cheekFoot <= CHEEK_FOOT);
+        part.cheeks.visible = !this.hideRoof && fv.group.visible && fv.to > 0.99 && fv.o > 0.5 && this.wallMode !== "cut" && (house ? this.roofO > ROOF_OPACITY * 0.6 : fv.floor.id === this.floorId && part.attic && part.cheekFoot <= CHEEK_FOOT);
       }
     }
     // windows in a slope over a lower floor: with that floor, wherever it glides
@@ -3684,7 +3686,7 @@ export class FloorplanViewer {
       const fv = this.floorMap.get(w.floorId);
       if (!fv) continue;
       w.win.position.y = fv.floor.elevation + fv.y;
-      w.win.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut";
+      w.win.visible = !this.hideRoof && fv.group.visible && fv.to > 0.99 && fv.o > 0.5 && this.wallMode !== "cut" && (house ? this.roofO > 0.02 : fv.floor.id === this.floorId);
     }
     roof.solid.opacity = this.roofO;
     roof.solid.depthWrite = this.roofO > 0.9;
@@ -4964,7 +4966,8 @@ export class FloorplanViewer {
 
   private fit(duration: number): void {
     const box = new Box3();
-    for (const fv of this.activeFloors()) {
+    const selected = this.floorId ? this.floorMap.get(this.floorId) : undefined;
+    for (const fv of selected ? [selected] : this.activeFloors()) {
       const y0 = fv.floor.elevation + fv.ty;
       for (const room of fv.floor.rooms) {
         for (const [x, z] of room.points) {
@@ -5005,7 +5008,9 @@ export class FloorplanViewer {
       this.controls.flyTo({ target: new Vector3(cur.target.x, center.y, cur.target.z), radius: cur.radius, phi: cur.phi, theta: cur.theta }, duration);
       return;
     }
-    this.controls.flyTo({ target: center, radius: useRadius ? start!.radius : radius, phi: start ? start.phi : 0.85, theta: start ? start.theta : -0.6 }, duration, !!start);
+    const phi = own ? own.phi : house ? (start?.phi ?? 0.85) : floorCameraPhi(start?.phi ?? this.controls.view.phi);
+    const theta = own ? own.theta : house ? (start?.theta ?? -0.6) : this.controls.view.theta;
+    this.controls.flyTo({ target: center, radius: useRadius ? start!.radius : radius, phi, theta }, duration, house ? !!start : !!own);
   }
 
   /** The ground grid lies under the lowest floor and reaches well beyond the building. */
