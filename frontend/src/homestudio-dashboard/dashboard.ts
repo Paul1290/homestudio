@@ -5,11 +5,12 @@ import type { Building } from "../model.ts";
 import type { HomeAssistant } from "../types.ts";
 import type { CardConfig } from "../card-config.ts";
 import { weatherWidget } from "./widgets.ts";
+import { STYLES } from "../looks.ts";
+import { translate, type I18nKey } from "../i18n.ts";
 import { boundsFor, clampBounds, displayDevice, gaugePercent, parseCardConfig, type ViewOptions, type Bounds, type DashboardStudio, type DeviceLayout, type DisplayLayout, type Widget, type WidgetKind } from "./model.ts";
 
 type Snapshot = {revision:number; layout:DashboardStudio};
 const KINDS: [WidgetKind,string][] = [["building","3D-Gebäude"],["clock","Uhr"],["weather","Wetter"],["sensor","Messwert"],["text","Text"],["navigation","Navigation"],["entities","Entitäten"],["gauge","Anzeige / Gauge"],["chart","Verlauf"],["ha-card","Eigene HA-Karte"],["settings","3D-Steuerung"]];
-const THEMES:[string,string][]=[["neon","Neon"],["auto","Tag / Nacht"],["house","Haus-Einstellung"],["day","Tag"],["evening","Abend"],["blueprint","Blueprint"],["cozy","Gemütlich"],["model","Modell"],["winter","Winter"],["focus","Fokus"]];
 const VIEW_SWITCHES:[keyof ViewOptions,string,boolean][]=[["weather","Animiertes Wetter",true],["surroundings","Umgebung / Karte",true],["explode","Etagen auseinanderziehen",false],["room_names","Raum- und Etagennamen",true],["floor_thumbs","Etagenbilder",false],["controls","3D-Bedienelemente",false],["room_panel","Raum-Detailpanel",true],["roof_fade","Dach beim Zoomen ausblenden",false],["angle_lock","Kamerawinkel sperren",false],["view_only","Nur ansehen",true],["energy","Energie anzeigen",false],["flows","Energieflüsse",false],["walk","Rundgang",false],["marker_names","Gerätenamen",false]];
 const label = (kind:WidgetKind) => KINDS.find(([k])=>k===kind)?.[1]??kind;
 const newId = () => "w_"+Math.random().toString(36).slice(2,12);
@@ -26,12 +27,12 @@ class StudioBuilding extends LitElement {
   constructor(){super();this._height=420;}
   connectedCallback(){super.connectedCallback();this.observer=new ResizeObserver(()=>{const h=Math.floor(this.clientHeight);if(h>100)this._height=h;});this.observer.observe(this);}
   disconnectedCallback(){this.observer?.disconnect();super.disconnectedCallback();}
-  protected render(){return html`<neonplan3d-card .hass=${this.hass}></neonplan3d-card><neonplan3d-studio-weather .hass=${this.hass} .entity=${this.widget?.view?.weather_entity??""} .enabled=${this.widget?.view?.weather!==false}></neonplan3d-studio-weather>`;}
+  protected render(){return html`<neonplan3d-card .hass=${this.hass}></neonplan3d-card>`;}
   protected updated(){
     const w=this.widget;
     const c=this.renderRoot.querySelector("neonplan3d-card") as (HTMLElement&{setConfig(config:CardConfig):void})|null;
     if(!w||!c?.setConfig)return;
-    const cfg:CardConfig={type:"custom:neonplan3d-card",plan:w.planId||"main",floor:w.floorId||undefined,rooms:w.roomIds?.length?w.roomIds:undefined,roof:w.showRoof!==false,plain:w.showFurniture===false,explode:false,height:Math.max(101,this._height-2),controls:false,central:false,walk:false,fullscreen_button:false,household_card:false,energy:false,room_panel:true,room_names:true,floor_thumbs:false,view_only:true,roof_fade:false,...w.view,weather:false};
+    const cfg:CardConfig={type:"custom:neonplan3d-card",plan:w.planId||"main",floor:w.floorId||undefined,rooms:w.roomIds?.length?w.roomIds:undefined,roof:w.showRoof!==false,plain:w.showFurniture===false,explode:false,height:Math.max(101,this._height-2),controls:false,central:false,walk:false,fullscreen_button:false,household_card:false,energy:false,room_panel:true,room_names:true,floor_thumbs:false,view_only:true,roof_fade:false,...w.view,weather:w.view?.weather!==false,studio_weather:true};
     const key=JSON.stringify(cfg);
     if(key!==this.key){c.setConfig(cfg);this.key=key;}
   }
@@ -67,7 +68,7 @@ export class StudioDashboard extends LitElement {
   disconnectedCallback(){this.observer?.disconnect();window.clearInterval(this.timer);window.removeEventListener("focus",this.refreshDisplay);window.removeEventListener("neonplan3d-dashboard-saved",this.refreshDisplay);super.disconnectedCallback();}
   protected updated(changed:PropertyValues){
     if(changed.has("hass")&&this.hass&&!this._layout&&!this.loading&&!this._error)void this.load();
-    if(changed.has("_selected")||changed.has("_layout")){const w=this.widget;if(this.editing&&w?.kind==="building"&&w.planId!=="site")void this.catalog(w.planId||"main");}
+    if(changed.has("_selected")||changed.has("_layout")||changed.has("_page")||changed.has("hass")){for(const w of this.page?.widgets??[])if(w.kind==="building")void this.catalog(!w.planId||w.planId==="site"?"main":w.planId);}
   }
   private async load(force=false){
     if(!this.hass||this.loading||this._busy||(!force&&this._dirty))return;
@@ -121,13 +122,20 @@ export class StudioDashboard extends LitElement {
   private updateView(w:Widget,patch:Partial<Widget>){
     const previous=this._overrides[w.id];this._overrides={...this._overrides,[w.id]:{...previous,...patch,view:{...previous?.view,...patch.view}}};
   }
+  private themeOptions(w:Widget):[string,string][]{
+    const id=!w.planId||w.planId==="site"?"main":w.planId;
+    const custom=this._catalog[id]?.settings.styles_custom??[];
+    const all=new Map<string,string>([["auto","Tag / Nacht"],["house","Haus-Einstellung"],...STYLES.map(s=>[s.id,translate(this.hass,`style_${s.id}` as I18nKey)] as [string,string]),...custom.map(s=>[s.id,s.name] as [string,string])]);
+    for(const choice of [w.view?.theme,w.view?.zoom_style])if(choice&&!all.has(choice))all.set(choice,choice);
+    return [...all.entries()];
+  }
   private settingsWidget(w:Widget){
     const target=this.page?.widgets.find(v=>v.id===w.targetWidgetId&&v.kind==="building")??this.page?.widgets.find(v=>v.kind==="building");
     if(!target)return html`<div class="widget-content">Keine 3D-Karte auf dieser Seite</div>`;
     const t=this.effectiveWidget(target),v=t.view??{};
     const change=(patch:ViewOptions)=>this.updateView(target,{view:patch});
     const toggle=(name:string,on:boolean,fn:()=>void)=>html`<button class=${on?"active":""} ?disabled=${this.canEdit} @click=${fn}>${name}</button>`;
-    return html`<div class="control-card"><b>${w.title}</b><select aria-label="3D-Stil" ?disabled=${this.canEdit} .value=${v.theme??"neon"} @change=${(e:Event)=>change({theme:(e.target as HTMLSelectElement).value})}>${THEMES.map(([id,n])=>html`<option value=${id} ?selected=${id===(v.theme??"neon")}>${n}</option>`)}</select>
+    return html`<div class="control-card"><b>${w.title}</b><select aria-label="3D-Stil" ?disabled=${this.canEdit} .value=${v.theme??"neon"} @change=${(e:Event)=>change({theme:(e.target as HTMLSelectElement).value})}>${this.themeOptions(t).map(([id,n])=>html`<option value=${id} ?selected=${id===(v.theme??"neon")}>${n}</option>`)}</select>
       <div class="add">${toggle("Dach",t.showRoof!==false,()=>this.updateView(target,{showRoof:t.showRoof===false}))}${toggle("Möbel",t.showFurniture!==false,()=>this.updateView(target,{showFurniture:t.showFurniture===false}))}
       ${toggle("Wetter",v.weather!==false,()=>change({weather:v.weather===false}))}
       ${toggle("Namen",v.room_names!==false,()=>change({room_names:v.room_names===false}))}
@@ -161,7 +169,7 @@ export class StudioDashboard extends LitElement {
     const select=(title:string,value:string,opts:[string,string][],fn:(v:string)=>void)=>html`<label>${title}<select .value=${value} @change=${(e:Event)=>fn((e.target as HTMLSelectElement).value)}>${opts.map(([id,n])=>html`<option value=${id} ?selected=${id===value}>${n}</option>`)}</select></label>`;
     const set=(p:Partial<Widget>)=>this.editWidget(w.id,p);
     const b=boundsFor(w,this.device);
-    const catalog=this._catalog[w.planId||"main"];
+    const catalog=this._catalog[!w.planId||w.planId==="site"?"main":w.planId];
     const v=w.view??{}, appearance=w.appearance??{};
     const view=(p:ViewOptions)=>set({view:{...v,...p}});
     const style=(p:NonNullable<Widget["appearance"]>)=>set({appearance:{...appearance,...p}});
@@ -184,8 +192,8 @@ export class StudioDashboard extends LitElement {
         <label class="check"><input type="checkbox" .checked=${w.showRoof!==false} @change=${(e:Event)=>set({showRoof:(e.target as HTMLInputElement).checked})}>Dach anzeigen</label>
         <label class="check"><input type="checkbox" .checked=${w.showFurniture!==false} @change=${(e:Event)=>set({showFurniture:(e.target as HTMLInputElement).checked})}>Möbel anzeigen</label>
       <h3>3D-Darstellung</h3>
-      ${select("Stil",v.theme??"neon",THEMES,x=>view({theme:x}))}
-      ${select("Stil beim Zoomen",v.zoom_style??"",[["","Kein Wechsel"],...THEMES.filter(([id])=>id!=="auto"&&id!=="house")],x=>view({zoom_style:x}))}
+      ${select("Stil",v.theme??"neon",this.themeOptions(w),x=>view({theme:x}))}
+      ${select("Stil beim Zoomen",v.zoom_style??"",[["","Kein Wechsel"],...this.themeOptions(w).filter(([id])=>id!=="auto"&&id!=="house")],x=>view({zoom_style:x}))}
       ${select("Qualität",v.quality??"auto",[["auto","Automatisch"],["low","Sparsam"],["high","Hoch"]],x=>view({quality:x as ViewOptions["quality"]}))}
       ${select("Wände",v.walls??"auto",[["auto","Automatisch"],["cut","Geschnitten"]],x=>view({walls:x as ViewOptions["walls"]}))}
       ${select("Etagenansicht",v.floor_stack??"dim",[["dim","Untere abgedunkelt"],["stacked","Gestapelt"],["single","Nur gewählte Etage"]],x=>view({floor_stack:x as ViewOptions["floor_stack"]}))}
@@ -194,6 +202,7 @@ export class StudioDashboard extends LitElement {
       ${select("Wetterentität",v.weather_entity??"",[["","Automatisch"],...Object.keys(this.hass?.states??{}).filter(x=>x.startsWith("weather.")).map(x=>[x,x] as [string,string])],x=>view({weather_entity:x}))}
       <label>Akzentfarbe<input type="color" .value=${v.accent??"#37e0ff"} @change=${(e:Event)=>view({accent:(e.target as HTMLInputElement).value})}></label>
       ${VIEW_SWITCHES.map(([key,name,def])=>check(name,typeof v[key]==="boolean"?Boolean(v[key]):def,on=>view({[key]:on})))}
+      ${v.roof_fade===true?html`<h3>Dachanimation</h3>${range("Ausblendung beginnt bei Zoom (%)",v.roof_fade_start??catalog?.settings.roof_fade_start??8,0,90,1,n=>view({roof_fade_start:n}))}${range("Übergangsbereich (%)",v.roof_fade_range??catalog?.settings.roof_fade_range??30,5,50,1,n=>view({roof_fade_range:n}))}<small class="muted">Höhere Startwerte: Dach verschwindet später. Ohne eigene Werte gilt die Hauseinstellung. Der Übergang endet spätestens bei 98 %.</small><button @click=${()=>{const next={...v};delete next.roof_fade_start;delete next.roof_fade_range;set({view:next});}}>Hauseinstellung übernehmen</button>`:nothing}
       `:nothing}
       <label class="check"><input type="checkbox" .checked=${!!w.transparent} @change=${(e:Event)=>set({transparent:(e.target as HTMLInputElement).checked})}>Ohne Rahmen / transparent</label>
       <h3>Karten-Design</h3><div class="numbers"><label>Hintergrund<input type="color" .value=${appearance.background??"#202d40"} @change=${(e:Event)=>style({background:(e.target as HTMLInputElement).value})}></label><label>Schriftfarbe<input type="color" .value=${appearance.color??"#e4eefb"} @change=${(e:Event)=>style({color:(e.target as HTMLInputElement).value})}></label></div>

@@ -853,6 +853,8 @@ export interface BuildingSettings extends StylePlan {
   floor_label_scale?: number | null;
   floor_labels?: boolean;
   floor_label_info?: boolean;
+  roof_fade_start?: number;
+  roof_fade_range?: number;
   /** The neighbourhood from OpenStreetMap around the house (surroundings.ts), fetched once and kept in the plan. */
   surroundings?: Surroundings | null;
   /** Plan lock: rooms, walls, doors, windows and outdoor areas cannot be moved by accident. */

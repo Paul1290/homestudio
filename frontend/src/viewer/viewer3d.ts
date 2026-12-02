@@ -24,6 +24,8 @@ import { MIN_SIZE, packGlowCentre, packGlowCentres, pushAwning, pushCameraModel,
 import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { pushGate } from "./outdoor.ts";
 import { pinKey } from "./pin-key.ts";
+import { roofVisibility } from "./roof-fade.ts";
+import { weatherShelters, shelterTop, cameraSheltered, type WeatherShelter } from "./weather-shelter.ts";
 // the walk through the house at eye height (lives with the viewer it drives)
 export { FloorMap, WalkCamera, type WalkState } from "./walk.ts";
 
@@ -689,6 +691,8 @@ export class FloorplanViewer {
   private roofO = 0;
   /** The roof stays put while the camera comes close (no lift, no fade): the editor's roof tool, or a choice of the viewer. */
   private keepRoof = false;
+  private roofFadeStart?: number;
+  private roofFadeRange?: number;
   private hideRoof = false;
   /** Robot vacuums: their info from Home Assistant, how they move, and their meshes. */
   private robots = new Map<string, { info: RobotInfo; motion: RobotMotion; group: Group; led: MeshBasicMaterial; own: BufferGeometry[]; modelKey: string }>();
@@ -810,6 +814,8 @@ export class FloorplanViewer {
   private fireworkTimer: ReturnType<typeof setTimeout> | undefined;
   private fireworkAt = 0;
   private weatherLast = 0;
+  private weatherShelters: WeatherShelter[] = [];
+  private weatherSheltered = false;
   /** Heatmap colour per room id (null: normal floors). */
   private roomTint: Map<string, [number, number, number]> | null = null;
   private houseRadius = 20;
@@ -972,6 +978,7 @@ export class FloorplanViewer {
     const first = this.building === null;
     this.lastWake = performance.now();
     this.building = building;
+    this.weatherShelters = weatherShelters(building.floors);
     this.controls.rightClickBack = !!building.settings.right_click_back;
     this.placeRealSky();
     // this bundle's own copy of the ground (outdoor areas, earth around cellars)
@@ -1024,6 +1031,13 @@ export class FloorplanViewer {
   setKeepRoof(on: boolean): void {
     if (on === this.keepRoof) return;
     this.keepRoof = on;
+    this.invalidate();
+  }
+
+  setRoofFade(start?: number, range?: number): void {
+    if (start === this.roofFadeStart && range === this.roofFadeRange) return;
+    this.roofFadeStart = start;
+    this.roofFadeRange = range;
     this.invalidate();
   }
 
@@ -1910,7 +1924,7 @@ export class FloorplanViewer {
 
   private applyWeather(): void {
     const w = this.weather;
-    const on = !!w && !this.lowQuality;
+    const on = !!w && !this.lowQuality && !this.weatherSheltered;
     const skyColor = w ? new Color(w.sky[0] / 255, w.sky[1] / 255, w.sky[2] / 255) : null;
     // the fog lies around the house, not in it (#854): it starts behind the house as seen from the camera
     this.scene.fog = on && w.fog > 0 && skyColor ? new Fog(skyColor, 1, 2) : null;
@@ -1971,8 +1985,10 @@ export class FloorplanViewer {
     const step = streaks ? 2 : 1;
     for (let i = 0; i < vertices; i += step) {
       const x = b.x0 + Math.random() * (b.x1 - b.x0);
-      const y = b.y0 + Math.random() * (b.y1 - b.y0);
       const z = b.z0 + Math.random() * (b.z1 - b.z0);
+      const top = shelterTop(this.weatherShelters,x,z);
+      const bottom = Math.min(b.y1,Math.max(b.y0,top + (streaks ? 0.5 : 0.15)));
+      const y = bottom + Math.random() * (b.y1 - bottom);
       p.set([x, y, z], i * 3);
       if (streaks) p.set([x, y - 0.45, z], i * 3 + 3);
     }
@@ -1985,6 +2001,11 @@ export class FloorplanViewer {
   /** Lets rain fall and snow drift; true while something moved. */
   private stepWeather(now: number): boolean {
     const w = this.weather;
+    const sheltered = this.roomId !== null || (this.floorId !== null && this.floors.length > 1) || cameraSheltered(this.weatherShelters,this.camera.position.x,this.camera.position.y,this.camera.position.z);
+    if (sheltered !== this.weatherSheltered) {
+      this.weatherSheltered = sheltered;
+      if (w) this.applyWeather();
+    }
     if (!w || (!this.rain.visible && !this.snow.visible && !this.mist.visible)) {
       this.weatherLast = 0;
       return false;
@@ -2007,6 +2028,8 @@ export class FloorplanViewer {
           x = b.x0 + Math.random() * (b.x1 - b.x0);
         }
         if (x > b.x1) x -= b.x1 - b.x0;
+        const top = shelterTop(this.weatherShelters,x,p[i + 2]);
+        if (y - 0.5 <= top) y = b.y1;
         p[i] = x;
         p[i + 1] = y;
         p[i + 3] = x - drift * 0.05;
@@ -2027,6 +2050,7 @@ export class FloorplanViewer {
           x = b.x0 + Math.random() * (b.x1 - b.x0);
         }
         if (x > b.x1) x -= b.x1 - b.x0;
+        if (y <= shelterTop(this.weatherShelters,x,p[i + 2]) + 0.15) y = b.y1;
         p[i] = x;
         p[i + 1] = y;
       }
@@ -2041,7 +2065,7 @@ export class FloorplanViewer {
       for (let i = 0; i < p.length; i += 3) {
         let x = p[i] + creep * dt;
         const z = p[i + 2] + Math.sin(t * 0.3 + i) * 0.05 * dt;
-        if (x > b.x1 + 3) x = b.x0 - 3;
+        if (x > b.x1 + 3 || shelterTop(this.weatherShelters,x,z) >= p[i + 1]) x = b.x0 - 3;
         p[i] = x;
         p[i + 2] = z;
       }
@@ -3619,7 +3643,7 @@ export class FloorplanViewer {
   private placeRoof(dt = 1000): boolean {
     const roof = this.roof;
     if (!roof) return false;
-    const zoom = this.keepRoof ? 1 : Math.min(1, Math.max(0, (this.controls.view.radius / this.houseRadius - 0.62) / 0.3));
+    const zoom = this.keepRoof ? 1 : roofVisibility(this.controls.view.radius / this.houseRadius, this.roofFadeStart ?? this.building?.settings.roof_fade_start, this.roofFadeRange ?? this.building?.settings.roof_fade_range);
     // a house with a single floor shows that floor as its house view, roof included (D208)
     const house = this.floorId === null || this.floors.length === 1;
     const target = house && this.wallMode !== "cut" && !this.hideRoof ? ROOF_OPACITY * zoom : 0;

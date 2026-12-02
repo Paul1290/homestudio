@@ -39,6 +39,8 @@ export interface CardConfig {
   camera_wall?: boolean;
   /** The roof lifts and fades while zooming in (default true); false keeps it on the house. */
   roof_fade?: boolean;
+  roof_fade_start?: number;
+  roof_fade_range?: number;
   /** Show the roof (default true); false leaves it out altogether, as if the house had none (D601). */
   roof?: boolean;
   /** A plain floor plan: walls, doors and stairs without furniture (default false); the devices stay. */
@@ -150,6 +152,8 @@ export interface CardConfig {
   motion_trail?: boolean;
   /** Weather outside the house: rain, snow, fog, clouds, sun and moon (default on). */
   weather?: boolean;
+  /** HomeStudio dashboard world-space weather. */
+  studio_weather?: boolean;
   /** The weather entity to use (default: the first one). */
   weather_entity?: string;
   /** Haushalt Pro: the glass card "Today in the household" (bins, post, appliances, plants …; default on). */

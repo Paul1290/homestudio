@@ -15024,6 +15024,10 @@ export class Fp3dEditor extends LitElement {
         /></label>
         <label class="fp3d-field fp3d-wide"><span>${this.t("floor_labels")}</span><input type="checkbox" .checked=${s.floor_labels !== false} ?disabled=${!this.isAdmin} @change=${(e: Event) => set({ floor_labels: (e.target as HTMLInputElement).checked })}></label>
         <label class="fp3d-field fp3d-wide"><span>${this.t("floor_label_info")}</span><input type="checkbox" .checked=${s.floor_label_info !== false} ?disabled=${!this.isAdmin} @change=${(e: Event) => set({ floor_label_info: (e.target as HTMLInputElement).checked })}></label>
+        <h4 class="fp3d-wide">${this.t("roof_fade_settings")}</h4>
+        <label class="fp3d-field fp3d-wide">${this.t("roof_fade_start")} · ${s.roof_fade_start ?? 8} %<input type="range" min="0" max="90" step="1" .value=${String(s.roof_fade_start ?? 8)} ?disabled=${!this.isAdmin} @change=${(e: Event) => set({roof_fade_start: Number((e.target as HTMLInputElement).value)})}></label>
+        <label class="fp3d-field fp3d-wide">${this.t("roof_fade_range")} · ${s.roof_fade_range ?? 30} %<input type="range" min="5" max="50" step="1" .value=${String(s.roof_fade_range ?? 30)} ?disabled=${!this.isAdmin} @change=${(e: Event) => set({roof_fade_range: Number((e.target as HTMLInputElement).value)})}></label>
+        <p class="fp3d-sub fp3d-wide">${this.t("roof_fade_explain")}</p>
       </div>
       <p class="fp3d-sub">${this.t("north_hint")}</p>
     </details>`;

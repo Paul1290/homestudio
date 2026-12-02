@@ -47,6 +47,8 @@ def _card_config(value):
 _COLOR = vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$"))
 _VIEW = vol.Schema({
     **{vol.Optional(k): bool for k in ("explode", "surroundings", "room_names", "floor_thumbs", "controls", "room_panel", "roof_fade", "angle_lock", "view_only", "energy", "flows", "weather", "walk", "marker_names")},
+    vol.Optional("roof_fade_start"): vol.All(vol.Coerce(float), vol.Range(min=0, max=90)),
+    vol.Optional("roof_fade_range"): vol.All(vol.Coerce(float), vol.Range(min=5, max=50)),
     vol.Optional("theme"): vol.All(str, vol.Length(max=40)),
     vol.Optional("zoom_style"): vol.All(str, vol.Length(max=40)),
     vol.Optional("weather_entity"): vol.All(str, vol.Length(max=255)),

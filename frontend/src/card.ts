@@ -546,6 +546,8 @@ clearTimeout(this.cleanTimer);
               .wallMode=${walls}
               .explode=${explode}
               .keepRoof=${c?.roof_fade === false}
+              .roofFadeStart=${c?.roof_fade_start}
+              .roofFadeRange=${c?.roof_fade_range}
               .plain=${c?.plain === true}
               .surroundings=${c?.surroundings !== false}
               .hideRoof=${c?.roof === false || rooms.length > 0}
@@ -604,6 +606,7 @@ clearTimeout(this.cleanTimer);
                 else clearTimeout(this.cleanTimer);
               }}
               .weather=${c?.weather !== false}
+              .studioWeather=${c?.studio_weather === true}
               .weatherEntityId=${c?.weather_entity ?? null}
               .dimmed=${this._night}
               .autoOrbit=${this._orbit}
@@ -661,6 +664,7 @@ clearTimeout(this.cleanTimer);
               ?collapsible=${phone}
               .hass=${this.tt.hass(this.shownHass)}
               ?readOnly=${tt || c?.view_only === true}
+              .replayActive=${tt}
               .room=${b.floors.flatMap((f) => zonesOf(f)).find((r) => r.id === this._roomId) ?? null}
               .floor=${b.floors.find((f) => zonesOf(f).some((r) => r.id === this._roomId)) ?? null}
               .building=${b}

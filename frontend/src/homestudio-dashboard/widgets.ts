@@ -1,6 +1,6 @@
 import { css, html, LitElement, nothing } from "lit";
 import type { HomeAssistant } from "../types.ts";
-import { weatherEntity, weatherState } from "../weather.ts";
+import { weatherEntity } from "../weather.ts";
 import type { Widget } from "./model.ts";
 
 const conditions: Record<string,[string,string]> = {
@@ -24,32 +24,6 @@ export function weatherWidget(hass:HomeAssistant|undefined,w:Widget) {
     <div class="weather-meta">${typeof attrs.humidity==="number"?html`<span><ha-icon icon="mdi:water-percent"></ha-icon>${fmt(attrs.humidity,"%")}</span>`:nothing}${typeof attrs.wind_speed==="number"?html`<span><ha-icon icon="mdi:weather-windy"></ha-icon>${fmt(attrs.wind_speed,attrs.wind_speed_unit)}</span>`:nothing}</div>
   </div>`;
 }
-
-/** Independent dashboard weather layer; no upstream feature licence is changed. */
-export class StudioWeather extends LitElement {
-  static properties={hass:{attribute:false},entity:{type:String},enabled:{type:Boolean}};
-  declare hass:HomeAssistant; declare entity:string; declare enabled:boolean;
-  protected render(){
-    const w=this.enabled && this.hass?weatherState(this.hass,weatherEntity(this.hass,this.entity)):null;
-    if(!w)return nothing;
-    const drops=(amount:number,snow:boolean)=>Array.from({length:Math.round(amount*(snow?32:48))},(_,i)=>html`<i class=${snow?"snow":"rain"} style=${`left:${(i*37.31)%100}%;animation-delay:-${(i*0.283)%8}s;animation-duration:${snow?4+(i%6)*.5:.45+(i%5)*.11}s;opacity:${.35+(i%5)*.12}`}></i>`);
-    return html`<div class="weather-layer" aria-hidden="true">
-      ${w.cloud>.4?html`<div class="clouds" style=${"opacity:"+w.cloud*.13}></div>`:nothing}
-      ${w.fog>0?html`<div class="fog" style=${"opacity:"+w.fog*.45}></div>`:nothing}
-      ${drops(w.rain,false)}${drops(w.snow,true)}
-    </div>`;
-  }
-  static styles=css`
-    :host{position:absolute;inset:0;pointer-events:none;overflow:hidden;display:block;z-index:1}
-    .weather-layer{position:absolute;inset:0;overflow:hidden}.rain,.snow{position:absolute;top:-30px;display:block;animation-iteration-count:infinite;animation-timing-function:linear}
-    .rain{width:1px;height:22px;background:linear-gradient(transparent,#b7dcf9);animation-name:rain}
-    .snow{width:5px;height:5px;border-radius:50%;background:#fff;box-shadow:0 0 4px #dcefff;animation-name:snow}
-    .clouds,.fog{position:absolute;inset:0;pointer-events:none}.clouds{background:#a6bad2}.fog{background:radial-gradient(ellipse at 30% 80%,#c6d6df,transparent 65%),linear-gradient(transparent,#c6d6df);animation:mist 9s ease-in-out infinite alternate}
-    @keyframes rain{to{transform:translate(-45px,110vh)}} @keyframes snow{to{transform:translate(45px,110vh) rotate(90deg)}} @keyframes mist{to{transform:translateX(6%)}}
-    @media(prefers-reduced-motion:reduce){.rain,.snow,.fog{animation-play-state:paused}}
-  `;
-}
-if(!customElements.get("neonplan3d-studio-weather"))customElements.define("neonplan3d-studio-weather",StudioWeather);
 
 type NativeCard=HTMLElement & {hass?:HomeAssistant;setConfig(config:Record<string,unknown>):void};
 type Helpers={createCardElement(config:Record<string,unknown>):NativeCard|Promise<NativeCard>};

@@ -281,6 +281,8 @@ export class Fp3dView3d extends LitElement {
     wallMode: { attribute: false },
     explode: { type: Boolean },
     keepRoof: { attribute: false },
+    roofFadeStart: { attribute: false },
+    roofFadeRange: { attribute: false },
     surroundings: { attribute: false },
     plain: { attribute: false },
     markerMode: { attribute: false },
@@ -310,6 +312,7 @@ export class Fp3dView3d extends LitElement {
     weather: { type: Boolean },
     sunFx: { attribute: false },
     weatherEntityId: { attribute: false },
+    studioWeather: { attribute: false },
     _flash: { state: true },
     _proHint: { state: true },
     selectedFurniture: { attribute: false },
@@ -428,6 +431,8 @@ export class Fp3dView3d extends LitElement {
   declare explode: boolean;
   /** The roof stays while zooming in (no lift, no fade). */
   declare keepRoof: boolean;
+  declare roofFadeStart?: number;
+  declare roofFadeRange?: number;
   /** Draw the surroundings from the map; false: this view leaves them out (a card option). */
   declare surroundings: boolean;
   /** A plain floor plan: walls, doors and stairs, no furniture (the devices stay). */
@@ -489,6 +494,7 @@ export class Fp3dView3d extends LitElement {
   declare sunFx: boolean;
   /** The weather entity to use (null: the first one). */
   declare weatherEntityId: string | null;
+  declare studioWeather?: boolean;
   /** A lightning flash lights the stage for a moment. */
   private declare _flash: boolean;
   /** A Pro feature was asked for without the Pro pack: a hint with the shop link. */
@@ -1114,6 +1120,7 @@ export class Fp3dView3d extends LitElement {
       countView("3d");
       this.viewer.setAutoOrbit(this.autoOrbit ? 0.06 : 0);
       this.viewer.setKeepRoof(this.keepRoof);
+      this.viewer.setRoofFade(this.roofFadeStart, this.roofFadeRange);
       this.viewer.setHideRoof(this.roofHidden);
       this._low = this.viewer.low;
       this.viewer.setPacks([...getPacks()]);
@@ -1248,6 +1255,7 @@ export class Fp3dView3d extends LitElement {
     if (changed.has("angleLock")) v.setAngleLock(this.angleLock);
     if (changed.has("explode")) v.setExplode(this.explode);
     if (changed.has("keepRoof")) v.setKeepRoof(this.keepRoof);
+    if (changed.has("roofFadeStart") || changed.has("roofFadeRange")) v.setRoofFade(this.roofFadeStart, this.roofFadeRange);
     if (changed.has("hideRoof") || changed.has("rooms")) v.setHideRoof(this.roofHidden);
     if (changed.has("floorStack")) v.setFloorStack(this.floorStack);
     // the newest setting wins: a style chosen anew for this screen (device, card, template) ends one set by voice or an action
@@ -1272,7 +1280,7 @@ export class Fp3dView3d extends LitElement {
       this.listenReplay();
       if (!this.replay) this._info = null;
     }
-    if (changed.has("weather") || changed.has("weatherEntityId")) this.syncDevices(true);
+    if (changed.has("weather") || changed.has("weatherEntityId") || changed.has("studioWeather")) this.syncDevices(true);
     if (changed.has("quality") && changed.get("quality") !== undefined) {
       v.setQuality(this.quality);
       this._low = v.low;
@@ -1322,6 +1330,10 @@ export class Fp3dView3d extends LitElement {
       // the helper that picks the style: its change alone redraws the house (#1170)
       const styleHelper = this.styleEntity || b.settings.style_entity;
       if (styleHelper && !this.watched.includes(styleHelper)) this.watched = [...this.watched, styleHelper];
+      if (this.studioWeather) {
+        const extra = [weatherEntity(hass, this.weatherEntityId ?? b.settings.weather_entity), b.settings.rain_entity, "sun.sun"].filter((id): id is string => !!id);
+        this.watched = [...new Set([...this.watched, ...extra])];
+      }
       // winter: the fairy lights' own switch and the weather that brings the snow
       if (hasFeature("fun_winter")) {
         const extra = [winterOf(b).roof_entity, weatherEntity(hass, this.weatherEntityId ?? b.settings.weather_entity), "sun.sun"].filter((id): id is string => !!id);
@@ -1849,13 +1861,14 @@ export class Fp3dView3d extends LitElement {
     // the style follows the sun, the clock and the helper entity (setStyle ignores a style it already shows)
     v.setStyle(this.effectiveStyle());
     // the weather outside: clouds darken the sky, rain, snow and fog fall over the plot
-    const raw = this.weather && !this.dimmed && hasFeature("weather") ? weatherState(hass, weatherEntity(hass, this.weatherEntityId ?? b.settings.weather_entity), b.settings.rain_entity) : null;
-    const weather = raw ? limitEffects(raw, b.settings.weather_effects) : null;
+    const weatherOn = this.weather && !this.dimmed && (this.studioWeather || hasFeature("weather"));
+    const raw = weatherOn ? weatherState(hass, weatherEntity(hass, this.weatherEntityId ?? b.settings.weather_entity), b.settings.rain_entity) : null;
+    const weather = raw ? limitEffects(raw, this.studioWeather ? ["rain", "snow", "fog", "clouds", "lightning", "sky"] : b.settings.weather_effects) : null;
     this.cloud = weather?.cloud ?? 0;
     this._sky = (elevation === null ? 0 : Math.min(1, Math.max(0, (elevation + 4) / 16))) * (1 - 0.45 * this.cloud);
     // with the feature on, the viewer always gets the weather (the sun and moon disc shows on clear days too)
     const disc = weather ? weather.sky : (b.settings.weather_effects ?? ["sky"]).includes("sky");
-    v.setWeather(this.weather && !this.dimmed && hasFeature("weather") ? { ...(weather ?? { rain: 0, snow: 0, fog: 0, cloud: 0, wind: 0 }), sky: this.skyColor(), disc } : null);
+    v.setWeather(weatherOn ? { ...(weather ?? { rain: 0, snow: 0, fog: 0, cloud: 0, wind: 0 }), sky: this.skyColor(), disc } : null);
     this.watchLightning(!!weather?.lightning);
     this.applyTint();
     const hasEnergy = summary.grid !== null || summary.solar !== null || summary.battery !== null || summary.tariff !== null;

@@ -52,6 +52,7 @@ export class Fp3dRoomPanel extends LitElement {
     confirmEntities: { attribute: false },
     sheets: { attribute: false },
     readOnly: { type: Boolean },
+    replayActive: { type: Boolean },
     walk: { type: Boolean },
     collapsible: { type: Boolean },
     compact: { type: Boolean, reflect: true },
@@ -69,6 +70,7 @@ export class Fp3dRoomPanel extends LitElement {
   declare confirmEntities: Set<string> | null;
   /** Time travel: the panel shows the past and switches nothing. */
   declare readOnly: boolean;
+  declare replayActive: boolean;
   /** Offer the walk starting in this room (#950): a tap fires "walk-here". */
   declare walk: boolean;
   /** The phone view: the panel opens folded – the room's name and its buttons, the house stays in sight – and unfolds its devices on a tap. */
@@ -91,6 +93,7 @@ export class Fp3dRoomPanel extends LitElement {
     this.building = null;
     this.sheets = null;
     this.readOnly = false;
+    this.replayActive = false;
     this._showAll = false;
     this._tick = 0;
   }
@@ -224,7 +227,7 @@ export class Fp3dRoomPanel extends LitElement {
           ${facts.length ? html`<p class="fp3d-rp-facts">${facts.join(" · ")}</p>` : nothing}
           ${this.renderHere(room)}
           ${this.renderRoomActions(room)}
-          ${this.readOnly ? html`<p class="fp3d-rp-facts fp3d-rp-ro-note">⏪ ${this.t("tt_readonly")}</p>` : nothing}
+          ${this.replayActive ? html`<p class="fp3d-rp-facts fp3d-rp-ro-note">⏪ ${this.t("tt_readonly")}</p>` : nothing}
           ${this.sheets?.length && !this.readOnly
             ? html`<div class="fp3d-rp-sheets">
                 ${this.sheets.map(
