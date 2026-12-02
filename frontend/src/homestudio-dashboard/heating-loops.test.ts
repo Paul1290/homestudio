@@ -102,10 +102,10 @@ test("default double spiral is continuous with nearby ends, inside the room",()=
   assert.ok(Math.hypot(c.path![0][0]-c.path!.at(-1)![0],c.path![0][1]-c.path!.at(-1)![1])<.3);
   assert.ok(c.shapes.flat().every(([x,y])=>x>=0&&x<=6&&y>=0&&y<=4));
 });
-test("irregular L rooms fall back rather than crossing walls",()=>{
+test("irregular L rooms stay inside the walls",()=>{
   const room: [number,number][]=[[0,0],[4,0],[4,1],[1,1],[1,4],[0,4]];
   const c=heatingCircuitLayout(room).circuits[0];
-  assert.equal(c.fallback,true);
+  assert.ok(c.shapes.length>0);
   assert.ok(c.shapes.flat().every(([x,y])=>x<=1||y<=1));
 });
 
@@ -128,4 +128,29 @@ test("manual circuit split is not moved to the corner",()=>{
  const room: Point[]=[[0,0],[10,0],[10,8],[5.3,8],[5.3,4],[0,4]];
  const r=heatingCircuitLayout(room,{mode:"loops",circuitCount:2,direction:"vertical",circuitSplits:[.4]});
  assert.deepEqual(r.splits,[.4]);
+});
+
+test("L-shaped hall follows its real contour with a single spiral",()=>{
+ const room: Point[]=[[0,0],[5.1,0],[5.1,1.55],[2.75,1.55],[2.75,4.05],[0,4.05]];
+ const c=heatingCircuitLayout(room).circuits[0];
+ assert.equal(c.pattern,"spiral");
+ assert.equal(c.contour,true);
+ assert.ok(c.path && c.path.length>10);
+ assert.ok(c.shapes.flat().every(([x,y])=>x>0&&x<5.1&&y>0&&y<4.05&&(y<1.55||x<2.75)));
+});
+test("manual living-room split with a small jog still produces two spirals",()=>{
+ const room: Point[]=[[0,0],[11.15,0],[11.15,8.4],[5.85,8.4],[5.85,4.35],[0,4.35]];
+ const l=heatingCircuitLayout(room,{circuitCount:2,circuitSplits:[.49],direction:"vertical"});
+ assert.deepEqual(l.splits,[.49]);
+ assert.ok(l.circuits.every(c=>c.pattern==="spiral"));
+ assert.ok(l.circuits[1].contour);
+ assert.ok(l.circuits.every(c=>c.shapes.flat().every(([x,y])=>x>0&&x<11.15&&y>0&&y<8.4&&(y<4.35||x>5.85))));
+});
+test("circuit orientation is independent of the split and other circuits",()=>{
+ const room: Point[]=[[0,0],[8,0],[8,5],[0,5]];
+ const a=heatingCircuitLayout(room,{circuitCount:2,circuitSplits:[.5],circuitDirections:["horizontal","vertical"]});
+ const b=heatingCircuitLayout(room,{circuitCount:2,circuitSplits:[.5],circuitDirections:["horizontal","horizontal"]});
+ assert.deepEqual(a.splits,b.splits);
+ assert.deepEqual(a.circuits[0],b.circuits[0]);
+ assert.notDeepEqual(a.circuits[1].path,b.circuits[1].path);
 });

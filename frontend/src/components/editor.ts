@@ -14169,7 +14169,7 @@ export class Fp3dEditor extends LitElement {
           ${numeric("Leuchtstärke (%)","brightness",100,5,100,5)}
         `:nothing}
         <div class="fp3d-wide" style="border:1px solid var(--divider-color,#46566b);border-radius:8px;overflow:hidden;padding:8px;background:#111b2b">
-          <div style="font-size:12px;color:#c3d2e6;margin-bottom:5px">2D-Vorschau · Heizung aktiv</div>${layout.circuits.some(c=>c.fallback)?html`<p class="fp3d-sub">Für diese Teilfläche ist keine sichere rechteckige Schnecke möglich. Ersatzdarstellung: Schlangenform.</p>`:nothing}
+          <div style="font-size:12px;color:#c3d2e6;margin-bottom:5px">2D-Vorschau · Heizung aktiv</div>${layout.circuits.some(c=>c.fallback)?html`<p class="fp3d-sub">Für diese Teilfläche konnte keine durchgehende Konturschnecke berechnet werden. Ersatzdarstellung: Schlangenform.</p>`:nothing}
           <svg viewBox=${[b.x0-pad,b.z0-pad,w+2*pad,h+2*pad].join(" ")} style="display:block;width:100%;height:160px" role="img" aria-label="Fußbodenheizung Vorschau">
             <polygon points=${pts(room.points)} fill="#22364d" stroke="#71859d" stroke-width=${Math.max(w,h)*0.006}/>
             ${cfg.mode==="surface"?svg`<polygon points=${pts(room.points)} fill=${cfg.color} opacity=${cfg.brightness*0.5}/>`:nothing}
@@ -14181,6 +14181,11 @@ export class Fp3dEditor extends LitElement {
           ${layout.circuits.map((c,i)=>html`<div style="padding:6px 0;border-bottom:1px solid var(--divider-color,#46566b)">
             <b style="color:${circuitColor(i)}">● Heizkreis ${i+1}</b> · ca. ${Math.round(c.length)} m
             ${c.shapes.length?nothing:html`<p class="fp3d-sub">Kein Platz für Rohre – Abstand oder Grenze anpassen.</p>`}
+            <label class="fp3d-field fp3d-wide">Verlegerichtung Heizkreis ${i+1}
+              <select .value=${cfg.circuitDirections?.[i]??""} ?disabled=${!this.isAdmin} @change=${(ev:Event)=>{const dirs=Array.from({length:count},(_,j)=>cfg.circuitDirections?.[j]??null);const d=(ev.target as HTMLSelectElement).value;dirs[i]=d==="horizontal"||d==="vertical"?d:null;set({circuitDirections:dirs});}}>
+                <option value="">Raumstandard / automatisch</option><option value="horizontal">Horizontal</option><option value="vertical">Vertikal</option>
+              </select>
+            </label>
             ${this.entitySelect("Eigene Entität (optional)",cfg.circuitEntities?.[i]??null,cfg.entity??null,this.entityOptions(id=>/^(climate|switch|binary_sensor|sensor|input_boolean)\./.test(id)),v=>{const list=Array.from({length:count},(_,j)=>cfg.circuitEntities?.[j]??null);list[i]=v==="none"?null:v;set({circuitEntities:list});})}
           </div>`)}
         </div>`:nothing}
