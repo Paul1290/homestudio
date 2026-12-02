@@ -24,7 +24,7 @@ import { MIN_SIZE, packGlowCentre, packGlowCentres, pushAwning, pushCameraModel,
 import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { pushGate } from "./outdoor.ts";
 import { pinKey } from "./pin-key.ts";
-import { roofVisibility, roofRadiusRatio, floorCameraPhi } from "./roof-fade.ts";
+import { roofVisibility, roofRadiusRatio, floorCameraPhi, roofDetailsVisible } from "./roof-fade.ts";
 import { weatherShelters, shelterTop, cameraSheltered, type WeatherShelter } from "./weather-shelter.ts";
 // the walk through the house at eye height (lives with the viewer it drives)
 export { FloorMap, WalkCamera, type WalkState } from "./walk.ts";
@@ -232,8 +232,6 @@ export interface FlowPiece {
   floor?: boolean;
 }
 
-/** A dormer's cheeks stay in the floor view when they start no higher than this above the floor (m). */
-const CHEEK_FOOT = 0.6;
 
 /** A see-through surface over an area of a floor (floor coordinates): a module's tint on a room, soil under a lawn. */
 export interface PatchPiece {
@@ -3528,7 +3526,7 @@ export class FloorplanViewer {
     // canopies: faint see-through panels that do not hide what is below
     const glass = themed(new MeshBasicMaterial({ vertexColors: true, transparent: true, side: DoubleSide, forceSinglePass: true, depthWrite: false }), this.themeUniform);
     const wins = new Group();
-    const winSolid = themed(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), this.themeUniform);
+    const winSolid = themed(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, transparent: true, forceSinglePass: true }), this.themeUniform);
     // the glass of the windows over a room: see-through like the windows in the walls (#598)
     const winGlass = themed(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.35, side: DoubleSide, forceSinglePass: true, depthWrite: false }), this.themeUniform);
     const roofWinGlass = themed(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.35, side: DoubleSide, forceSinglePass: true, depthWrite: false }), this.themeUniform);
@@ -3654,6 +3652,14 @@ export class FloorplanViewer {
     this.roofO += (target - this.roofO) * k;
     if (Math.abs(target - this.roofO) < 0.004) this.roofO = target;
     roof.group.visible = this.roofO > 0.02;
+    // The auxiliary group is outside roof.group and contains several merged dormer/gable meshes.
+    // Never leave it visible in a cutaway: one low cheek in the merged mesh can otherwise retain all high cheeks.
+    const details = roofDetailsVisible(house, this.roomId !== null, this.hideRoof, this.wallMode === "cut", this.roofO);
+    roof.wins.visible = details;
+    roof.winSolid.opacity = this.roofO;
+    roof.winSolid.depthWrite = this.roofO > 0.9;
+    roof.winLines.opacity = this.roofO;
+    roof.winGlass.opacity = 0.35 * this.roofO;
     // each part rides on its floor (pulled apart or stacked), lifted while it fades in or out
     for (const part of roof.parts) {
       const fv = this.floorMap.get(part.floorId);
@@ -3669,7 +3675,7 @@ export class FloorplanViewer {
       // the windows stay in the slope over their floor's rooms while the roof lifts away (not in the cut view)
       if (part.win) {
         part.win.position.y = fv.floor.elevation + ride.y + part.base + gap;
-        part.win.visible = !this.hideRoof && fv.group.visible && fv.to > 0.99 && fv.o > 0.5 && this.wallMode !== "cut" && (house ? this.roofO > 0.02 : fv.floor.id === this.floorId);
+        part.win.visible = details && fv.group.visible && fv.to > 0.99 && fv.o > 0.5;
       }
       // a dormer's cheeks: in the house view they go with the roof (lifted, gone once it has faded – a box stood in
       // the room below while the roof was lifted, #1167); in the floor view they stay as the room's walls
@@ -3678,7 +3684,7 @@ export class FloorplanViewer {
         // (only an attic's: over a floor with its own ceiling they stood in its rooms or floated over it, #1167 –
         // and only where they stand on the floor like walls: a dormer high up on the slope left its cheeks hanging
         // over the bed as slanting triangles once the slope around them was gone, #1315)
-        part.cheeks.visible = !this.hideRoof && fv.group.visible && fv.to > 0.99 && fv.o > 0.5 && this.wallMode !== "cut" && (house ? this.roofO > ROOF_OPACITY * 0.6 : fv.floor.id === this.floorId && part.attic && part.cheekFoot <= CHEEK_FOOT);
+        part.cheeks.visible = details && fv.group.visible && fv.to > 0.99 && fv.o > 0.5;
       }
     }
     // windows in a slope over a lower floor: with that floor, wherever it glides
@@ -3686,7 +3692,7 @@ export class FloorplanViewer {
       const fv = this.floorMap.get(w.floorId);
       if (!fv) continue;
       w.win.position.y = fv.floor.elevation + fv.y;
-      w.win.visible = !this.hideRoof && fv.group.visible && fv.to > 0.99 && fv.o > 0.5 && this.wallMode !== "cut" && (house ? this.roofO > 0.02 : fv.floor.id === this.floorId);
+      w.win.visible = details && fv.group.visible && fv.to > 0.99 && fv.o > 0.5;
     }
     roof.solid.opacity = this.roofO;
     roof.solid.depthWrite = this.roofO > 0.9;
@@ -5555,6 +5561,7 @@ export class FloorplanViewer {
     const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
     const saved = this.floors.map((fv) => ({ fv, visible: fv.group.visible, y: fv.y, o: fv.o, standing: fv.mask.standing.value, glass: fv.mask.glass.value }));
     const roofVisible = this.roof?.group.visible ?? false;
+    const roofWinsVisible = this.roof?.wins.visible ?? false;
     const ghostVisible = this.ghost?.visible ?? false;
     const clear = this.renderer.getClearAlpha();
     const pixels = new Uint8Array(w * h * 4);
@@ -5630,7 +5637,7 @@ export class FloorplanViewer {
       }
       if (this.roof) {
         this.roof.group.visible = roofVisible;
-        this.roof.wins.visible = true;
+        this.roof.wins.visible = roofWinsVisible;
       }
       if (this.ghost) this.ghost.visible = ghostVisible;
       target.dispose();
