@@ -344,7 +344,7 @@ clearTimeout(this.cleanTimer);
       void this.data.switchPlan(config.plan === "site" ? MAIN_PLAN : (config.plan ?? null));
     }
     this.appliedTemplate = this.templateKey();
-    this.applyConfig(effectiveConfig(config, this.data.building));
+    this.applyConfig(effectiveConfig(config, this.data.building), this._config ?? undefined);
   }
 
   /** The named template as it is in the plan now ("" without one). */
@@ -453,7 +453,7 @@ clearTimeout(this.cleanTimer);
   /** One level up: room -> floor -> house. */
   /** The floor shown now: the one chosen, else the configured one; a single floor is always shown. */
   private currentFloor(): string | null {
-    const b = this.data.building;
+    const b = this.isSite ? (this.watch.site(this.data) ?? this.data.building) : this.data.building;
     const chosen = this._floorId === undefined ? (this._config?.floor ?? null) : this._floorId;
     // a card for some rooms: their floor (with rooms on several floors the house of them, or the one chosen)
     const rooms = this.roomFloors;
@@ -634,6 +634,12 @@ clearTimeout(this.cleanTimer);
               @back=${() => this.back()}
             ></fp3d-view3d>`
           : html`<p class="fp3d-card-msg">${this.data.error ?? (b ? translate(this.hass, "no_building") : translate(this.hass, "loading"))}</p>`}
+        ${c?.floor_navigation && !phone && !this._walking && b && floorId !== null && this.canSwitch && b.floors.filter(f=>f.rooms.length).length>1 ? html`<nav class="fp3d-card-floor-picker" aria-label=${t("floors")}>
+          <button class="fp3d-card-floor-home" title=${t("all_floors")} @click=${()=>{this._floorId=null;this._roomId=null;}}>⌂</button>
+          <select aria-label=${t("floors")} .value=${floorId} @change=${(e:Event)=>{this._floorId=(e.target as HTMLSelectElement).value||null;this._roomId=null;}}>
+            <option value="">${t("all_floors")}</option>
+            ${[...b.floors].filter(f=>f.rooms.length&&(!this.roomsLocked||this.roomFloors.includes(f.id))).sort((a,b)=>b.elevation-a.elevation).map(f=>html`<option value=${f.id} ?selected=${f.id===floorId}>${f.name}</option>`)}
+          </select></nav>`:nothing}
         ${b && c?.template && !cardTemplate(b, c.template) ? html`<div class="fp3d-card-tpl-missing">${translate(this.hass, "card_template_missing", { name: c.template })}</div>` : nothing}
         ${roomBar
           ? html`<fp3d-room-bar
@@ -891,6 +897,9 @@ clearTimeout(this.cleanTimer);
         left: 148px;
         right: 10px;
       }
+      .fp3d-card-floor-picker {position:absolute;left:10px;bottom:12px;z-index:6;display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px);padding:5px;border-radius:10px;background:var(--fp3d-chrome);box-shadow:var(--fp3d-shadow);color:var(--fp3d-text)}
+      .fp3d-card-floor-picker select,.fp3d-card-floor-picker button {font:inherit;color:inherit;background:var(--fp3d-chrome);border:1px solid var(--fp3d-line);border-radius:7px;padding:7px;max-width:220px;cursor:pointer}
+      .fp3d-card-floor-picker select {min-width:0;max-width:min(220px,50vw)}
       .fp3d-card-panel {
         position: absolute;
         top: 10px;

@@ -32,7 +32,7 @@ class StudioBuilding extends LitElement {
     const w=this.widget;
     const c=this.renderRoot.querySelector("neonplan3d-card") as (HTMLElement&{setConfig(config:CardConfig):void})|null;
     if(!w||!c?.setConfig)return;
-    const cfg:CardConfig={type:"custom:neonplan3d-card",plan:w.planId||"main",floor:w.floorId||undefined,rooms:w.roomIds?.length?w.roomIds:undefined,roof:w.showRoof!==false,plain:w.showFurniture===false,explode:false,height:Math.max(101,this._height-2),controls:false,central:false,walk:false,fullscreen_button:false,household_card:false,energy:false,room_panel:true,room_names:true,floor_thumbs:false,view_only:true,roof_fade:false,...w.view,weather:w.view?.weather!==false,studio_weather:true};
+    const cfg:CardConfig={type:"custom:neonplan3d-card",plan:w.planId||"main",floor:w.floorId||undefined,rooms:w.roomIds?.length?w.roomIds:undefined,roof:w.showRoof!==false,plain:w.showFurniture===false,explode:false,height:Math.max(101,this._height-2),controls:false,central:false,walk:false,fullscreen_button:false,household_card:false,energy:false,room_panel:true,room_names:true,floor_thumbs:false,floor_navigation:true,view_only:true,roof_fade:false,...w.view,weather:w.view?.weather!==false,studio_weather:true};
     const key=JSON.stringify(cfg);
     if(key!==this.key){c.setConfig(cfg);this.key=key;}
   }

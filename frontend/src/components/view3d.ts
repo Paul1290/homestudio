@@ -1248,6 +1248,11 @@ export class Fp3dView3d extends LitElement {
     if (changed.has("_thumbs") || changed.has("_narrowStage")) v.setLabelInset(this._thumbs.length ? (this.narrowThumbs ? 136 : 184) : 0);
     // a phone shows no floor pictures: none are drawn and the floors' labels keep the whole width
     if (changed.has("clean") || changed.has("_narrowStage")) this.scheduleThumbs();
+    if (changed.has("floorId") || changed.has("roomId")) {
+      this._info = null;
+      this._menu = null;
+      this._swipe = null;
+    }
     if (changed.has("floorId")) v.setFloor(this.floorId);
     if (changed.has("roomId") && (this.roomId || changed.get("roomId"))) v.selectRoom(this.roomId);
     if (changed.has("wallMode")) v.setWallMode(this.wallMode);
@@ -2056,7 +2061,13 @@ export class Fp3dView3d extends LitElement {
     const text = stateText(hass, st);
     const on = kindOf(i.entity) === "light" && st?.state === "on" && text.endsWith("%") ? `${translate(hass, "state_on")} · ${text}` : text;
     const since = st?.last_changed ? translate(hass, "tt_since", { time: trailTime(hass, Date.parse(st.last_changed)) }) : "";
-    return html`<div class="fp3d-swipe fp3d-info" style="left:${i.x}px;top:${i.y}px">
+    const stage = this.renderRoot.querySelector<HTMLElement>(".fp3d-stage");
+    const width = stage?.clientWidth ?? 800;
+    const height = stage?.clientHeight ?? 600;
+    const half = Math.min(115, Math.max(0, width/2-8));
+    const x = Math.max(half+8, Math.min(width-half-8,i.x));
+    const y = Math.max(8,Math.min(height-8,i.y));
+    return html`<div class="fp3d-swipe fp3d-info" style="left:${x}px;top:${y}px;${y<110?"transform:translate(-50%,12px)":""}">
       <span>${entityName(hass, i.entity)}</span>
       <b>${since ? `${on} · ${since}` : on}</b>
     </div>`;
@@ -7903,6 +7914,8 @@ export class Fp3dView3d extends LitElement {
         }
       }
       .fp3d-info {
+        max-width: min(230px, calc(100% - 16px));
+        overflow-wrap: anywhere;
         grid-template-columns: auto;
         z-index: 5;
       }

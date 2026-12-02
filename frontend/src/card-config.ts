@@ -134,6 +134,8 @@ export interface CardConfig {
   dashboard_label?: string;
   /** Small pictures of the floors to switch between them (default: on without a start floor). */
   floor_thumbs?: boolean;
+  /** Keep a compact floor picker available after entering a floor. */
+  floor_navigation?: boolean;
   /** Warnings (smoke, water, alarm, window in the rain) as pulsing rooms and a banner (default true). */
   alerts?: boolean;
   /** Jump to the room of a new warning (default false). */
