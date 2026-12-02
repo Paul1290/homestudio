@@ -46,6 +46,10 @@ export interface HeatingLook {
   color: string;
   brightness: number;
   direction: "horizontal" | "vertical";
+  pattern?: "spiral" | "meander";
+  edgeGap?: number;
+  bendRadius?: number;
+  startSide?: "top" | "right" | "bottom" | "left";
   circuitCount?: number;
   /** Minimum clear distance between circuits in metres. */
   circuitGap?: number;
@@ -57,12 +61,16 @@ export interface HeatingLook {
 
 export const DEFAULT_HEATING: HeatingLook = {
   mode: "surface", entity: null, spacing: 0.18, width: 0.025,
-  color: "#ff782e", brightness: 0.9, direction: "horizontal",
+  color: "#ff782e", brightness: 0.9, direction: "horizontal", pattern:"spiral", edgeGap:.08, bendRadius:.08, startSide:"top",
 };
 
 export function heatingLook(value?: Partial<HeatingLook> | null): HeatingLook {
   const v = { ...DEFAULT_HEATING, ...value };
   const n = (x: number, fallback: number, lo: number, hi: number) => Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : fallback;
+  v.pattern = v.pattern === "meander" ? "meander" : "spiral";
+  v.edgeGap=n(v.edgeGap??.08,.08,.02,.6);
+  v.bendRadius=n(v.bendRadius??.08,.08,.02,.3);
+  if(!v.startSide||!["top","right","bottom","left"].includes(v.startSide))v.startSide="top";
   v.spacing = n(v.spacing, 0.18, 0.08, 0.6);
   v.width = n(v.width, 0.025, 0.005, Math.min(0.06, v.spacing/3));
   v.brightness = n(v.brightness, 0.9, 0.05, 1);
@@ -82,6 +90,9 @@ export function validCircuitSplits(splits: number[] | null | undefined, count: n
 }
 export interface HeatingCircuit {
   shapes: Point[][];
+  pattern?: "spiral" | "meander";
+  fallback?: boolean;
+  path?: Point[];
   /** Visual centreline length, not an engineering calculation. */
   length: number;
 }
@@ -93,6 +104,62 @@ export interface HeatingCircuitLayout {
 /** Divide parallel runs into adjacent bands with approximately equal pipe length.
  * Manual splits are relative to the room's extent; bends never connect across bands.
  */
+function hsSpiralBand(room: readonly Point[],lo: number,hi: number,look: HeatingLook,first: boolean,last: boolean): HeatingCircuit | null{
+ const s=look.spacing,half=look.width/2,edge=(look.edgeGap??.08)+half;
+ if(room.length<3||hi<=lo)return null;
+ let poly: Point[]=room.map(p=>[p[0],p[1]]);
+ for(const [limit,sign] of [[lo,1],[hi,-1]]){
+  const out: Point[]=[];
+  for(let i=0;i<poly.length;i++){
+   const a=poly[i],b=poly[(i+1)%poly.length],ina=(a[1]-limit)*sign>=-1e-8,inb=(b[1]-limit)*sign>=-1e-8;
+   if(ina)out.push(a);
+   if(ina!==inb){const f=(limit-a[1])/(b[1]-a[1]);out.push([a[0]+(b[0]-a[0])*f,limit]);}
+  }
+  poly=out;
+ }
+ if(poly.length<3)return null;
+ const x0=Math.min(...poly.map(p=>p[0])),x1=Math.max(...poly.map(p=>p[0])),y0=Math.min(...poly.map(p=>p[1])),y1=Math.max(...poly.map(p=>p[1]));
+ const area=Math.abs(poly.reduce((sum,p,i)=>{const q=poly[(i+1)%poly.length];return sum+p[0]*q[1]-q[0]*p[1]},0))/2;
+ if(Math.abs((x1-x0)*(y1-y0)-area)>1e-6)return null;
+ const L=x0+edge,R=x1-edge,T=y0+(first||y0>lo+1e-6?edge:(look.circuitGap??.3)/2+half),B=y1-(last||y1<hi-1e-6?edge:(look.circuitGap??.3)/2+half);
+ if(Math.min(R-L,B-T)<3.05*s)return null;
+ let side: string=look.startSide??"top";
+ if(look.direction==="vertical")side=({top:"left",right:"bottom",bottom:"right",left:"top"} as Record<string,string>)[side]??"top";
+ const turn=({top:0,right:1,bottom:2,left:3} as Record<string,number>)[side]??0;
+ const w=turn%2?B-T:R-L,h=turn%2?R-L:B-T;
+ const transform=(p: Point): Point=>turn===1?[R-p[1],T+p[0]]:turn===2?[R-p[0],B-p[1]]:turn===3?[L+p[1],B-p[0]]:[L+p[0],T+p[1]];
+ const rings=Math.min(250,Math.max(1,Math.floor((Math.min(w,h)-3.05*s)/(4*s))+1));
+ const inward=(offset: number): Point[]=>{
+  const out: Point[]=[[offset,offset]];
+  for(let k=0;k<rings;k++){
+   const d=offset+2*s*k,l=d,r=w-d,t=d,b=h-d;
+   if(k>0)out.push([l,t]);
+   out.push([r,t],[r,b],[l,b],[l,k<rings-1?t+2*s:Math.min(b-.25*s,t+2*s)]);
+  }
+  return out;
+ };
+ const path=[...inward(0),...inward(s).reverse()];
+ const round=[path[0]],radius=Math.min(look.bendRadius??.08,s*.45);
+ for(let i=1;i<path.length-1;i++){
+  const a=path[i-1],b=path[i],c=path[i+1],d=Math.hypot(a[0]-b[0],a[1]-b[1]),e=Math.hypot(c[0]-b[0],c[1]-b[1]);
+  if(d<1e-8||e<1e-8)continue;
+  const r=Math.min(radius,d*.35,e*.35),p: Point=[b[0]+(a[0]-b[0])*r/d,b[1]+(a[1]-b[1])*r/d],q: Point=[b[0]+(c[0]-b[0])*r/e,b[1]+(c[1]-b[1])*r/e];
+  round.push(p);
+  for(let k=1;k<=6;k++){const t=k/6,u=1-t;round.push([u*u*p[0]+2*u*t*b[0]+t*t*q[0],u*u*p[1]+2*u*t*b[1]+t*t*q[1]]);}
+ }
+ round.push(path[path.length-1]);
+ const section=round.map((p,i)=>{
+  const a=round[Math.max(0,i-1)],b=round[Math.min(round.length-1,i+1)],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1;
+  return [[p[0]-dy/len*half,p[1]+dx/len*half],[p[0]+dy/len*half,p[1]-dx/len*half]] as [Point,Point];
+ });
+ const shapes: Point[][]=[];let length=0;
+ for(let i=1;i<round.length;i++){
+  const a=round[i-1],b=round[i],d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(d<1e-8)continue;
+  shapes.push([section[i-1][0],section[i-1][1],section[i][1],section[i][0]].map(transform));length+=d;
+ }
+ return {shapes,length,pattern:"spiral",path:round.map(transform)};
+}
+
 export function heatingCircuitLayout(polygon: readonly Point[], options: Partial<HeatingLook> = {}): HeatingCircuitLayout {
   const look = heatingLook(options);
   const count = look.circuitCount ?? 1;
@@ -128,7 +195,11 @@ export function heatingCircuitLayout(polygon: readonly Point[], options: Partial
   } else splits=Array.from({length:count-1},(_,i)=>(i+1)/count);
   // Lay each circuit out independently, with the first and last runs anchored to its
   // boundaries. Unlike removing rows from a shared grid, clearance changes continuously.
-  const circuits=Array.from({length:count},(_,i)=>{
+  const circuits=Array.from({length:count},(_,i): HeatingCircuit=>{
+    if(look.pattern==="spiral"){
+      const spiral=hsSpiralBand(room,i===0?min:min+splits[i-1]*span,i===count-1?max:min+splits[i]*span,look,i===0,i===count-1);
+      if(spiral)return {...spiral,shapes:spiral.shapes.map(p=>p.map(rotate)),path:spiral.path?.map(rotate)};
+    }
     let group: Point[][];
     let pitch=look.spacing;
     if(count===1) group=strips;
@@ -144,7 +215,7 @@ export function heatingCircuitLayout(polygon: readonly Point[], options: Partial
     }
     const shapes=joinHeatingStrips(room,group,{...look,spacing:pitch});
     const length=shapes.reduce((sum,p)=>sum+(p.length===4?Math.abs(p[1][0]-p[0][0]):Math.PI*pitch/2),0);
-    return {shapes:shapes.map(p=>p.map(rotate)),length};
+    return {shapes:shapes.map(p=>p.map(rotate)),length,pattern:"meander",fallback:look.pattern==="spiral"};
   });
   return {circuits,splits};
 }

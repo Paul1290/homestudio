@@ -14115,9 +14115,9 @@ export class Fp3dEditor extends LitElement {
       splits[i] = Math.max(low,Math.min(high,v/100));
       set({circuitSplits:splits});
     };
-    const numeric = (label: string, key: "spacing" | "width" | "brightness", factor: number, min: number, max: number, step: number) => html`
+    const numeric = (label: string, key: "spacing" | "width" | "brightness" | "edgeGap" | "bendRadius", factor: number, min: number, max: number, step: number) => html`
       <label class="fp3d-field">${label}
-        <input type="number" min=${min} max=${max} step=${step} .value=${String(Math.round(cfg[key]*factor*100)/100)} ?disabled=${!this.isAdmin}
+        <input type="number" min=${min} max=${max} step=${step} .value=${String(Math.round((cfg[key]??.08)*factor*100)/100)} ?disabled=${!this.isAdmin}
           @change=${(e: Event) => {const v=(e.target as HTMLInputElement).valueAsNumber; if(Number.isFinite(v)) set({[key]:v/factor});}} />
       </label>`;
     return html`<details class="fp3d-points" ?open=${!!cfg.entity}>
@@ -14130,7 +14130,15 @@ export class Fp3dEditor extends LitElement {
           </select>
         </label>
         ${cfg.mode==="loops"?html`
-          ${numeric("Rohrabstand (cm)","spacing",100,8,60,1)}
+          <label class="fp3d-field fp3d-wide">Verlegeart
+ <select .value=${cfg.pattern??"spiral"} ?disabled=${!this.isAdmin} @change=${(ev:Event)=>set({pattern:(ev.target as HTMLSelectElement).value as HeatingLook["pattern"]})}><option value="spiral">Schnecke · gegenläufig</option><option value="meander">Schlangenform</option></select>
+ </label>
+ ${cfg.pattern==="spiral"?html`<label class="fp3d-field fp3d-wide">Anschlussseite
+ <select .value=${cfg.startSide??"top"} ?disabled=${!this.isAdmin} @change=${(ev:Event)=>set({startSide:(ev.target as HTMLSelectElement).value as HeatingLook["startSide"]})}><option value="top">Oben</option><option value="right">Rechts</option><option value="bottom">Unten</option><option value="left">Links</option></select>
+ </label>
+ ${numeric("Wandabstand (cm)","edgeGap",100,2,60,1)}
+ ${numeric("Kurvenradius (cm)","bendRadius",100,2,30,1)}`:nothing}
+ ${numeric("Rohrabstand (cm)","spacing",100,8,60,1)}
           ${numeric("Rohrdicke (mm)","width",1000,5,Math.min(60,cfg.spacing*1000/3),1)}
           ${count>1?html`<label class="fp3d-field fp3d-wide">Trennabstand Heizkreise (cm)
             <input type="number" min="0" max="80" step="5" .value=${String(Math.round((cfg.circuitGap??0.3)*100))} ?disabled=${!this.isAdmin}
@@ -14161,7 +14169,7 @@ export class Fp3dEditor extends LitElement {
           ${numeric("Leuchtstärke (%)","brightness",100,5,100,5)}
         `:nothing}
         <div class="fp3d-wide" style="border:1px solid var(--divider-color,#46566b);border-radius:8px;overflow:hidden;padding:8px;background:#111b2b">
-          <div style="font-size:12px;color:#c3d2e6;margin-bottom:5px">2D-Vorschau · Heizung aktiv</div>
+          <div style="font-size:12px;color:#c3d2e6;margin-bottom:5px">2D-Vorschau · Heizung aktiv</div>${layout.circuits.some(c=>c.fallback)?html`<p class="fp3d-sub">Für diese Teilfläche ist keine sichere rechteckige Schnecke möglich. Ersatzdarstellung: Schlangenform.</p>`:nothing}
           <svg viewBox=${[b.x0-pad,b.z0-pad,w+2*pad,h+2*pad].join(" ")} style="display:block;width:100%;height:160px" role="img" aria-label="Fußbodenheizung Vorschau">
             <polygon points=${pts(room.points)} fill="#22364d" stroke="#71859d" stroke-width=${Math.max(w,h)*0.006}/>
             ${cfg.mode==="surface"?svg`<polygon points=${pts(room.points)} fill=${cfg.color} opacity=${cfg.brightness*0.5}/>`:nothing}

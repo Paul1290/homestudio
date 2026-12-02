@@ -18,7 +18,7 @@ test("invalid polygons are ignored", () => {
 
 test("rectangular room produces alternating rounded U-bends", () => {
   const room: [number,number][] = [[0,0],[4,0],[4,3],[0,3]];
-  const shapes = heatingLoops(room);
+  const shapes = heatingLoops(room,{pattern:"meander"});
   const arcs = shapes.filter(s=>s.length>4);
   assert.ok(arcs.length > 10);
   assert.ok(arcs[0][8][0] > arcs[0][0][0]);
@@ -28,7 +28,7 @@ test("rectangular room produces alternating rounded U-bends", () => {
 test("concave room bends remain within footprint in both directions", () => {
   const room: [number,number][] = [[0,0],[4,0],[4,1],[1,1],[1,4],[0,4]];
   for(const direction of ["horizontal","vertical"] as const) {
-    const shapes = heatingLoops(room,{direction});
+    const shapes = heatingLoops(room,{direction,pattern:"meander"});
     assert.ok(shapes.some(s=>s.length>4));
     for(const s of shapes) for(const [x,y] of s) assert.ok(x<=1 || y<=1);
   }
@@ -42,7 +42,7 @@ test("appearance clamps dimensions and invalid color", () => {
 
 test("automatic circuit division produces separate approximately balanced runs", () => {
   const room: [number,number][] = [[0,0],[6,0],[6,4],[0,4]];
-  const layout = heatingCircuitLayout(room,{circuitCount:3});
+  const layout = heatingCircuitLayout(room,{circuitCount:3,pattern:"meander"});
   assert.equal(layout.circuits.length,3);
   assert.equal(layout.splits.length,2);
   assert.ok(layout.circuits.every(c=>c.shapes.some(s=>s.length>4)));
@@ -91,4 +91,19 @@ test("clearance changes continuously instead of jumping by whole pipe rows", () 
       assert.ok(Math.abs(Math.min(...b)-Math.max(...a)-gap)<1e-7);
     }
   }
+});
+
+test("default double spiral is continuous with nearby ends, inside the room",()=>{
+  const room: [number,number][]=[[0,0],[6,0],[6,4],[0,4]];
+  const c=heatingCircuitLayout(room).circuits[0];
+  assert.equal(c.pattern,"spiral");
+  assert.ok(c.path && c.path.length>20);
+  assert.ok(Math.hypot(c.path![0][0]-c.path!.at(-1)![0],c.path![0][1]-c.path!.at(-1)![1])<.3);
+  assert.ok(c.shapes.flat().every(([x,y])=>x>=0&&x<=6&&y>=0&&y<=4));
+});
+test("irregular L rooms fall back rather than crossing walls",()=>{
+  const room: [number,number][]=[[0,0],[4,0],[4,1],[1,1],[1,4],[0,4]];
+  const c=heatingCircuitLayout(room).circuits[0];
+  assert.equal(c.fallback,true);
+  assert.ok(c.shapes.flat().every(([x,y])=>x<=1||y<=1));
 });
