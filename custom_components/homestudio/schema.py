@@ -929,6 +929,8 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional("floor_label_scale"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0.3, max=1.5))),
         vol.Optional("floor_labels"): bool,
         vol.Optional("floor_label_info"): bool,
+        vol.Optional("roof_fade_start"): vol.All(vol.Coerce(float), vol.Range(min=0, max=90)),
+        vol.Optional("roof_fade_range"): vol.All(vol.Coerce(float), vol.Range(min=5, max=50)),
         vol.Optional("surroundings"): vol.Any(None, SURROUNDINGS_SCHEMA),
         # stations and playlists for the speakers' quick menu (media_player.play_media type + content id)
         vol.Optional("media_presets", default=list): vol.All(
