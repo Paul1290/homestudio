@@ -6,11 +6,37 @@ import { fetchBuilding, MAIN_PLAN, updatePlan, type PlanEntry, type PlanSite } f
 import { translate, type I18nKey } from "../i18n.ts";
 import { normalizeBuilding, type Building, type Vec2 } from "../model.ts";
 import { placePoint } from "../site.ts";
+import { generateWalls } from "../geometry/walls.ts";
 import { controls, tokens } from "../styles.ts";
 import type { HomeAssistant } from "../types.ts";
 import { planIcon, planLabel } from "./plan-picker.ts";
 
-const GRID = 0.5;
+type SiteBox = [number, number, number, number];
+type SiteWallSnap = { dx: number; dy: number; line: [Vec2, Vec2] };
+export function siteWallSnap(moving: readonly [Vec2, Vec2][], fixed: readonly [Vec2, Vec2][], tolerance: number): SiteWallSnap | null {
+  let best: SiteWallSnap | null = null, score = Infinity;
+  for (const a of moving) for (const b of fixed) {
+    const dx=a[1][0]-a[0][0], dy=a[1][1]-a[0][1], len=Math.hypot(dx,dy);
+    const ex=b[1][0]-b[0][0], ey=b[1][1]-b[0][1], other=Math.hypot(ex,ey);
+    if(len<.15||other<.15)continue;
+    const ux=dx/len,uy=dy/len,nx=-uy,ny=ux;
+    if((ux*ex+uy*ey)/other>-.999999)continue;
+    const project=(p: Vec2)=>(p[0]-a[0][0])*ux+(p[1]-a[0][1])*uy;
+    const q0=project(b[0]),q1=project(b[1]);
+    const gap=(b[0][0]-a[0][0])*nx+(b[0][1]-a[0][1])*ny;
+    if(Math.abs(gap)>tolerance||Math.min(len,Math.max(q0,q1))-Math.max(0,Math.min(q0,q1))<.15)continue;
+    const offsets=[q0,q1,q0-len,q1-len].sort((x,y)=>Math.abs(x)-Math.abs(y));
+    let along=Math.abs(offsets[0])<tolerance*.65?offsets[0]:0;
+    let lo=Math.max(along,Math.min(q0,q1)),hi=Math.min(along+len,Math.max(q0,q1));
+    if(hi-lo<.15){along=0;lo=Math.max(0,Math.min(q0,q1));hi=Math.min(len,Math.max(q0,q1));}
+    const rank=Math.abs(gap)+Math.abs(along)*.12;
+    if(rank>=score)continue;
+    score=rank;
+    const point=(v: number): Vec2=>[a[0][0]+ux*v+nx*gap,a[0][1]+uy*v+ny*gap];
+    best={dx:nx*gap+ux*along,dy:ny*gap+uy*along,line:[point(lo),point(hi)]};
+  }
+  return best;
+}
 const NOWHERE: PlanSite = { on: false, x: 0, y: 0, rot: 0 };
 
 export class Fp3dSiteEditor extends LitElement {
@@ -20,14 +46,19 @@ export class Fp3dSiteEditor extends LitElement {
     _buildings: { state: true },
     _drag: { state: true },
     _sel: { state: true },
+    _camera: { state: true }, _snap: { state: true }, _snapLine: { state: true },
   };
 
   declare hass: HomeAssistant;
   declare plans: PlanEntry[];
   private declare _buildings: Map<string, Building>;
   /** A building being dragged: its plan and where it stands now (saved when let go). */
-  private declare _drag: { plan: string; site: PlanSite; from: Vec2; start: PlanSite } | null;
+  private declare _drag: { plan: string; site: PlanSite; from: Vec2; start: PlanSite; id: number } | null;
   private declare _sel: string | null;
+  private declare _camera: SiteBox | null;
+  private declare _snap: boolean;
+  private declare _snapLine: [Vec2, Vec2] | null;
+  private _pan: { id: number; x: number; y: number; box: SiteBox; scale: number } | null = null;
   private asked = new Set<string>();
 
   constructor() {
@@ -36,6 +67,7 @@ export class Fp3dSiteEditor extends LitElement {
     this._buildings = new Map();
     this._drag = null;
     this._sel = null;
+    this._camera = null; this._snap = true; this._snapLine = null;
   }
 
   private t(key: I18nKey, vars?: Record<string, string | number>): string {
@@ -78,7 +110,7 @@ export class Fp3dSiteEditor extends LitElement {
     return { on: true, x: Math.ceil((xs.length ? Math.max(...xs) : 0) + 3), y: 0, rot: 0 };
   }
 
-  private toPlan(e: PointerEvent): Vec2 | null {
+  private toPlan(e: MouseEvent): Vec2 | null {
     const svgEl = this.renderRoot.querySelector("svg");
     const m = svgEl?.getScreenCTM();
     if (!svgEl || !m) return null;
@@ -86,40 +118,102 @@ export class Fp3dSiteEditor extends LitElement {
     return [pt.x, pt.y];
   }
 
-  private onDown(e: PointerEvent, p: PlanEntry): void {
-    if (p.id === MAIN_PLAN) return;
-    const at = this.toPlan(e);
-    if (!at) return;
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    const site = this.siteOf(p);
-    this._sel = p.id;
-    this._drag = { plan: p.id, site, from: at, start: site };
+private fitBox(): SiteBox {
+  const pts=this.plans.filter(p=>this.siteOf(p).on).flatMap(p=>this.shapes(p).flat());
+  if(!pts.length)return [-10,-10,20,20];
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  return [Math.min(...xs)-4,Math.min(...ys)-4,Math.max(...xs)-Math.min(...xs)+8,Math.max(...ys)-Math.min(...ys)+8];
+}
+private currentBox(): SiteBox{return this._camera??this.fitBox()}
+private wallFaces(p: PlanEntry, site: PlanSite): [Vec2, Vec2][] {
+  const b=this._buildings.get(p.id);
+  if(!b)return [];
+  const f=[...b.floors].filter(f=>f.rooms.some(r=>r.points.length>=3&&!r.outdoor)).sort((a,b)=>Math.abs(a.elevation)-Math.abs(b.elevation))[0];
+  if(!f)return [];
+  const walls=generateWalls(f.rooms.filter(r=>!r.outdoor),{exterior:b.settings.wall_exterior,interior:b.settings.wall_interior},f.walls??[]).walls;
+  return walls.filter(w=>w.exterior&&w.right>0).flatMap(w=>{
+    const dx=w.b[0]-w.a[0],dy=w.b[1]-w.a[1],l=Math.hypot(dx,dy);
+    if(l<.15)return [];
+    const face=(q: Vec2): Vec2=>placePoint([q[0]+dy/l*w.right,q[1]-dx/l*w.right],site);
+    return [[face(w.a),face(w.b)] as [Vec2, Vec2]];
+  });
+}
+private zoom(factor: number, anchor?: Vec2): void {
+  if(this._drag||this._pan)return;
+  const b=this.currentBox(),fit=this.fitBox();
+  const scale=Math.max(fit[2]/30,Math.min(fit[2]*4,b[2]*factor))/b[2];
+  const p=anchor??[b[0]+b[2]/2,b[1]+b[3]/2];
+  this._camera=[p[0]+(b[0]-p[0])*scale,p[1]+(b[1]-p[1])*scale,b[2]*scale,b[3]*scale];
+}
+private onWheel(e: WheelEvent): void {
+  e.preventDefault();
+  this.zoom(Math.exp(Math.max(-300,Math.min(300,e.deltaY))*.0025),this.toPlan(e)??undefined);
+}
+private panDown(e: PointerEvent): void {
+  if(this._drag||this._pan||e.button!==0&&e.button!==1)return;
+  e.preventDefault();
+  const svgEl=this.renderRoot.querySelector("svg"),m=svgEl?.getScreenCTM();
+  if(!svgEl||!m)return;
+  const b=this.currentBox();
+  this._camera=[...b];
+  this._pan={id:e.pointerId,x:e.clientX,y:e.clientY,box:[...b],scale:Math.hypot(m.a,m.b)};
+  svgEl.setPointerCapture?.(e.pointerId);
+}
+private onDown(e: PointerEvent, p: PlanEntry): void {
+  if(p.id===MAIN_PLAN||e.button===1||e.shiftKey){this.panDown(e);return}
+  if(e.button!==0||this._drag||this._pan)return;
+  const at=this.toPlan(e);if(!at)return;
+  e.stopPropagation();e.preventDefault();
+  const svgEl=this.renderRoot.querySelector("svg");
+  svgEl?.setPointerCapture?.(e.pointerId);
+  this._camera=[...this.currentBox()];
+  const site=this.siteOf(p);
+  this._sel=p.id;this._drag={plan:p.id,site,from:at,start:site,id:e.pointerId};
+  this._snapLine=null;
+}
+private onMove(e: PointerEvent): void {
+  if(this._pan?.id===e.pointerId){
+    const p=this._pan;
+    this._camera=[p.box[0]-(e.clientX-p.x)/p.scale,p.box[1]-(e.clientY-p.y)/p.scale,p.box[2],p.box[3]];
+    return;
   }
-
-  private onMove(e: PointerEvent): void {
-    const d = this._drag;
-    const at = d ? this.toPlan(e) : null;
-    if (!d || !at) return;
-    const snap = (v: number) => Math.round(v / GRID) * GRID;
-    this._drag = { ...d, site: { ...d.start, x: snap(d.start.x + at[0] - d.from[0]), y: snap(d.start.y + at[1] - d.from[1]) } };
+  const d=this._drag,at=d?this.toPlan(e):null;
+  if(!d||!at||d.id!==e.pointerId)return;
+  const round=(v: number)=>Math.round(v*1000)/1000;
+  let site={...d.start,x:Math.round((d.start.x+at[0]-d.from[0])*20)/20,y:Math.round((d.start.y+at[1]-d.from[1])*20)/20};
+  this._snapLine=null;
+  if(this._snap&&!e.altKey){
+    const plan=this.plans.find(p=>p.id===d.plan);
+    const m=this.renderRoot.querySelector("svg")?.getScreenCTM();
+    const tolerance=Math.min(.65,12/Math.max(1,m?Math.hypot(m.a,m.b):1));
+    if(plan){
+      const fixed=this.plans.filter(p=>p.id!==d.plan&&this.siteOf(p).on).flatMap(p=>this.wallFaces(p,this.siteOf(p)));
+      const hit=siteWallSnap(this.wallFaces(plan,site),fixed,tolerance);
+      if(hit){site={...site,x:round(site.x+hit.dx),y:round(site.y+hit.dy)};this._snapLine=hit.line;}
+    }
   }
-
-  private onUp(): void {
-    const d = this._drag;
-    if (!d) return;
-    this._drag = null;
-    if (d.site.x !== d.start.x || d.site.y !== d.start.y) void this.save(d.plan, d.site);
-  }
+  this._drag={...d,site};
+}
+private onUp(e: PointerEvent,cancel=false): void {
+  if(this._pan?.id===e.pointerId){this._pan=null;return}
+  const d=this._drag;
+  if(!d||d.id!==e.pointerId)return;
+  this._drag=null;this._snapLine=null;
+  if(!cancel&&(d.site.x!==d.start.x||d.site.y!==d.start.y))void this.save(d.plan,d.site);
+}
 
   protected render() {
     const shown = this.plans.filter((p) => this.siteOf(p).on);
-    const pts = shown.flatMap((p) => this.shapes(p).flat());
-    const xs = pts.map((v) => v[0]);
-    const zs = pts.map((v) => v[1]);
-    const pad = 4;
-    const box = pts.length ? [Math.min(...xs) - pad, Math.min(...zs) - pad, Math.max(...xs) - Math.min(...xs) + 2 * pad, Math.max(...zs) - Math.min(...zs) + 2 * pad] : [-10, -10, 20, 20];
+    const box = this.currentBox();
     return html`<p class="fp3d-hint">${this.t("site_intro")}</p>
-      <svg viewBox=${box.join(" ")} @pointermove=${(e: PointerEvent) => this.onMove(e)} @pointerup=${() => this.onUp()} @pointercancel=${() => this.onUp()}>
+<div class="fp3d-site-tools">
+      <button type="button" class="fp3d-btn" title="Herauszoomen" aria-label="Herauszoomen" @click=${()=>this.zoom(1.3)}>−</button>
+      <button type="button" class="fp3d-btn" title="Hineinzoomen" aria-label="Hineinzoomen" @click=${()=>this.zoom(1/1.3)}>+</button>
+      <button type="button" class="fp3d-btn" @click=${()=>{this._camera=null}}>Alles anzeigen</button>
+      <label class="fp3d-site-on"><input type="checkbox" .checked=${this._snap} @change=${(e: Event)=>this._snap=(e.target as HTMLInputElement).checked}> Wände einrasten</label>
+      <small>Freie Fläche ziehen · Mausrad: Zoom · Alt: frei platzieren</small>
+    </div>
+      <svg viewBox=${box.join(" ")} @wheel=${(e: WheelEvent)=>this.onWheel(e)} @pointerdown=${(e: PointerEvent)=>this.panDown(e)} @pointermove=${(e: PointerEvent)=>this.onMove(e)} @pointerup=${(e: PointerEvent)=>this.onUp(e)} @pointercancel=${(e: PointerEvent)=>this.onUp(e,true)} @lostpointercapture=${(e: PointerEvent)=>this.onUp(e,true)}>
         ${shown.map((p) => {
           const shapes = this.shapes(p);
           const all = shapes.flat();
@@ -130,6 +224,7 @@ export class Fp3dSiteEditor extends LitElement {
             <text x=${cx} y=${cz} font-size=${Math.max(0.6, box[2] / 45)}>${planIcon(p)} ${planLabel(this.hass, this.plans, p.id)}</text>
           </g>`;
         })}
+${this._snapLine?svg`<line x1=${this._snapLine[0][0]} y1=${this._snapLine[0][1]} x2=${this._snapLine[1][0]} y2=${this._snapLine[1][1]} stroke="#5dffb0" stroke-width="4" vector-effect="non-scaling-stroke" pointer-events="none"/>`:""}
       </svg>
       <ul class="fp3d-site-list">
         ${this.plans
@@ -177,7 +272,7 @@ export class Fp3dSiteEditor extends LitElement {
       }
       svg {
         width: 100%;
-        height: 320px;
+        height: clamp(320px, 52vh, 640px);
         border: 1px solid var(--fp3d-line);
         border-radius: 10px;
         background: rgba(255, 255, 255, 0.03);
@@ -205,6 +300,12 @@ export class Fp3dSiteEditor extends LitElement {
         dominant-baseline: middle;
         pointer-events: none;
       }
+.fp3d-site-tools { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+      .fp3d-site-tools small { flex-basis:100%; color:var(--fp3d-muted); font-size:12px; }
+      svg { cursor: grab; }
+      svg:active { cursor: grabbing; }
+      .b polygon { vector-effect: non-scaling-stroke; stroke-width: 1; }
+      .b.sel polygon { stroke-width: 2; }
       .fp3d-site-list {
         display: grid;
         gap: 6px;

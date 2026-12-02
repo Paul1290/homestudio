@@ -1883,12 +1883,125 @@ ${this.planLine?`plan: ${this.plan}
         color: var(--hs3d-soft);
         font-size: 13px;
       }
-    `]};customElements.get("hs3d-card-templates")||customElements.define("hs3d-card-templates",za);function dp(a,e){let t=e.rot*Math.PI/180,n=Math.cos(t),i=Math.sin(t),s=o=>Math.round(o*1e3)/1e3;return[s(a[0]*n-a[1]*i+e.x),s(a[0]*i+a[1]*n+e.y)]}var hp=.5,Yg={on:!1,x:0,y:0,rot:0},Aa=class extends ge{static properties={hass:{attribute:!1},plans:{attribute:!1},_buildings:{state:!0},_drag:{state:!0},_sel:{state:!0}};asked=new Set;constructor(){super(),this.plans=[],this._buildings=new Map,this._drag=null,this._sel=null}t(e,t){return me(this.hass,e,t)}willUpdate(){for(let e of this.plans)this.asked.has(e.id)||!this.hass||(this.asked.add(e.id),qo(this.hass,e.id).then(t=>this._buildings=new Map(this._buildings).set(e.id,en(t.building)),()=>{}))}siteOf(e){return this._drag?.plan===e.id?this._drag.site:e.id===pe?{on:!0,x:0,y:0,rot:0}:e.site??Yg}shapes(e){let t=this._buildings.get(e.id);if(!t)return[];let n=this.siteOf(e);return t.floors.flatMap(i=>[...i.rooms.map(s=>s.points),...e.id===pe?(i.outdoor??[]).map(s=>s.points):[]]).map(i=>i.map(s=>dp(s,n)))}async save(e,t){await ci(this.hass,e,{site:t}),this.dispatchEvent(new CustomEvent("plans-changed",{bubbles:!0,composed:!0}))}firstPlace(e){let t=this.plans.filter(n=>n.id!==e.id&&this.siteOf(n).on).flatMap(n=>this.shapes(n).flat().map(i=>i[0]));return{on:!0,x:Math.ceil((t.length?Math.max(...t):0)+3),y:0,rot:0}}toPlan(e){let t=this.renderRoot.querySelector("svg"),n=t?.getScreenCTM();if(!t||!n)return null;let i=new DOMPoint(e.clientX,e.clientY).matrixTransform(n.inverse());return[i.x,i.y]}onDown(e,t){if(t.id===pe)return;let n=this.toPlan(e);if(!n)return;e.currentTarget.setPointerCapture?.(e.pointerId);let i=this.siteOf(t);this._sel=t.id,this._drag={plan:t.id,site:i,from:n,start:i}}onMove(e){let t=this._drag,n=t?this.toPlan(e):null;if(!t||!n)return;let i=s=>Math.round(s/hp)*hp;this._drag={...t,site:{...t.start,x:i(t.start.x+n[0]-t.from[0]),y:i(t.start.y+n[1]-t.from[1])}}}onUp(){let e=this._drag;e&&(this._drag=null,(e.site.x!==e.start.x||e.site.y!==e.start.y)&&this.save(e.plan,e.site))}render(){let e=this.plans.filter(r=>this.siteOf(r).on),t=e.flatMap(r=>this.shapes(r).flat()),n=t.map(r=>r[0]),i=t.map(r=>r[1]),s=4,o=t.length?[Math.min(...n)-s,Math.min(...i)-s,Math.max(...n)-Math.min(...n)+2*s,Math.max(...i)-Math.min(...i)+2*s]:[-10,-10,20,20];return m`<p class="hs3d-hint">${this.t("site_intro")}</p>
-      <svg viewBox=${o.join(" ")} @pointermove=${r=>this.onMove(r)} @pointerup=${()=>this.onUp()} @pointercancel=${()=>this.onUp()}>
+    `]};customElements.get("hs3d-card-templates")||customElements.define("hs3d-card-templates",za);function dp(a,e){let t=e.rot*Math.PI/180,n=Math.cos(t),i=Math.sin(t),s=o=>Math.round(o*1e3)/1e3;return[s(a[0]*n-a[1]*i+e.x),s(a[0]*i+a[1]*n+e.y)]}function siteWallSnap(moving, fixed, tolerance) {
+  let best = null, score = Infinity;
+  for (const a of moving) for (const b of fixed) {
+    const dx=a[1][0]-a[0][0], dy=a[1][1]-a[0][1], len=Math.hypot(dx,dy);
+    const ex=b[1][0]-b[0][0], ey=b[1][1]-b[0][1], other=Math.hypot(ex,ey);
+    if(len<.15||other<.15)continue;
+    const ux=dx/len,uy=dy/len,nx=-uy,ny=ux;
+    if((ux*ex+uy*ey)/other>-.999999)continue;
+    const project=p=>(p[0]-a[0][0])*ux+(p[1]-a[0][1])*uy;
+    const q0=project(b[0]),q1=project(b[1]);
+    const gap=(b[0][0]-a[0][0])*nx+(b[0][1]-a[0][1])*ny;
+    if(Math.abs(gap)>tolerance||Math.min(len,Math.max(q0,q1))-Math.max(0,Math.min(q0,q1))<.15)continue;
+    const offsets=[q0,q1,q0-len,q1-len].sort((x,y)=>Math.abs(x)-Math.abs(y));
+    let along=Math.abs(offsets[0])<tolerance*.65?offsets[0]:0;
+    let lo=Math.max(along,Math.min(q0,q1)),hi=Math.min(along+len,Math.max(q0,q1));
+    if(hi-lo<.15){along=0;lo=Math.max(0,Math.min(q0,q1));hi=Math.min(len,Math.max(q0,q1));}
+    const rank=Math.abs(gap)+Math.abs(along)*.12;
+    if(rank>=score)continue;
+    score=rank;
+    const point=v=>[a[0][0]+ux*v+nx*gap,a[0][1]+uy*v+ny*gap];
+    best={dx:nx*gap+ux*along,dy:ny*gap+uy*along,line:[point(lo),point(hi)]};
+  }
+  return best;
+}var Yg={on:!1,x:0,y:0,rot:0},Aa=class extends ge{static properties={hass:{attribute:!1},plans:{attribute:!1},_buildings:{state:!0},_drag:{state:!0},_sel:{state:!0},_camera:{state:!0},_snap:{state:!0},_snapLine:{state:!0}};_pan=null;asked=new Set;constructor(){super(),this.plans=[],this._buildings=new Map,this._drag=null,this._sel=null,this._camera=null,this._snap=true,this._snapLine=null}t(e,t){return me(this.hass,e,t)}willUpdate(){for(let e of this.plans)this.asked.has(e.id)||!this.hass||(this.asked.add(e.id),qo(this.hass,e.id).then(t=>this._buildings=new Map(this._buildings).set(e.id,en(t.building)),()=>{}))}siteOf(e){return this._drag?.plan===e.id?this._drag.site:e.id===pe?{on:!0,x:0,y:0,rot:0}:e.site??Yg}shapes(e){let t=this._buildings.get(e.id);if(!t)return[];let n=this.siteOf(e);return t.floors.flatMap(i=>[...i.rooms.map(s=>s.points),...e.id===pe?(i.outdoor??[]).map(s=>s.points):[]]).map(i=>i.map(s=>dp(s,n)))}async save(e,t){await ci(this.hass,e,{site:t}),this.dispatchEvent(new CustomEvent("plans-changed",{bubbles:!0,composed:!0}))}firstPlace(e){let t=this.plans.filter(n=>n.id!==e.id&&this.siteOf(n).on).flatMap(n=>this.shapes(n).flat().map(i=>i[0]));return{on:!0,x:Math.ceil((t.length?Math.max(...t):0)+3),y:0,rot:0}}toPlan(e){let t=this.renderRoot.querySelector("svg"),n=t?.getScreenCTM();if(!t||!n)return null;let i=new DOMPoint(e.clientX,e.clientY).matrixTransform(n.inverse());return[i.x,i.y]}fitBox() {
+  const pts=this.plans.filter(p=>this.siteOf(p).on).flatMap(p=>this.shapes(p).flat());
+  if(!pts.length)return [-10,-10,20,20];
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  return [Math.min(...xs)-4,Math.min(...ys)-4,Math.max(...xs)-Math.min(...xs)+8,Math.max(...ys)-Math.min(...ys)+8];
+}
+currentBox(){return this._camera??this.fitBox()}
+wallFaces(p,site) {
+  const b=this._buildings.get(p.id);
+  if(!b)return [];
+  const f=[...b.floors].filter(f=>f.rooms.some(r=>r.points.length>=3&&!r.outdoor)).sort((a,b)=>Math.abs(a.elevation)-Math.abs(b.elevation))[0];
+  if(!f)return [];
+  const walls=De(f.rooms.filter(r=>!r.outdoor),{exterior:b.settings.wall_exterior,interior:b.settings.wall_interior},f.walls??[]).walls;
+  return walls.filter(w=>w.exterior&&w.right>0).flatMap(w=>{
+    const dx=w.b[0]-w.a[0],dy=w.b[1]-w.a[1],l=Math.hypot(dx,dy);
+    if(l<.15)return [];
+    const face=q=>dp([q[0]+dy/l*w.right,q[1]-dx/l*w.right],site);
+    return [[face(w.a),face(w.b)]];
+  });
+}
+zoom(factor,anchor) {
+  if(this._drag||this._pan)return;
+  const b=this.currentBox(),fit=this.fitBox();
+  const scale=Math.max(fit[2]/30,Math.min(fit[2]*4,b[2]*factor))/b[2];
+  const p=anchor??[b[0]+b[2]/2,b[1]+b[3]/2];
+  this._camera=[p[0]+(b[0]-p[0])*scale,p[1]+(b[1]-p[1])*scale,b[2]*scale,b[3]*scale];
+}
+onWheel(e) {
+  e.preventDefault();
+  this.zoom(Math.exp(Math.max(-300,Math.min(300,e.deltaY))*.0025),this.toPlan(e)??undefined);
+}
+panDown(e) {
+  if(this._drag||this._pan||e.button!==0&&e.button!==1)return;
+  e.preventDefault();
+  const svgEl=this.renderRoot.querySelector("svg"),m=svgEl?.getScreenCTM();
+  if(!svgEl||!m)return;
+  const b=this.currentBox();
+  this._camera=[...b];
+  this._pan={id:e.pointerId,x:e.clientX,y:e.clientY,box:[...b],scale:Math.hypot(m.a,m.b)};
+  svgEl.setPointerCapture?.(e.pointerId);
+}
+onDown(e,p) {
+  if(p.id===pe||e.button===1||e.shiftKey){this.panDown(e);return}
+  if(e.button!==0||this._drag||this._pan)return;
+  const at=this.toPlan(e);if(!at)return;
+  e.stopPropagation();e.preventDefault();
+  const svgEl=this.renderRoot.querySelector("svg");
+  svgEl?.setPointerCapture?.(e.pointerId);
+  this._camera=[...this.currentBox()];
+  const site=this.siteOf(p);
+  this._sel=p.id;this._drag={plan:p.id,site,from:at,start:site,id:e.pointerId};
+  this._snapLine=null;
+}
+onMove(e) {
+  if(this._pan?.id===e.pointerId){
+    const p=this._pan;
+    this._camera=[p.box[0]-(e.clientX-p.x)/p.scale,p.box[1]-(e.clientY-p.y)/p.scale,p.box[2],p.box[3]];
+    return;
+  }
+  const d=this._drag,at=d?this.toPlan(e):null;
+  if(!d||!at||d.id!==e.pointerId)return;
+  const round=v=>Math.round(v*1000)/1000;
+  let site={...d.start,x:Math.round((d.start.x+at[0]-d.from[0])*20)/20,y:Math.round((d.start.y+at[1]-d.from[1])*20)/20};
+  this._snapLine=null;
+  if(this._snap&&!e.altKey){
+    const plan=this.plans.find(p=>p.id===d.plan);
+    const m=this.renderRoot.querySelector("svg")?.getScreenCTM();
+    const tolerance=Math.min(.65,12/Math.max(1,m?Math.hypot(m.a,m.b):1));
+    if(plan){
+      const fixed=this.plans.filter(p=>p.id!==d.plan&&this.siteOf(p).on).flatMap(p=>this.wallFaces(p,this.siteOf(p)));
+      const hit=siteWallSnap(this.wallFaces(plan,site),fixed,tolerance);
+      if(hit){site={...site,x:round(site.x+hit.dx),y:round(site.y+hit.dy)};this._snapLine=hit.line;}
+    }
+  }
+  this._drag={...d,site};
+}
+onUp(e,cancel=false) {
+  if(this._pan?.id===e.pointerId){this._pan=null;return}
+  const d=this._drag;
+  if(!d||d.id!==e.pointerId)return;
+  this._drag=null;this._snapLine=null;
+  if(!cancel&&(d.site.x!==d.start.x||d.site.y!==d.start.y))void this.save(d.plan,d.site);
+}render(){let e=this.plans.filter(r=>this.siteOf(r).on),o=this.currentBox();return m`<p class="hs3d-hint">${this.t("site_intro")}</p>
+<div class="hs3d-site-tools">
+      <button type="button" class="hs3d-btn" title="Herauszoomen" aria-label="Herauszoomen" @click=${()=>this.zoom(1.3)}>−</button>
+      <button type="button" class="hs3d-btn" title="Hineinzoomen" aria-label="Hineinzoomen" @click=${()=>this.zoom(1/1.3)}>+</button>
+      <button type="button" class="hs3d-btn" @click=${()=>{this._camera=null}}>Alles anzeigen</button>
+      <label class="hs3d-site-on"><input type="checkbox" .checked=${this._snap} @change=${e=>this._snap=e.target.checked}> Wände einrasten</label>
+      <small>Freie Fläche ziehen · Mausrad: Zoom · Alt: frei platzieren</small>
+    </div>
+      <svg viewBox=${o.join(" ")} @wheel=${e=>this.onWheel(e)} @pointerdown=${e=>this.panDown(e)} @pointermove=${e=>this.onMove(e)} @pointerup=${e=>this.onUp(e)} @pointercancel=${e=>this.onUp(e,true)} @lostpointercapture=${e=>this.onUp(e,true)}>
         ${e.map(r=>{let l=this.shapes(r),c=l.flat(),d=c.length?c.reduce((p,u)=>p+u[0],0)/c.length:0,h=c.length?c.reduce((p,u)=>p+u[1],0)/c.length:0;return T`<g class=${`b ${r.id===pe?"main":""} ${r.id===this._sel?"sel":""}`} @pointerdown=${p=>this.onDown(p,r)}>
             ${l.map(p=>T`<polygon points=${p.map(u=>u.join(",")).join(" ")}></polygon>`)}
             <text x=${d} y=${h} font-size=${Math.max(.6,o[2]/45)}>${xt(r)} ${St(this.hass,this.plans,r.id)}</text>
           </g>`})}
+${this._snapLine?T`<line x1=${this._snapLine[0][0]} y1=${this._snapLine[0][1]} x2=${this._snapLine[1][0]} y2=${this._snapLine[1][1]} stroke="#5dffb0" stroke-width="4" vector-effect="non-scaling-stroke" pointer-events="none"/>`:""}
       </svg>
       <ul class="hs3d-site-list">
         ${this.plans.filter(r=>r.id!==pe).map(r=>{let l=this.siteOf(r);return m`<li class=${r.id===this._sel?"sel":""}>
@@ -1919,7 +2032,7 @@ ${this.planLine?`plan: ${this.plan}
       }
       svg {
         width: 100%;
-        height: 320px;
+        height: clamp(320px, 52vh, 640px);
         border: 1px solid var(--hs3d-line);
         border-radius: 10px;
         background: rgba(255, 255, 255, 0.03);
@@ -1947,6 +2060,12 @@ ${this.planLine?`plan: ${this.plan}
         dominant-baseline: middle;
         pointer-events: none;
       }
+.hs3d-site-tools { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+      .hs3d-site-tools small { flex-basis:100%; color:var(--hs3d-muted); font-size:12px; }
+      svg { cursor: grab; }
+      svg:active { cursor: grabbing; }
+      .b polygon { vector-effect: non-scaling-stroke; stroke-width: 1; }
+      .b.sel polygon { stroke-width: 2; }
       .hs3d-site-list {
         display: grid;
         gap: 6px;
