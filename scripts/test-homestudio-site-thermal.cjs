@@ -53,3 +53,25 @@ const ed=fs.readFileSync("custom_components/homestudio/frontend/homestudio-edito
 const ep=new Function(ed.slice(ed.indexOf("function Li("),ed.indexOf("var no="))+";return {Li,Un}")();const vp=new Function(viewer.slice(viewer.indexOf("function Id("),viewer.indexOf("function Ld("))+";return {Id,Kb}")();
 const rt=rotated.floors[0].thermal.tanks[0];assert.deepEqual(ep.Li(rt,rt.ports[0]),vp.Id(rt,rt.ports[0]));assert.equal(ep.Un({port:"same:r"},[rt]).y,0);assert.equal(vp.Kb({port:"same:s"},[rt]).y,2);
 assert.ok(viewer.includes('r.pipe.direction==="reverse"'));assert.ok(ed.includes("thermalPickPort(key)"));console.log("Tank rotation, distinct same-side port heights, sensor placement and pump-driven animation passed");
+
+/* v0.3.21: exercise shipped palette, interpolation and zoom scaling. */
+const start=viewer.indexOf("function Ld("),end=viewer.indexOf("var Fd",start);
+const color=new Function(viewer.slice(start,end)+";return Ld")();
+assert.ok(color(75)[0]>color(75)[1]);
+assert.ok(color(58)[0]>color(58)[1]&&color(58)[1]>color(58)[2]);
+assert.ok(color(46)[0]>.9&&color(46)[1]>.7);
+assert.ok(color(30)[2]>color(30)[1]&&color(30)[1]>color(30)[0]);
+for(let t=0;t<=100;t+=.25){const [r,g,b]=color(t);assert.ok(g<=Math.max(r,b),"No green-dominant temperatures")}
+const paintStart=viewer.indexOf("paint(t){let e=t.body.geometry.getAttribute"),paintEnd=viewer.indexOf("paintBadges(t){",paintStart);
+const paint=new Function(viewer.slice(start,end)+";return ({"+viewer.slice(paintStart,paintEnd)+"}).paint")();
+const colors=[],attrs={color:{setXYZ:(i,...v)=>colors[i]=v},position:{count:3,getY:i=>[-.86,0,.86][i]}};
+const testTank={tank:{height:2},body:{geometry:{getAttribute:k=>attrs[k]}},values:[20,null,80]};
+paint(testTank);assert.deepEqual(colors,[color(20),color(50),color(80)]);
+testTank.values=[null,60,null];paint(testTank);assert.deepEqual(colors,[color(60),color(60),color(60)]);
+assert.ok(viewer.includes('depthTest:!1,depthWrite:!1,toneMapped:!1,opacity:1'));
+assert.ok(viewer.includes('p.width=640,p.height=288'));
+assert.ok(viewer.includes('this.siteThermalLayer.group.visible=this.thermalMode!=="off";'));
+assert.ok(main.includes("siteNetworkView(building)"));
+assert.ok(main.includes("dragWaypoint(e,index)"));
+assert.ok(ed.includes('case"thermalmove"'));
+console.log("Thermal v0.3.21: gradient interpolation, visible chips, zoom resolution and drag/selection hooks passed");
