@@ -100,9 +100,9 @@ console.log("Thermal v0.3.22: heater models, roof placement, cross-view connecto
 
 // v0.3.23: select both local endpoints before routing, preserve free waypoints and prevent self-connections.
 const draftStart=ed.indexOf("thermalDraftPoints(){"),draftEnd=ed.indexOf("renderThermalPlan(e){",draftStart);
-const draftMethods=new Function("Un","Z","return ({"+ed.slice(draftStart,draftEnd)+"})")(ep.Un,()=> "new-pipe");
+const DraftEditor=new Function("Un","Z","return class {"+ed.slice(draftStart,draftEnd)+"}")(ep.Un,()=> "new-pipe");
 const localThermal={tanks:[rt,{...rt,id:"other",x:5}],pipes:[]};
-const localEditor={...draftMethods,isAdmin:true,_doc:{settings:{}},floor:{thermal:localThermal},_thermalAction:"pipe",_thermalDraft:[],_thermalEnd:null,_thermalRole:"return",thermalChange(fn){fn(localThermal)}};
+const localEditor=Object.assign(new DraftEditor(),{isAdmin:true,_doc:{settings:{}},floor:{thermal:localThermal},_thermalAction:"pipe",_thermalDraft:[],_thermalEnd:null,_thermalRole:"return",thermalChange(fn){fn(localThermal)}});
 localEditor.thermalChooseEndpoint("from","same:r");localEditor.thermalChooseEndpoint("to","other:r");
 assert.equal(localEditor.thermalDraftPoints().length,2);
 assert.equal(localThermal.pipes.length,0,"Selecting an endpoint must not auto-save");
