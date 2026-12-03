@@ -1,5 +1,13 @@
 # Changelog
 
+## HomeStudio 0.3.30
+
+- Backport NeonPlan 4.0.7 roof decoration fix (#1315): snow, decorative roof lights and their halo now fade with the roof.
+- Preserve HomeStudio-specific heating models, editable pipes, glass cards, dashboard and roof geometry.
+- Add a regression test against the shipped viewer and require it in the release pipeline.
+- Refresh frontend cache keys and synchronize the editor version.
+- The upstream shared-translation build optimization and supporter-only furniture workshop are not included.
+
 ## HomeStudio 0.3.16
 
 - Disable the inherited telemetry invitation, diagnostics settings and browser collector.

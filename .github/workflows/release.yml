@@ -59,6 +59,7 @@ jobs:
             node --input-type=module --check < "$file"
           done
           node scripts/test-homestudio-roof-jumps.cjs
+          node scripts/test-homestudio-roof-decoration.cjs
           node scripts/test-homestudio-cleanup.cjs
           node scripts/test-homestudio-site-thermal.cjs
           cd custom_components/homestudio

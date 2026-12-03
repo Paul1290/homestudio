@@ -3540,7 +3540,7 @@ export class FloorplanViewer {
         const snow = roofSnowGeometry(mine, geo.floor.elevation + geo.base, sectionCount > 1 ? [...faces.values()] : []);
         if (snow) {
           this.snowMat ??= new MeshBasicMaterial({ color: 0xf1f5ff, transparent: true, side: DoubleSide, forceSinglePass: true, depthWrite: false });
-          this.snowMat.opacity = 0.85 * this.roofSnow;
+          this.snowMat.opacity = 0.85 * this.roofSnow * this.roofShown();
           const mesh = new Mesh(snow, this.snowMat);
           // under the living solar overlay (render order 9): the modules and their figures stay readable in the snow (#1031)
           mesh.renderOrder = 8;
@@ -3558,6 +3558,7 @@ export class FloorplanViewer {
           this.lightsMat ??= new PointsMaterial({ size: 0.24, vertexColors: true, sizeAttenuation: true, map: dotTexture(), alphaTest: 0.35, transparent: true });
           // a soft glow round each bulb, added over what lies behind
           this.lightsHalo ??= new PointsMaterial({ size: 0.8, vertexColors: true, transparent: true, opacity: 0.4, depthWrite: false, blending: AdditiveBlending, sizeAttenuation: true, map: dotTexture() });
+          this.fadeRoofLights();
           const pts = new Points(g, this.lightsMat);
           const halo = new Points(g, this.lightsHalo);
           pts.renderOrder = 10;
@@ -3676,7 +3677,26 @@ export class FloorplanViewer {
     roof.glass.opacity = this.roofO * 0.28;
     roof.roofWinGlass.opacity = this.roofO * 0.35;
     roof.live.opacity = this.roofO;
+    // Snow and decorative lights fade with the roof (NeonPlan #1315).
+    if (this.snowMat) this.snowMat.opacity = 0.85 * this.roofSnow * this.roofShown();
+    this.fadeRoofLights();
     return this.roofO !== before && this.roofO !== target;
+  }
+
+  private roofShown(): number {
+    return Math.max(0, Math.min(1, this.roofO / ROOF_OPACITY));
+  }
+
+  private fadeRoofLights(): void {
+    const k = this.roofShown();
+    if (this.lightsMat) {
+      this.lightsMat.opacity = k;
+      this.lightsMat.visible = k > 0.05;
+    }
+    if (this.lightsHalo) {
+      this.lightsHalo.opacity = 0.4 * k;
+      this.lightsHalo.visible = k > 0.05;
+    }
   }
 
   /**
