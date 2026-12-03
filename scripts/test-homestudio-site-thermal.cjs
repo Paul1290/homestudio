@@ -178,13 +178,20 @@ const large=hsThermalRoofPlacement({...roof,ls:12,lu:16,span:()=>[0,16]},{elevat
 assert.ok(ed.includes('n.kind==="solar_thermal"?20:3'));assert.ok(ed.includes("Punkt danach einfügen"));assert.ok(ed.includes("Punkt entfernen"));assert.ok(ed.includes("Glas-Infokarte"));
 console.log("Thermal v0.3.26: configurable live card, delta T, missing data, larger solar collector and local route editing passed");
 
-// v0.3.27: independent card width and constant readable screen size while zooming.
+// v0.3.28: independent card width and bounded screen size while zooming.
 const {hsInfoLayout,hsInfoWorldWidth,hsInfoParts}=new Function(viewer.slice(infoStart,infoEnd)+";return {hsInfoLayout,hsInfoWorldWidth,hsInfoParts}")();
 const layout27=hsInfoLayout({}),wide27=hsInfoLayout({width:1.5}),scale27=hsInfoLayout({scale:1.5});
 assert.equal(layout27.width,384);assert.equal(wide27.width,576);assert.equal(scale27.width,384);
 assert.ok(Math.abs(wide27.base/wide27.width-layout27.base/layout27.width)<1e-10,"Changing width must not stretch text or change card height");
 const perPixel=2*Math.tan(45*Math.PI/360)/800;
-for(const distance of [10,20,50,100])assert.ok(hsInfoWorldWidth(layout27,distance,perPixel,1500)/(distance*perPixel)>=220-1e-9);
+for(const distance of [0.5,1,5,10,20,50,100,500]){
+ const px=hsInfoWorldWidth(layout27,distance,perPixel,1500)/(distance*perPixel);
+ assert.ok(px>=100-1e-9&&px<=145+1e-9,"Default card must remain compact at all zoom levels");
+ const largePx=hsInfoWorldWidth(hsInfoLayout({scale:2,width:2}),distance,perPixel,600)/(distance*perPixel);
+ assert.ok(largePx<=138+1e-9,"Card must respect viewport cap even with max settings");
+}
+assert.ok(viewer.includes("forward:this.camera.getWorldDirection(new j)"));
+assert.ok(viewer.includes("world.sub(camera).dot(projection.forward)"));
 assert.ok(hsInfoWorldWidth(wide27,50,perPixel,1500)>hsInfoWorldWidth(layout27,50,perPixel,1500));
 const parts27=hsInfoParts(infoRows(cardTank,states),{});assert.equal(parts27.status.dot,true);assert.ok(!parts27.rows.some(r=>r.label==="Pumpe"));
 assert.equal(hsInfoParts(infoRows(cardTank,{...states,"switch.pump":{state:"off"}}),{}).status.dot,false);
@@ -192,4 +199,4 @@ assert.equal(hsInfoParts(infoRows(cardTank,{...states,"switch.pump":{state:"unav
 assert.equal(hsInfoParts(infoRows(cardTank,states),{statusMode:"text"}).status,null);
 assert.ok(hsInfoParts(infoRows(cardTank,states),{statusMode:"text"}).rows.some(r=>r.label==="Pumpe"));
 assert.ok(ed.includes("Kartenbreite (%)"));assert.ok(ed.includes("Symbol oben rechts"));
-console.log("Thermal v0.3.27: independent width, zoom legibility and header status icon passed");
+console.log("Thermal v0.3.28: independent width, bounded zoom and header status icon passed");
