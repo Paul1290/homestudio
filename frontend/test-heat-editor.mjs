@@ -39,9 +39,9 @@ try{
  const remove=[...e.shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Punkt entfernen")&&!b.disabled);if(!remove)throw Error("No remove point button: "+JSON.stringify({points,selected:e._thermalSelected,admin:e.isAdmin,buttons:[...e.shadowRoot.querySelectorAll("button")].filter(b=>b.textContent.includes("Punkt")).map(b=>[b.textContent,b.disabled])}));remove.click();await e.updateComplete;await new Promise(r=>requestAnimationFrame(r));await e.updateComplete;
  const removed=e.floor.thermal.pipes.find(p=>p.id===pipe.id).points.length===2;
  e._thermalSelected=tank.id;await e.updateComplete;
- return {added,removed,card:e.shadowRoot.textContent.includes("Spreizung ΔT anzeigen")};
+ return {added,removed,card:e.shadowRoot.textContent.includes("Spreizung ΔT anzeigen"),width:e.shadowRoot.textContent.includes("Kartenbreite (%)"),status:e.shadowRoot.textContent.includes("Symbol oben rechts")};
  });
- assert.deepEqual(result,{added:true,removed:true,card:true});
+ assert.deepEqual(result,{added:true,removed:true,card:true,width:true,status:true});
  assert.deepEqual(errors,[]);
  console.log("Browser thermal editor navigation and pipe form passed");
 }finally{await browser.close();server.close()}

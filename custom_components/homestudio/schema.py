@@ -840,6 +840,8 @@ _THERMAL_INFO_CARD = vol.Schema({
     **{vol.Optional(k): vol.All(str, vol.Length(max=120)) for k in ("title", "extraLabel")},
     vol.Optional("position"): vol.In(["left", "right"]),
     vol.Optional("scale"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2)),
+    vol.Optional("width"): vol.All(vol.Coerce(float), vol.Range(min=0.75, max=2)),
+    vol.Optional("statusMode"): vol.In(["icon", "text"]),
     vol.Optional("opacity"): vol.All(vol.Coerce(float), vol.Range(min=0.25, max=1)),
     vol.Optional("offset"): vol.All(vol.Coerce(float), vol.Range(min=0, max=2)),
 })
