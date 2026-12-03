@@ -164,3 +164,16 @@ assert.equal(routeEditor._draft.waypoints.length,4);
 routeEditor.choose("to",catalog.ports.find(p=>p.ref.plan==="main"&&p.ref.port==="r").key);
 assert.equal(routeEditor._draft.waypoints.length,0,"same-building pipes retain manual routing");
 console.log("Thermal v0.3.25: automatic 30 cm outlets, buried route, rotated endpoints and manual editing passed");
+
+// v0.3.26: live info card display, temperature conversion and unavailable states.
+const infoStart=viewer.indexOf("function hsInfoRows("),infoEnd=viewer.indexOf("function Ta(",infoStart);
+const infoRows=new Function(viewer.slice(infoStart,infoEnd)+";return hsInfoRows")();
+const cardTank={...rt,top:"sensor.top",infoCard:{enabled:true,supply:"sensor.vl",return:"sensor.rl",status:"switch.pump",rate:"sensor.flow",showRate:true,showTop:true,showExtra:true,extra:"sensor.power",extraLabel:"Leistung"}};
+const states={"sensor.vl":{state:"65",attributes:{unit_of_measurement:"°C"}},"sensor.rl":{state:"113",attributes:{unit_of_measurement:"°F"}},"switch.pump":{state:"on"},"sensor.flow":{state:"12.5",attributes:{unit_of_measurement:"l/min"}},"sensor.top":{state:"unknown"},"sensor.power":{state:"8.2",attributes:{unit_of_measurement:"kW"}}};
+let rows=infoRows(cardTank,states);assert.equal(rows.find(r=>r.label==="Spreizung ΔT").value,"20,0 K");assert.equal(rows.find(r=>r.label==="Pumpe").value,"Läuft");assert.equal(rows.find(r=>r.label==="Durchfluss").value,"12,5 l/min");assert.equal(rows.find(r=>r.label==="Oben").value,"–");assert.equal(rows.find(r=>r.label==="Leistung").value,"8,2 kW");
+rows=infoRows({...cardTank,infoCard:{...cardTank.infoCard,showSupply:false,showStatus:false}},states);assert.ok(!rows.some(r=>r.label==="Vorlauf"||r.label==="Pumpe"));assert.equal(rows.find(r=>r.label==="Spreizung ΔT").value,"20,0 K");
+rows=infoRows(cardTank,{...states,"sensor.rl":{state:"unavailable"},"switch.pump":{state:"unavailable"}});assert.equal(rows.find(r=>r.label==="Spreizung ΔT").value,"–");assert.equal(rows.find(r=>r.label==="Pumpe").value,"–");
+assert.equal(infoRows({...rt,infoCard:{}},{}).length,0);
+const large=hsThermalRoofPlacement({...roof,ls:12,lu:16,span:()=>[0,16]},{elevation:0});assert.equal(large.diameter,8);
+assert.ok(ed.includes('n.kind==="solar_thermal"?20:3'));assert.ok(ed.includes("Punkt danach einfügen"));assert.ok(ed.includes("Punkt entfernen"));assert.ok(ed.includes("Glas-Infokarte"));
+console.log("Thermal v0.3.26: configurable live card, delta T, missing data, larger solar collector and local route editing passed");

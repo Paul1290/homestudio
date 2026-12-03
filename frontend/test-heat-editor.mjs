@@ -28,6 +28,20 @@ try{
  console.log("HEAT EDITOR",JSON.stringify(state));assert.ok(state.text&&state.width>100&&state.height>100&&state.heat);
  await page.evaluate(async()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");e._thermalAction="pipe";await e.updateComplete});
  assert.ok(await page.evaluate(()=>window.fp3dPanel.shadowRoot.querySelector("hs3d-editor").shadowRoot.textContent.includes("Startanschluss")));
+ const result=await page.evaluate(async()=>{
+ const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");
+ const tank={id:"test-tank",name:"Test Speicher",kind:"storage",x:1,y:0,z:1,diameter:1,height:2,ports:[],top:"",middle:"",bottom:"",infoCard:{enabled:true,showDelta:true,supply:"sensor.test_vl",return:"sensor.test_rl"}};
+ const pipe={id:"test-pipe",name:"Test Rohr",role:"supply",diameter:.032,entity:"",points:[{x:1,y:.3,z:1},{x:3,y:.3,z:1}],attachments:[]};
+ e.thermalChange(t=>{t.tanks.push(tank);t.pipes.push(pipe)});
+ e._thermalAction="select";e._thermalSelected=pipe.id;await e.updateComplete;
+ const add=[...e.shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Punkt danach einfügen"));if(!add)throw Error("No add point button");add.click();await e.updateComplete;
+ const points=e.floor.thermal.pipes.find(p=>p.id===pipe.id).points;const added=points.length===3&&points[1].x===2;
+ const remove=[...e.shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Punkt entfernen")&&!b.disabled);if(!remove)throw Error("No remove point button");remove.click();await e.updateComplete;
+ const removed=e.floor.thermal.pipes.find(p=>p.id===pipe.id).points.length===2;
+ e._thermalSelected=tank.id;await e.updateComplete;
+ return {added,removed,card:e.shadowRoot.textContent.includes("Spreizung ΔT anzeigen")};
+ });
+ assert.deepEqual(result,{added:true,removed:true,card:true});
  assert.deepEqual(errors,[]);
  console.log("Browser thermal editor navigation and pipe form passed");
 }finally{await browser.close();server.close()}
