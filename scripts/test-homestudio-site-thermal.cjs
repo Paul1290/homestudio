@@ -23,7 +23,7 @@ console.log("Site thermal: stable cross-plan references, placement, elevations, 
 const classCode=main.slice(main.indexOf("function hsHeatEditorClass()"),main.lastIndexOf("customElements.get('homestudio-heat-site')"));
 let detached=0,confirmCalls=0,saves=0;
 class NativeElement {isConnected=true;remove(){detached++;this.isConnected=false}}
-const HeatEditor=new Function("ne","se","confirm",classCode+";return hsHeatEditorClass()")(NativeElement,()=>null,()=>{confirmCalls++;return true});
+const HeatEditor=new Function("ne","se","confirm",code+"\n"+classCode+";return hsHeatEditorClass()")(NativeElement,()=>null,()=>{confirmCalls++;return true});
 assert.equal(Object.hasOwn(HeatEditor.prototype,"remove"),false);
 const editor=new HeatEditor();editor.hass={user:{is_admin:true}};editor.buildings=new Map([["main",{settings:{homestudio_site_thermal:[pipe]}}]]);editor.saveNetwork=async()=>{saves++};
 editor.remove();assert.equal(detached,1);assert.equal(confirmCalls,0);assert.equal(saves,0);
