@@ -567,7 +567,7 @@ export function buildFloorGeometry(
       return out;
     };
     for (let i = 0; i < kept.length; i++) {
-      const { piece, poly } = kept[i];
+      const { piece, poly: originalPoly } = kept[i];
       // the faces between two steps of one piece are inside the wall: left out, or they show as stripes
       // through the see-through walls (D180)
       const on = (p: Vec2, t: number) => Math.abs(tOf(p) - t) < 1e-4;
@@ -579,7 +579,13 @@ export function buildFloorGeometry(
       const next = i + 1 < kept.length ? kept[i + 1].piece : null;
       const open0 = prev && prev.ranges !== piece.ranges && Math.abs(prev.t1 - piece.t0) < 1e-6 ? gaps(prev.ranges) : null;
       const open1 = next && next.ranges !== piece.ranges && Math.abs(next.t0 - piece.t1) < 1e-6 ? gaps(next.ranges) : null;
-      const sideBands = open0 || open1 ? (p: Vec2, q: Vec2) => (open0 && on(p, piece.t0) && on(q, piece.t0) ? open0 : open1 && on(p, piece.t1) && on(q, piece.t1) ? open1 : null) : undefined;
+      const openingBands = open0 || open1 ? (p: Vec2, q: Vec2) => (open0 && on(p, piece.t0) && on(q, piece.t0) ? open0 : open1 && on(p, piece.t1) && on(q, piece.t1) ? open1 : null) : undefined;
+      // A dormer boundary can cross the wall thickness without crossing its centreline.
+      // Split the actual footprint so the wall cap cannot span the discontinuity.
+      const heightAt = (x: number, z: number) => topAt(x, z, H, wall);
+      const patches = underRoof && roofUnder && roofRise ? splitRoofJumpPatches(originalPoly, heightAt, topJump) : [{ poly: originalPoly, seams: [] }];
+      for (const { poly, seams } of patches) {
+      const sideBands = openingBands || seams.length ? (p: Vec2, q: Vec2) => openingBands?.(p, q) ?? roofJumpSideBands(seams, p, q, heightAt) : undefined;
       // the roof over this step: the lowest point of its footprint decides what is left of each range
       const roofTop = underRoof ? Math.min(...poly.map(([x, z]) => topAt(x, z, H, wall))) : H;
       for (const [y0, y1raw] of piece.ranges) {
@@ -595,6 +601,7 @@ export function buildFloorGeometry(
           pushPrism(wallBuf, poly, y0, capped, NEON.wall, NEON.wallTop, { sideColor, aoFrom: 0, bottom: lintel, fold: LOWER_OFFSET + b, topFold, skipSide, sideBands });
         }
         if (y1 > cut + 1e-6 && roofTop > cut - 1e-6) pushPrism(wallBuf, poly, Math.max(y0, cut), sloped ? topOf : y1, NEON.wall, NEON.wallTop, { sideColor, aoFrom: 0, fold: b, bottom: lintel && y0 >= cut, skipSide, sideBands });
+      }
       }
     }
   }
@@ -1058,6 +1065,62 @@ export function packStairHole(f: Furniture, item: PackItem): Vec2[][] {
     out.push(f.mirror ? ring.reverse() : ring);
   }
   return out.length ? out : [furnitureFootprint(f)];
+}
+
+type RoofJumpSeam = { nx: number; nz: number; d: number; sign: number };
+type RoofJumpPatch = { poly: Vec2[]; seams: RoofJumpSeam[] };
+
+/** Separate the two roof heights at a discontinuity across a convex wall footprint. A sub-millimetre separation makes the height samples unambiguous. */
+export function splitRoofJumpPatches(poly: Vec2[], top: (x: number, z: number) => number, findJump: typeof topJump): RoofJumpPatch[] {
+  const GAP = 0.00002;
+  const area = (ring: Vec2[]) => Math.abs(ring.reduce((sum,p,i) => {const q=ring[(i+1)%ring.length];return sum+p[0]*q[1]-p[1]*q[0]},0))/2;
+  const convex = (ring: Vec2[]) => {
+    let sign=0;
+    for(let i=0;i<ring.length;i++){const p=ring[i],q=ring[(i+1)%ring.length],r=ring[(i+2)%ring.length];const cross=(q[0]-p[0])*(r[1]-q[1])-(q[1]-p[1])*(r[0]-q[0]);if(Math.abs(cross)<1e-9)continue;const s=Math.sign(cross);if(sign&&sign!==s)return false;sign=s;}
+    return true;
+  };
+  const divide=(ring: Vec2[],seams: RoofJumpSeam[],depth: number): RoofJumpPatch[]=>{
+    if(depth>=3||!convex(ring))return [{poly:ring,seams}];
+    const hits: Vec2[]=[];
+    for(let i=0;i<ring.length;i++){
+      const p=ring[i],q=ring[(i+1)%ring.length],len=Math.hypot(q[0]-p[0],q[1]-p[1]);
+      if(len<0.004)continue;
+      const at=(t: number): Vec2=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
+      const height=(t: number)=>{const [x,z]=at(t);return top(x,z)};
+      for(let j=0;j<2;j++){
+        const jump=findJump(height,j/2,(j+1)/2,0.05,len/2);
+        if(!jump)continue;
+        const hit=at((jump[0]+jump[1])/2);
+        if(!hits.some(v=>Math.hypot(v[0]-hit[0],v[1]-hit[1])<GAP*4))hits.push(hit);
+      }
+    }
+    if(hits.length!==2)return [{poly:ring,seams}];
+    const [p,q]=hits,len=Math.hypot(q[0]-p[0],q[1]-p[1]);
+    if(len<GAP*8)return [{poly:ring,seams}];
+    const nx=-(q[1]-p[1])/len,nz=(q[0]-p[0])/len,d=nx*p[0]+nz*p[1];
+    const clip=(sign: number): Vec2[]=>{
+      const dist=(v: Vec2)=>sign*(nx*v[0]+nz*v[1]-d)-GAP;
+      const out: Vec2[]=[];
+      for(let i=0;i<ring.length;i++){
+        const a=ring[i],b=ring[(i+1)%ring.length],da=dist(a),db=dist(b);
+        if(da>=0)out.push(a);
+        if((da>=0)!==(db>=0)){const t=da/(da-db);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);}
+      }
+      return out;
+    };
+    const lo=clip(-1),hi=clip(1);
+    if(lo.length<3||hi.length<3||area(lo)<1e-7||area(hi)<1e-7)return [{poly:ring,seams}];
+    return [...divide(lo,[...seams,{nx,nz,d,sign:-1}],depth+1),...divide(hi,[...seams,{nx,nz,d,sign:1}],depth+1)];
+  };
+  return divide(poly,[],0);
+}
+
+/** A split edge is internal below the neighbouring roof height: only the exposed part is drawn. */
+export function roofJumpSideBands(seams: RoofJumpSeam[],p: Vec2,q: Vec2,top: (x: number, z: number) => number): [number, number][] | null {
+  const seam=seams.find(s=>Math.abs(s.nx*p[0]+s.nz*p[1]-s.d)<0.00008&&Math.abs(s.nx*q[0]+s.nz*q[1]-s.d)<0.00008);
+  if(!seam)return null;
+  const dx=seam.nx*seam.sign*0.00012,dz=seam.nz*seam.sign*0.00012;
+  return [[Math.min(top(p[0]-dx,p[1]-dz),top(q[0]-dx,q[1]-dz)),Infinity]];
 }
 
 /** How tall a wall stands: its own height (a low wall, a counter), never above the floor height. */
