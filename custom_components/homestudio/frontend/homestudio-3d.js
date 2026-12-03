@@ -4352,13 +4352,15 @@ float hs3dLinear(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNearFar.x * u
 }
 function hsInfoLayout(c){
  const width=Math.max(.75,Math.min(2,c.width??1)),scale=Math.max(.5,Math.min(2,c.scale??1));
- return {width:Math.round(384*width),base:.8*scale*width,minPixels:100*scale*width,maxPixels:145*scale*width}
+ return {width:Math.round(384*width),base:1.65*scale*width,scaleFactor:scale*width,minPixels:30*scale*width,maxPixels:300*scale*width}
 }
 function hsInfoWorldWidth(layout,distance,metersPerPixelAtUnitDepth,viewportWidth){
+ // Grow on approach and shrink in overview, with mild compensation for readability.
  const pixelWorld=Math.max(.001,distance)*Math.max(1e-9,metersPerPixelAtUnitDepth);
- const maxPixels=Math.min(layout.maxPixels,200,Math.max(1,viewportWidth)*.23);
+ const maxPixels=Math.min(layout.maxPixels,360,Math.max(1,viewportWidth)*.4);
  const minPixels=Math.min(layout.minPixels,maxPixels);
- return Math.min(pixelWorld*maxPixels,Math.max(layout.base,pixelWorld*minPixels))
+ const desired=165*layout.scaleFactor*Math.pow(.01/pixelWorld,.85);
+ return pixelWorld*Math.max(minPixels,Math.min(maxPixels,desired))
 }
 function hsInfoParts(rows,c){
  const status=c.statusMode==="text"?null:rows.find(r=>Object.hasOwn(r,"dot"))??null;
