@@ -45,7 +45,22 @@ def _card_config(value):
 
 
 _COLOR = vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$"))
+def _finite_range(minimum, maximum):
+    return vol.All(vol.Coerce(float), lambda n: n if math.isfinite(n) else _invalid_number(), vol.Range(min=minimum, max=maximum))
+
+
+_START_VIEW = vol.Schema({
+    vol.Required("theta"): _finite_range(-math.pi, math.pi),
+    vol.Required("phi"): _finite_range(0, math.pi),
+    vol.Required("radius"): _finite_range(0.001, 100000),
+    vol.Required("target"): {vol.Required(axis): _finite_range(-100000, 100000) for axis in ("x", "y", "z")},
+})
+
 _VIEW = vol.Schema({
+    vol.Optional("studio_transparent"): bool,
+    vol.Optional("idle_return"): vol.All(int, vol.Range(min=0, max=86400)),
+    vol.Optional("start_view"): vol.Any(None, _START_VIEW),
+    vol.Optional("start_floor"): vol.Any(None, _ID),
     **{vol.Optional(k): bool for k in ("explode", "surroundings", "room_names", "floor_thumbs", "controls", "room_panel", "roof_fade", "angle_lock", "view_only", "energy", "flows", "weather", "walk", "marker_names")},
     vol.Optional("thermal_mode"): vol.In(["normal","focus","off"]),
     vol.Optional("roof_fade_start"): vol.All(vol.Coerce(float), vol.Range(min=0, max=90)),

@@ -325,10 +325,10 @@ export function buildFloorGeometry(
     const slab = new Color(NEON.slab);
     const sides = (ring: Vec2[]) => {
       for (let i = 0; i < ring.length; i++) {
-        const a = ring[i];
-        const b = ring[(i + 1) % ring.length];
-        floorBuf.tri([a[0], -SLAB, a[1]], [a[0], 0, a[1]], [b[0], 0, b[1]], slab);
-        floorBuf.tri([a[0], -SLAB, a[1]], [b[0], 0, b[1]], [b[0], -SLAB, b[1]], slab);
+        for (const [a,b] of hsSlabSegments(ring[i],ring[(i + 1) % ring.length],holes)) {
+          floorBuf.tri([a[0], -SLAB, a[1]], [a[0], 0, a[1]], [b[0], 0, b[1]], slab);
+          floorBuf.tri([a[0], -SLAB, a[1]], [b[0], 0, b[1]], [b[0], -SLAB, b[1]], slab);
+        }
       }
     };
     sides(poly);
@@ -976,6 +976,15 @@ function buildShadow(edges: OutlineEdge[], rooms: readonly Room[], spans: Map<Wa
     }
   }
   return buf;
+}
+
+export function hsSlabSegments(a: Vec2, b: Vec2, holes: Vec2[][]): [Vec2, Vec2][] {
+const dx=b[0]-a[0],dy=b[1]-a[1],len2=dx*dx+dy*dy;if(len2<1e-12)return[];
+const cross=(x: number,y: number,u: number,v: number)=>x*v-y*u,ts=[0,1],eps=.006;
+for(const h of holes)for(let k=0;k<h.length;k++){const p=h[k],q=h[(k+1)%h.length],px=p[0]-a[0],py=p[1]-a[1],ex=q[0]-p[0],ey=q[1]-p[1],den=cross(dx,dy,ex,ey);if(Math.abs(den)>1e-10){const t=cross(px,py,ex,ey)/den,u=cross(px,py,dx,dy)/den;if(t>0&&t<1&&u>=-1e-8&&u<=1+1e-8)ts.push(t)}else if(Math.abs(cross(px,py,dx,dy))/Math.sqrt(len2)<=eps){for(const v of [p,q]){const t=((v[0]-a[0])*dx+(v[1]-a[1])*dy)/len2;if(t>0&&t<1)ts.push(t)}}}
+const at=(t: number): Vec2=>[a[0]+t*dx,a[1]+t*dy];
+const covered=(p: Vec2)=>holes.some(h=>{let inside=false;for(let k=0;k<h.length;k++){const u=h[k],v=h[(k+1)%h.length],ex=v[0]-u[0],ey=v[1]-u[1],ll=ex*ex+ey*ey,s=ll?Math.max(0,Math.min(1,((p[0]-u[0])*ex+(p[1]-u[1])*ey)/ll)):0;if(Math.hypot(p[0]-u[0]-s*ex,p[1]-u[1]-s*ey)<=eps)return true;if((u[1]>p[1])!==(v[1]>p[1])&&p[0]<(v[0]-u[0])*(p[1]-u[1])/(v[1]-u[1])+u[0])inside=!inside}return inside});
+ts.sort((x,y)=>x-y);const out: [Vec2, Vec2][]=[];for(let k=1;k<ts.length;k++){const lo=ts[k-1],hi=ts[k];if((hi-lo)*Math.sqrt(len2)>1e-6&&!covered(at((lo+hi)/2)))out.push([at(lo),at(hi)])}return out
 }
 
 /** Ceiling openings of a floor: stairs on the floor directly below that reach up to it. */
