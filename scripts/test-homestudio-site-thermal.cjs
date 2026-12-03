@@ -136,3 +136,31 @@ console.log("Thermal v0.3.23: explicit local endpoints, precise coordinates and 
 
 assert.ok(!ed.includes("this._thermalDraftPoints("),"Thermal rendering must call thermalDraftPoints without a leading underscore");
 assert.ok(ed.includes("this.thermalDraftPoints().length?T`<polyline"));
+
+// v0.3.25: default property routing follows the port direction, then the common site elevation.
+const {hsHeatDefaultRoute,hsHeatInsertIndex}=new Function(code+";return {hsHeatDefaultRoute,hsHeatInsertIndex}")();
+const ap=catalog.ports.find(p=>p.key===JSON.stringify(["main","eg","same","s"]));
+const bp=catalog.ports.find(p=>p.key===JSON.stringify(["annex","eg","same","s"]));
+const route25=hsHeatDefaultRoute(ap,bp);
+assert.equal(route25.length,4);
+assert.ok(Math.abs(route25[0].z-ap.point.z-.3)<1e-9);
+assert.ok(Math.abs(route25[3].x-bp.point.x+.3)<1e-9,"rotated target outlet direction");
+assert.equal(route25[0].y,ap.point.y);assert.equal(route25[3].y,bp.point.y);
+assert.deepEqual(route25[1],{...route25[0],y:-.5});assert.deepEqual(route25[2],{...route25[3],y:-.5});
+assert.equal(hsHeatDefaultRoute(ap,ap),null);
+assert.equal(hsHeatInsertIndex([ap.point,...route25,bp.point],{x:(route25[1].x+route25[2].x)/2,y:-.5,z:(route25[1].z+route25[2].z)/2}),2);
+const routeEditor=new HeatEditor();routeEditor.hass={user:{is_admin:true}};
+routeEditor.plans=[{id:"main",name:"Haus"},{id:"annex",name:"Scheune",site:other.site}];
+routeEditor.buildings=new Map([["main",{...mainB,settings:{}}],["annex",annex]]);
+routeEditor.newPipe("supply");routeEditor.choose("from",ap.key);assert.equal(routeEditor._draft.waypoints.length,0);
+routeEditor.choose("to",bp.key);assert.deepEqual(routeEditor._draft.waypoints,route25);
+assert.equal(routeEditor.draftPipe.points.length,6);
+assert.equal(routeEditor._height,-.5);
+routeEditor.patch({waypoints:[{x:1,y:-.7,z:2}]});
+routeEditor.choose("to",catalog.ports.find(p=>p.ref.plan==="annex"&&p.ref.port==="r").key);
+assert.deepEqual(routeEditor._draft.waypoints,[{x:1,y:-.7,z:2}],"changing endpoints must not overwrite manual edits");
+routeEditor.newPipe("return");routeEditor.choose("from",ap.key);routeEditor.choose("to",bp.key);
+assert.equal(routeEditor._draft.waypoints.length,4);
+routeEditor.choose("to",catalog.ports.find(p=>p.ref.plan==="main"&&p.ref.port==="r").key);
+assert.equal(routeEditor._draft.waypoints.length,0,"same-building pipes retain manual routing");
+console.log("Thermal v0.3.25: automatic 30 cm outlets, buried route, rotated endpoints and manual editing passed");
