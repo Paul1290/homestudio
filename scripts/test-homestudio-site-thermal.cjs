@@ -2,7 +2,7 @@
 const fs=require("node:fs"),assert=require("node:assert/strict");
 const main=fs.readFileSync("custom_components/homestudio/frontend/homestudio.js","utf8");
 const viewer=fs.readFileSync("custom_components/homestudio/frontend/homestudio-3d.js","utf8");
-const code=main.slice(main.indexOf("function hsHeatKey("),main.indexOf("function Fh("));
+const code=main.slice(main.indexOf("function hsPipeAt("),main.indexOf("function Fh("));
 const {hsHeatCatalog,hsHeatResolve}=new Function(code+";return {hsHeatCatalog,hsHeatResolve}")();
 const tank=(id,x,z)=>({id,name:id,x,z,y:0,diameter:1,height:2,ports:[{id:"s",name:"VL",height:100,angle:0,role:"supply"},{id:"r",name:"RL",height:0,angle:90,role:"return"}]});
 const building=(elevation,t)=>({floors:[{id:"eg",name:"EG",elevation,rooms:[],thermal:{tanks:[t],pipes:[]}}]});
@@ -41,3 +41,15 @@ const {hsHeatWrite}=new Function(code+";return {hsHeatWrite}")();
  assert.equal(writes,0);assert.equal(refreshes,1);
  console.log("Site thermal regression: native removal, deliberate deletion, revision retry and conflict protection passed");
 })().catch(err=>{console.error(err);process.exitCode=1});
+
+const {hsPipeAt,hsPipeActive}=new Function(code+";return {hsPipeAt,hsPipeActive}")();
+const route=[{x:0,y:0,z:0},{x:0,y:3,z:0},{x:4,y:3,z:0}];assert.deepEqual(hsPipeAt(route,3/7),{x:0,y:3,z:0,dx:0,dy:1,dz:0});assert.equal(hsPipeAt(route,5/7).x,2);
+assert.equal(hsPipeActive({entity:"switch.legacy",attachments:[{kind:"pump",entity:"switch.pump"}]},{"switch.legacy":{state:"on"},"switch.pump":{state:"off"}}),false);
+assert.equal(hsPipeActive({attachments:[{kind:"pump",entity:"switch.pump"}]},{"switch.pump":{state:"on"}}),true);
+assert.equal(hsPipeActive({entity:"sensor.flow"},{"sensor.flow":{state:"2.5"}}),true);
+const rotated=building(0,{...tank("same",0,0),rotation:90,ports:[{id:"s",name:"VL",height:100,angle:0,role:"supply"},{id:"r",name:"RL",height:0,angle:0,role:"return"}]});
+const rc=hsHeatCatalog(rotated,[]);assert.ok(Math.abs(rc.ports[0].point.x-.6)<1e-8);assert.ok(Math.abs(rc.ports[1].point.x-.6)<1e-8);assert.equal(rc.ports[0].point.y,2);assert.equal(rc.ports[1].point.y,0);assert.notEqual(rc.ports[0].key,rc.ports[1].key);
+const ed=fs.readFileSync("custom_components/homestudio/frontend/homestudio-editor.js","utf8");
+const ep=new Function(ed.slice(ed.indexOf("function Li("),ed.indexOf("var no="))+";return {Li,Un}")();const vp=new Function(viewer.slice(viewer.indexOf("function Id("),viewer.indexOf("function Ld("))+";return {Id,Kb}")();
+const rt=rotated.floors[0].thermal.tanks[0];assert.deepEqual(ep.Li(rt,rt.ports[0]),vp.Id(rt,rt.ports[0]));assert.equal(ep.Un({port:"same:r"},[rt]).y,0);assert.equal(vp.Kb({port:"same:s"},[rt]).y,2);
+assert.ok(viewer.includes('r.pipe.direction==="reverse"'));assert.ok(ed.includes("thermalPickPort(key)"));console.log("Tank rotation, distinct same-side port heights, sensor placement and pump-driven animation passed");
