@@ -62,7 +62,7 @@ assert.ok(color(58)[0]>color(58)[1]&&color(58)[1]>color(58)[2]);
 assert.ok(color(46)[0]>.9&&color(46)[1]>.7);
 assert.ok(color(30)[2]>color(30)[1]&&color(30)[1]>color(30)[0]);
 for(let t=0;t<=100;t+=.25){const [r,g,b]=color(t);assert.ok(g<=Math.max(r,b),"No green-dominant temperatures")}
-const paintStart=viewer.indexOf("paint(t){let e=t.body.geometry.getAttribute"),paintEnd=viewer.indexOf("paintBadges(t){",paintStart);
+const paintStart=viewer.indexOf("paint(t){if(!t.body)return;let e=t.body.geometry.getAttribute"),paintEnd=viewer.indexOf("paintBadges(t){",paintStart);
 const paint=new Function(viewer.slice(start,end)+";return ({"+viewer.slice(paintStart,paintEnd)+"}).paint")();
 const colors=[],attrs={color:{setXYZ:(i,...v)=>colors[i]=v},position:{count:3,getY:i=>[-.86,0,.86][i]}};
 const testTank={tank:{height:2},body:{geometry:{getAttribute:k=>attrs[k]}},values:[20,null,80]};
@@ -75,3 +75,25 @@ assert.ok(main.includes("siteNetworkView(building)"));
 assert.ok(main.includes("dragWaypoint(e,index)"));
 assert.ok(ed.includes('case"thermalmove"'));
 console.log("Thermal v0.3.21: gradient interpolation, visible chips, zoom resolution and drag/selection hooks passed");
+
+/* v0.3.22: actual shipped heater catalog and roof geometry. */
+const kindsStart=ed.indexOf("const hsThermalKinds="),kindsEnd=ed.indexOf("function Va(",kindsStart);
+const {hsThermalKinds,hsThermalRoofPlacement}=new Function(ed.slice(kindsStart,kindsEnd)+";return {hsThermalKinds,hsThermalRoofPlacement}")();
+assert.equal(Object.keys(hsThermalKinds).length,8);
+const roof={key:"roof:a",ls:4,lu:5,pitch:30,o:[0,3,0],eu:[1,0,0],es:[0,.5,Math.sqrt(.75)],n:[0,Math.sqrt(.75),-.5],span:()=>[0,5]};
+const place=hsThermalRoofPlacement(roof,{elevation:0});
+assert.equal(place.roof_face,"roof:a");assert.equal(place.pitch,30);assert.ok(place.y>3);assert.equal(place.rotation,0);
+const collector={...tank("solar",0,0),...place,kind:"solar_thermal",ports:[{id:"s",name:"VL",height:50,angle:0,role:"supply"},{id:"r",name:"RL",height:50,angle:180,role:"return"}]};
+for(const p of collector.ports){assert.deepEqual(ep.Li(collector,p),vp.Id(collector,p));const cat=hsHeatCatalog(building(0,collector),[]),point=cat.ports.find(q=>q.ref.port===p.id).point,local=vp.Id(collector,p);assert.deepEqual(point,{x:local.x,y:local.y,z:local.z})}
+assert.ok(vp.Id(collector,collector.ports[0]).y>vp.Id(collector,collector.ports[1]).y);
+const filters=main.match(/\?\/\^\(switch\|binary_sensor\|input_boolean\|sensor\|fan\).*?\.test\(id\):\/\^\(sensor\|input_number\).*?\.test\(id\)/g);assert.ok(filters?.length);
+const selectEntity=new Function("id","pump","return pump"+filters.at(-1));assert.equal(selectEntity("sensor.pipe_temperature",false),true);assert.equal(selectEntity("switch.pump",true),true);assert.equal(selectEntity("light.living",false),false);
+const devStart=viewer.indexOf("addDevice(t){"),devEnd=viewer.indexOf("paint(t){",devStart);
+const pointClass=class {constructor(x=0,y=0,z=0){this.set(x,y,z)}set(x,y,z){Object.assign(this,{x,y,z});return this}copy(v){return this.set(v.x,v.y,v.z)}};
+class Group {constructor(){this.children=[];this.position=new pointClass();this.rotation={x:0,y:0,z:0};this.scale=new pointClass();this.userData={};this.quaternion={setFromUnitVectors(){}}}add(...objects){this.children.push(...objects)}}
+class Mesh extends Group {constructor(geometry,material){super();this.geometry=geometry;this.material=material}}
+const Dummy=class {constructor(...args){this.args=args}};
+const addDevice=new Function("Me","Et","Or","$t","_i","j","co","lo","en","Ue","Ta","Id","Fd","document","return ({"+viewer.slice(devStart,devEnd)+"}).addDevice")(Group,Mesh,Dummy,Dummy,Dummy,pointClass,Group,Dummy,Dummy,"srgb",()=>({scale:1}),vp.Id,()=>"#fff",{createElement:()=>({})});
+for(const kind of Object.keys(hsThermalKinds).filter(k=>k!=="storage")){const context={group:new Group(),tanks:[],tube(){}};addDevice.call(context,{...tank(kind,0,0),...hsThermalKinds[kind],kind,pitch:30});assert.equal(context.tanks.length,1);assert.equal(context.tanks[0].badges.length,3);assert.ok(context.group.children[0].children[0].children.length>0,kind)}
+assert.ok(viewer.includes("thermalOcclusion(){"));
+console.log("Thermal v0.3.22: heater models, roof placement, cross-view connectors and entity domain filtering passed");
