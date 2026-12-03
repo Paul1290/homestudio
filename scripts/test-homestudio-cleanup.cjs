@@ -12,8 +12,10 @@ assert.ok(viewer.includes("/* HomeStudio: openings remain cut without an artific
 assert.ok(viewer.includes("x.push(...X)"));
 assert.ok(viewer.includes("of Ge(J,X)"));
 assert.ok(!viewer.includes("nt([...Lu(at)].reverse())"));
-assert.ok(main.includes("homestudio-3d.js?v=hs-0.3.20"));
-assert.ok(main.includes("homestudio-editor.js?v=hs-0.3.20"));
+const { version } = JSON.parse(fs.readFileSync("custom_components/homestudio/manifest.json", "utf8"));
+for (const name of ["homestudio-3d.js", "homestudio-editor.js"]) {
+  assert.ok(main.includes(`${name}?v=hs-${version}`), `${name} cache version must match manifest ${version}`);
+}
 console.log("HomeStudio branding, diagnostics and floor opening bundle checks passed");
 
 assert.ok(main.includes("studioTransparent"));assert.ok(main.includes("captureCamera(e)"));assert.ok(main.includes("idle_return:e.view?.idle_return??300"));assert.ok(viewer.includes("setStudioTransparent(t)"));
