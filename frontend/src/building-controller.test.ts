@@ -127,3 +127,35 @@ test("an edit made on an older plan does not overwrite one saved elsewhere meanw
   assert.equal(plans.main.revision, 3);
   c.hostDisconnected();
 });
+
+// Regression from NeonPlan v4.0.6 (#1386): keep the current plan on tablet wake.
+test("a visible page keeps its plan object until the server revision changes", async () => {
+  (globalThis as { window?: unknown }).window ??= new EventTarget();
+  const doc = new EventTarget() as EventTarget & { visibilityState: string };
+  doc.visibilityState = "visible";
+  const had = (globalThis as { document?: unknown }).document;
+  (globalThis as { document?: unknown }).document = doc;
+  const { hass, plans, calls } = fakeHass();
+  const c = new BuildingController(host() as never);
+  try {
+    c.setHass(hass);
+    c.hostConnected();
+    await new Promise((r) => setTimeout(r, 10));
+    const first = c.building;
+    assert.ok(first);
+    const asked = () => calls.filter((m) => m.type === "neonplan3d/building/get").length;
+    const before = asked();
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(asked(), before + 1);
+    assert.equal(c.building, first);
+    plans.main = { building: { ...plans.main.building, floors: [newFloor("f1", "Neu", 0)] }, revision: plans.main.revision + 1 };
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(c.building?.floors[0].name, "Neu");
+    assert.notEqual(c.building, first);
+  } finally {
+    c.hostDisconnected();
+    (globalThis as { document?: unknown }).document = had;
+  }
+});

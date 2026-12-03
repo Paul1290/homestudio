@@ -3512,7 +3512,8 @@ export class Fp3dEditor extends LitElement {
     const floor = this.floor;
     const id = this._roofId;
     if (!floor || !id || !this.isAdmin) return;
-    const outline = floorOutline(floor.rooms, floor.walls ?? [], this._doc.settings.wall_exterior, this._doc.settings.wall_interior);
+    const [ext, int] = [this._doc.settings.wall_exterior, this._doc.settings.wall_interior];
+    const outline = floorOutline(floor.rooms, floor.walls ?? [], ext, int) ?? floorOutline(floor.rooms, floor.walls ?? [], ext, int, true);
     if (!outline) return;
     const points = outline.map(([x, z]) => [round(x), round(z)] as Vec2);
     this.updateRoofSection({ shape: "flat", points, ...polygonBox(points) });

@@ -1,5 +1,11 @@
 # Changelog
 
+## HomeStudio 0.3.14
+
+- Selectively ported NeonPlan 4.0.6 fixes: preserve unchanged plans on tablet wake (#1386), include the edges of polygonal flat roofs in wall clipping (#1389), and derive roof outlines over open-sided carports (#1390).
+- Preserve HomeStudio-specific roof footprint clipping, heating, and dashboard code.
+- Added exact Home Assistant 2026.12.0 import checks and focused roof/tablet regressions to the release pipeline. Full runtime compatibility is not yet demonstrated; the legacy upstream build and Python test jobs still need migration.
+
 All notable changes to NeonPlan 3D. The full notes in German and English are on the
 [releases page](https://github.com/Mastershort/neonplan3d/releases). Ideas and votes:
 [Discussions → Ideas](https://github.com/Mastershort/neonplan3d/discussions/categories/ideas).
