@@ -23,4 +23,8 @@ jobs:
         working-directory: frontend
       - run: node --test src/building-controller.test.ts
         working-directory: frontend
-      - run: node --input-type=module --check < custom_components/homestudio/frontend/homestudio.js
+      - run: node --test src/roof-sections.test.ts
+        working-directory: frontend
+      - run: |
+          for f in custom_components/homestudio/frontend/homestudio{,-editor,-3d}.js; do node --input-type=module --check < "$f"; done
+          node scripts/test-homestudio-roof-jumps.cjs
