@@ -17,3 +17,27 @@ assert.equal(hsHeatResolve([pipe],hsHeatCatalog(mainB,[{...other,building:buildi
 assert.equal(hsHeatResolve([pipe],hsHeatCatalog(mainB,[{...other,site:{...other.site,x:50}}]))[0].points[2].x,49.4);
 assert.ok(viewer.includes("this.siteThermalLayer=new Bu"));assert.ok(viewer.includes("this.siteThermalLayer?.dispose()"));assert.ok(main.includes("siteThermalPipes:hsHeatResolve"));
 console.log("Site thermal: stable cross-plan references, placement, elevations, missing/hidden building and renderer integration passed");
+
+/* Regression: Lit calls native HTMLElement.remove() when changing tabs.
+   The heat editor must never override that DOM lifecycle API. */
+const classCode=main.slice(main.indexOf("function hsHeatEditorClass()"),main.lastIndexOf("customElements.get('homestudio-heat-site')"));
+let detached=0,confirmCalls=0,saves=0;
+class NativeElement {isConnected=true;remove(){detached++;this.isConnected=false}}
+const HeatEditor=new Function("ne","se","confirm",classCode+";return hsHeatEditorClass()")(NativeElement,()=>null,()=>{confirmCalls++;return true});
+assert.equal(Object.hasOwn(HeatEditor.prototype,"remove"),false);
+const editor=new HeatEditor();editor.hass={user:{is_admin:true}};editor.buildings=new Map([["main",{settings:{homestudio_site_thermal:[pipe]}}]]);editor.saveNetwork=async()=>{saves++};
+editor.remove();assert.equal(detached,1);assert.equal(confirmCalls,0);assert.equal(saves,0);
+const {hsHeatWrite}=new Function(code+";return {hsHeatWrite}")();
+(async()=>{
+ await editor.deletePipe(pipe);assert.equal(confirmCalls,0);
+ editor.isConnected=true;await editor.deletePipe(undefined);assert.equal(confirmCalls,0);
+ await editor.deletePipe({id:"missing"});assert.equal(confirmCalls,0);
+ await editor.deletePipe(pipe);assert.equal(confirmCalls,1);assert.equal(saves,1);
+ let attempt=0,rev=10,building={settings:{homestudio_site_thermal:[pipe]},floors:[]};
+ await hsHeatWrite({read:async()=>({building,revision:rev}),write:async(updated,revision)=>{attempt++;assert.equal(revision,rev);if(attempt===1){rev++;building={...building,floors:[{id:"unrelated"}]};throw {code:"stale_plan"}}assert.deepEqual(updated.floors,[{id:"unrelated"}]);building=updated},old:[pipe],next:[],refresh:async()=>{}});
+ assert.equal(attempt,2);assert.deepEqual(building.settings.homestudio_site_thermal,[]);
+ let writes=0,refreshes=0;
+ await assert.rejects(hsHeatWrite({read:async()=>({building,revision:rev}),write:async()=>writes++,old:[pipe],next:[],refresh:async()=>refreshes++}),/inzwischen geändert/);
+ assert.equal(writes,0);assert.equal(refreshes,1);
+ console.log("Site thermal regression: native removal, deliberate deletion, revision retry and conflict protection passed");
+})().catch(err=>{console.error(err);process.exitCode=1});
