@@ -1,5 +1,12 @@
 # Changelog
 
+## HomeStudio 0.3.16
+
+- Disable the inherited telemetry invitation, diagnostics settings and browser collector.
+- Replace remaining NeonPlan product labels in the main, editor and card-editor interfaces; route issue links to HomeStudio.
+- Keep floor openings cut while omitting the artificial vertical frame and bright edge lines.
+- Keep the existing compiled roof, heating and dashboard changes and refresh the frontend bundle URLs.
+
 ## HomeStudio 0.3.14
 
 - Selectively ported NeonPlan 4.0.6 fixes: preserve unchanged plans on tablet wake (#1386), include the edges of polygonal flat roofs in wall clipping (#1389), and derive roof outlines over open-sided carports (#1390).

@@ -292,7 +292,6 @@ export function buildFloorGeometry(
   // ---------------------------------------------------------------- floors (with stair holes)
   const floorBuf = new GeoBuffer(true, true);
   const roomTris: FloorGeometry["roomTris"] = [];
-  const holeLines = new LineBuffer();
   const cutHoles: Vec2[][] = [];
   for (const room of floor.rooms) {
     if (room.points.length < 3) continue;
@@ -333,17 +332,7 @@ export function buildFloorGeometry(
       }
     };
     sides(poly);
-    for (const h of inside) {
-      // the hole's inner faces look into the hole
-      sides([...ccw(h)].reverse());
-      for (let i = 0; i < h.length; i++) {
-        const a = h[i];
-        const b = h[(i + 1) % h.length];
-        // a bright rim like the walls' tops, so the opening reads from above
-        holeLines.seg([a[0], 0.006, a[1]], [b[0], 0.006, b[1]], EDGE_TOP);
-        holeLines.seg([a[0], -SLAB, a[1]], [b[0], -SLAB, b[1]], EDGE_SOFT);
-      }
-    }
+    // HomeStudio: leave the cut open without a synthetic vertical rim or outline.
   }
 
   // ---------------------------------------------------------------- buckets and openings
@@ -616,9 +605,6 @@ export function buildFloorGeometry(
   const points = walls.flatMap((w) => w.footprint);
   const outline = outlineOf(walls, points);
   const lines = new LineBuffer();
-  lines.p.push(...holeLines.p);
-  lines.c.push(...holeLines.c);
-  lines.f.push(...holeLines.f);
   const spansOf = (w: Wall, keep: (sp: Span) => boolean) => (spans.get(w) ?? []).filter(keep);
   // a wall end an opening reaches stands open below the opening's top: its end face draws no base, cut or corner
   // lines there (#1158)

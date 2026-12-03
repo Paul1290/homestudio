@@ -144,15 +144,8 @@ export function watchDiagnostics(cb: (on: boolean) => void): () => void {
 }
 
 /** Learn once per page whether the reports are on (one local websocket call; nothing else while off). */
-export function initDiagnostics(hass: HomeAssistant): void {
-  hassRef = hass;
-  if (checked) return;
-  checked = true;
-  window.addEventListener(DIAGNOSTICS_EVENT, (e) => {
-    const on = !!(e as CustomEvent<{ enabled?: boolean }>).detail?.enabled;
-    setActive(on);
-  });
-  void push();
+export function initDiagnostics(_hass: HomeAssistant): void {
+  // HomeStudio does not activate the upstream collector.
 }
 
 /** Count that a view was opened ("3d", "editor", "extensions", "card", "walk"). */

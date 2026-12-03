@@ -50,6 +50,8 @@ export function projectionOn(): boolean {
 
 /** Whether an add-on may be shown and advertised: released, or unlocked, or the lab switch is on. */
 export function released(feature: Gated): boolean {
+  // Upstream diagnostic reports are not part of HomeStudio.
+  if ((feature as string) === "diagnostics") return false;
   return !UNRELEASED.includes(feature) || (feature !== "diagnostics" && feature !== "locate" && feature !== "room_bar" && hasFeature(feature)) || labOn();
 }
 

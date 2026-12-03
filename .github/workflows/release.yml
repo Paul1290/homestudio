@@ -52,6 +52,7 @@ jobs:
             node --input-type=module --check < "$file"
           done
           node scripts/test-homestudio-roof-jumps.cjs
+          node scripts/test-homestudio-cleanup.cjs
           cd custom_components/homestudio
           find . -name '__pycache__' -prune -o -type f -print | sed 's|^\./||' | sort > /tmp/files
           zip -q -X ../../homestudio.zip -@ < /tmp/files
