@@ -97,3 +97,39 @@ const addDevice=new Function("Me","Et","Or","$t","_i","j","co","lo","en","Ue","T
 for(const kind of Object.keys(hsThermalKinds).filter(k=>k!=="storage")){const context={group:new Group(),tanks:[],tube(){}};addDevice.call(context,{...tank(kind,0,0),...hsThermalKinds[kind],kind,pitch:30});assert.equal(context.tanks.length,1);assert.equal(context.tanks[0].badges.length,3);assert.ok(context.group.children[0].children[0].children.length>0,kind)}
 assert.ok(viewer.includes("thermalOcclusion(){"));
 console.log("Thermal v0.3.22: heater models, roof placement, cross-view connectors and entity domain filtering passed");
+
+// v0.3.23: select both local endpoints before routing, preserve free waypoints and prevent self-connections.
+const draftStart=ed.indexOf("thermalDraftPoints(){"),draftEnd=ed.indexOf("renderThermalPlan(e){",draftStart);
+const draftMethods=new Function("Un","Z","return ({"+ed.slice(draftStart,draftEnd)+"})")(ep.Un,()=> "new-pipe");
+const localThermal={tanks:[rt,{...rt,id:"other",x:5}],pipes:[]};
+const localEditor={...draftMethods,isAdmin:true,_doc:{settings:{}},floor:{thermal:localThermal},_thermalAction:"pipe",_thermalDraft:[],_thermalEnd:null,_thermalRole:"return",thermalChange(fn){fn(localThermal)}};
+localEditor.thermalChooseEndpoint("from","same:r");localEditor.thermalChooseEndpoint("to","other:r");
+assert.equal(localEditor.thermalDraftPoints().length,2);
+assert.equal(localThermal.pipes.length,0,"Selecting an endpoint must not auto-save");
+localEditor._thermalDraft.push({x:2.31,y:.17,z:3.14});
+localEditor.thermalChooseEndpoint("to","same:r");assert.equal(localEditor._thermalEnd.port,"other:r");
+localEditor.thermalChooseEndpoint("from","same:s");assert.equal(localEditor._thermalDraft[0].port,"same:s");
+localEditor.finishThermalPipe();assert.equal(localThermal.pipes.length,1);assert.equal(localThermal.pipes[0].role,"return");
+assert.deepEqual(localThermal.pipes[0].points.map(p=>p.port??p),["same:s",{x:2.31,y:.17,z:3.14},"other:r"]);
+assert.equal(localEditor._thermalEnd,null);
+assert.ok(ed.includes("Startanschluss")&&ed.includes("Zielanschluss"));
+assert.ok(main.includes('["x","X (m)"],["z","Z (m)"],["y","Höhe Y (m)"]'));
+
+// Match the solid wall shader's actual standing/glass masks in the ray-based badge occlusion check.
+let intersections=[];
+class MockRay {set(){} intersectObjects(){return intersections}}
+const occStart=viewer.indexOf("thermalOcclusion(){"),occEnd=viewer.indexOf("rayAt(t,e){",occStart);
+const occlusion=new Function("Ws","return ({"+viewer.slice(occStart,occEnd)+"}).thermalOcclusion")(MockRay);
+let foldValue=0;
+const wall={visible:true,geometry:{getAttribute:()=>({getX:()=>foldValue})}},slab={visible:true};
+const floor={wallMesh:wall,floorMesh:slab,group:{visible:true},o:1,geo:{},mask:{standing:{value:65535},glass:{value:1}}};
+const occlusionContext={thermalMode:"on",thermalLayers:new Map([["test",{}]]),floors:[floor],camera:{position:{}},root:{updateMatrixWorld(){}}};
+const pt={clone:()=>({sub(){return this},length:()=>10,normalize(){return this}})};
+const hit={object:wall,face:{a:0},faceIndex:0};
+const isHidden=occlusion.call(occlusionContext);
+intersections=[hit];assert.equal(isHidden(pt),false,"Glass front wall must not hide a badge");
+foldValue=1;assert.equal(isHidden(pt),true,"Opaque wall must still hide a badge");
+foldValue=32;assert.equal(isHidden(pt),false,"Lower glass wall must not hide a badge");
+foldValue=33;assert.equal(isHidden(pt),true,"Opaque lower wall must hide a badge");
+foldValue=0;intersections=[hit,{object:slab}];assert.equal(isHidden(pt),true,"Opaque slab behind glass still blocks");
+console.log("Thermal v0.3.23: explicit local endpoints, precise coordinates and glass-aware badge occlusion passed");
