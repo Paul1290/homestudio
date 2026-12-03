@@ -222,12 +222,18 @@ export function buildFloorGeometry(
   const { walls, open: openRooms } = generateWalls(floor.rooms, { exterior: wallExterior, interior: wallInterior }, floor.walls ?? []);
   // the top of a wall at a point: its own height (a sloping wall's at that point; under a dormer up to where the
   // dormer's front starts, #1156), or the roof above when lower
-  const topAt = (x: number, z: number, H: number, wall?: Wall): number => {
+  const rawTopAt = (x: number, z: number, H: number, wall?: Wall): number => {
     let own = wall?.slope ? Math.min(H, slopeTop(wall.slope, x, z)) : H;
     const up = roofRise && roofUnder && !wall?.slope ? roofRise(x, z, H) : null;
     if (up !== null && up > own) own = up;
     const r = roofUnder ? roofUnder(x, z) : null;
     return r === null ? own : Math.max(0.05, Math.min(own, r));
+  };
+  // Resolve a parallel dormer boundary across the wall thickness for both mesh and outline.
+  const topAt = (x: number, z: number, H: number, wall?: Wall): number => {
+    const own = rawTopAt(x, z, H, wall);
+    if (!roofRise || !roofUnder || !wall || wall.slope) return own;
+    return dormerWallTop(wall, x, z, own, (px, pz) => rawTopAt(px, pz, H, wall), topJump);
   };
   // the highest a wall rises anywhere under a dormer (#1156): its pieces reach up to there, the roof cuts them
   const reachOf = (wall: Wall, H: number): number => {
@@ -1065,6 +1071,30 @@ export function packStairHole(f: Furniture, item: PackItem): Vec2[][] {
     out.push(f.mirror ? ring.reverse() : ring);
   }
   return out.length ? out : [furnitureFootprint(f)];
+}
+
+/** A wall along a dormer boundary ends at the dormer's upper envelope on both faces. Continuous slopes and transverse cuts remain unchanged. */
+export function dormerWallTop(wall: Pick<Wall, "a" | "b" | "left" | "right" | "slope">, x: number, z: number, own: number, raw: (x: number, z: number) => number, jump: typeof topJump): number {
+  const dx=wall.b[0]-wall.a[0],dz=wall.b[1]-wall.a[1],len=Math.hypot(dx,dz);
+  const width=wall.left+wall.right;
+  if(len<0.08||width<0.025||wall.slope)return own;
+  const ax=dx/len,az=dz/len,nx=-az,nz=ax;
+  const t=(x-wall.a[0])*ax+(z-wall.a[1])*az;
+  if(t<-.01||t>len+.01)return own;
+  const probe=(s: number)=>{
+    const at=(k: number)=>raw(wall.a[0]+ax*s+nx*(k*width-wall.right),wall.a[1]+az*s+nz*(k*width-wall.right));
+    const a=at(0.0001),b=at(0.9999);
+    if(Math.abs(a-b)<0.06)return null;
+    const j=jump(at,0.0001,0.9999,0.05,width);
+    return j?{edge:(j[0]+j[1])/2,high:Math.max(a,b),side:b>a?1:-1}:null;
+  };
+  const here=probe(t);
+  if(!here||here.high<=own+0.001)return own;
+  const step=Math.min(0.06,len/4);
+  // Only a roof boundary running along the wall may be reconciled, not one crossing its length.
+  const neighbors=[t-step,t+step].filter(s=>s>=0&&s<=len);
+  if(!neighbors.some(s=>{const p=probe(s);return p&&p.side===here.side&&Math.abs(p.edge-here.edge)*width<0.008;}))return own;
+  return here.high;
 }
 
 type RoofJumpSeam = { nx: number; nz: number; d: number; sign: number };
