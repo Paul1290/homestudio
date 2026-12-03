@@ -6,6 +6,7 @@ on:
     paths:
       - custom_components/homestudio/manifest.json
       - scripts/test-homestudio-*.cjs
+      - frontend/test-heat-editor.mjs
       - .github/workflows/release.yml
   workflow_dispatch:
   release:
