@@ -1,0 +1,33 @@
+import {createServer} from "node:http";
+import {readFileSync,existsSync} from "node:fs";
+import {resolve,extname} from "node:path";
+import assert from "node:assert/strict";
+import puppeteer from "puppeteer-core";
+const root=resolve(import.meta.dirname,"..");
+const server=createServer((req,res)=>{
+ try{
+ const p=resolve(root,"."+new URL(req.url,"http://localhost").pathname);
+ if(!p.startsWith(root+"/"))return res.writeHead(403).end();
+ let content=readFileSync(p);
+ if(p.endsWith("/preview/index.html"))content=content.toString().replaceAll("neonplan3d","homestudio").replaceAll("fp3d-","hs3d-");
+ res.writeHead(200,{"content-type":({".html":"text/html",".js":"text/javascript",".json":"application/json",".woff2":"font/woff2"})[extname(p)]??"application/octet-stream"}).end(content);
+ }catch{res.writeHead(404).end()}
+});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));
+const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||["/usr/bin/google-chrome","/usr/bin/chromium"].find(existsSync),headless:true,args:["--no-sandbox","--use-angle=swiftshader","--enable-unsafe-swiftshader","--ignore-gpu-blocklist"]});
+try{
+ const page=await browser.newPage();await page.setViewport({width:1500,height:900});
+ const errors=[];page.on("pageerror",e=>{errors.push(e.stack??String(e));console.log("BROWSER ERROR",e.stack??String(e))});page.on("console",m=>{if(m.type()==="error")console.log("CONSOLE",m.text())});
+ await page.goto("http://127.0.0.1:"+server.address().port+"/preview/index.html?plans",{waitUntil:"domcontentloaded"});
+ await page.waitForFunction(()=>window.fp3dPanel?.data?.building,{timeout:20000});
+ await page.evaluate(()=>{window.fp3dPanel.setMode("heat")});
+ await page.waitForFunction(()=>window.fp3dPanel.shadowRoot.querySelector("homestudio-heat-site")?.openBuilding);
+ await page.evaluate(()=>{const p=window.fp3dPanel;const other=p.data.plans.find(x=>x.id!=="main");p.shadowRoot.querySelector("homestudio-heat-site").openBuilding(other?.id??"main")});
+ await page.waitForFunction(()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");return e?.shadowRoot?.querySelector(".hs3d-editor")},{timeout:20000});
+ const state=await page.evaluate(async()=>{const p=window.fp3dPanel,e=p.shadowRoot.querySelector("hs3d-editor");await e.updateComplete;return {text:e.shadowRoot.textContent.includes("Wärmestudio"),width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height,plan:p.data.planId,heat:e.heatStudio}});
+ console.log("HEAT EDITOR",JSON.stringify(state));assert.ok(state.text&&state.width>100&&state.height>100&&state.heat);
+ await page.evaluate(async()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");e._thermalAction="pipe";await e.updateComplete});
+ assert.ok(await page.evaluate(()=>window.fp3dPanel.shadowRoot.querySelector("hs3d-editor").shadowRoot.textContent.includes("Startanschluss")));
+ assert.deepEqual(errors,[]);
+ console.log("Browser thermal editor navigation and pipe form passed");
+}finally{await browser.close();server.close()}
