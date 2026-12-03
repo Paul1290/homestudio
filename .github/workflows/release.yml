@@ -53,6 +53,7 @@ jobs:
           done
           node scripts/test-homestudio-roof-jumps.cjs
           node scripts/test-homestudio-cleanup.cjs
+          node scripts/test-homestudio-site-thermal.cjs
           cd custom_components/homestudio
           find . -name '__pycache__' -prune -o -type f -print | sed 's|^\./||' | sort > /tmp/files
           zip -q -X ../../homestudio.zip -@ < /tmp/files

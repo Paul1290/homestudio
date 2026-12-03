@@ -928,8 +928,29 @@ SURROUNDINGS_SCHEMA = vol.Schema(
     }
 )
 
+# Cross-building heating pipes live only on the main plan. Endpoints are stable
+# references, not copies of tanks or guessed coordinates.
+_SITE_THERMAL_REF = vol.Schema({vol.Required(k): _ID for k in ("plan", "floor", "tank", "port")})
+_SITE_THERMAL_WAYPOINT = vol.Schema({vol.Required(k): _THERMAL_POS for k in ("x", "y", "z")})
+
+def _site_thermal_points(value):
+    points = vol.All([vol.Any(_SITE_THERMAL_REF, _SITE_THERMAL_WAYPOINT)], vol.Length(min=2, max=256))(value)
+    if "plan" not in points[0] or "plan" not in points[-1] or points[0] == points[-1] or any("plan" in p for p in points[1:-1]):
+        raise vol.Invalid("Two distinct tank ports must be the endpoints")
+    return points
+
+_SITE_THERMAL_PIPE = vol.Schema({
+    vol.Required("id"): _ID,
+    vol.Required("name"): vol.All(str, vol.Length(max=120)),
+    vol.Required("role"): _THERMAL_ROLE,
+    vol.Required("diameter"): _THERMAL_DIAM,
+    vol.Required("entity"): _THERMAL_ENTITY,
+    vol.Required("points"): _site_thermal_points,
+})
+
 SETTINGS_SCHEMA = vol.Schema(
     {
+        vol.Optional("homestudio_site_thermal"): vol.All([_SITE_THERMAL_PIPE], vol.Length(max=300)),
         vol.Required("wall_exterior"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=1)),
         vol.Required("wall_interior"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=1)),
         vol.Required("grid"): vol.All(vol.Coerce(float), vol.Range(min=0.01, max=1)),
