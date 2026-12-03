@@ -34,9 +34,9 @@ try{
  const pipe={id:"test-pipe",name:"Test Rohr",role:"supply",diameter:.032,entity:"",points:[{x:1,y:.3,z:1},{x:3,y:.3,z:1}],attachments:[]};
  e.thermalChange(t=>{t.tanks.push(tank);t.pipes.push(pipe)});
  e._thermalAction="select";e._thermalSelected=pipe.id;await e.updateComplete;
- const add=[...e.shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Punkt danach einfügen"));if(!add)throw Error("No add point button");add.click();await e.updateComplete;
+ const add=[...e.shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Punkt danach einfügen")&&!b.disabled);if(!add)throw Error("No enabled add point button");add.click();await e.updateComplete;await new Promise(r=>requestAnimationFrame(r));await e.updateComplete;
  const points=e.floor.thermal.pipes.find(p=>p.id===pipe.id).points;const added=points.length===3&&points[1].x===2;
- const remove=[...e.shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Punkt entfernen")&&!b.disabled);if(!remove)throw Error("No remove point button");remove.click();await e.updateComplete;
+ const remove=[...e.shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Punkt entfernen")&&!b.disabled);if(!remove)throw Error("No remove point button: "+JSON.stringify({points,selected:e._thermalSelected,admin:e.isAdmin,buttons:[...e.shadowRoot.querySelectorAll("button")].filter(b=>b.textContent.includes("Punkt")).map(b=>[b.textContent,b.disabled])}));remove.click();await e.updateComplete;await new Promise(r=>requestAnimationFrame(r));await e.updateComplete;
  const removed=e.floor.thermal.pipes.find(p=>p.id===pipe.id).points.length===2;
  e._thermalSelected=tank.id;await e.updateComplete;
  return {added,removed,card:e.shadowRoot.textContent.includes("Spreizung ΔT anzeigen")};
