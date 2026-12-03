@@ -133,3 +133,6 @@ foldValue=32;assert.equal(isHidden(pt),false,"Lower glass wall must not hide a b
 foldValue=33;assert.equal(isHidden(pt),true,"Opaque lower wall must hide a badge");
 foldValue=0;intersections=[hit,{object:slab}];assert.equal(isHidden(pt),true,"Opaque slab behind glass still blocks");
 console.log("Thermal v0.3.23: explicit local endpoints, precise coordinates and glass-aware badge occlusion passed");
+
+assert.ok(!ed.includes("this._thermalDraftPoints("),"Thermal rendering must call thermalDraftPoints without a leading underscore");
+assert.ok(ed.includes("this.thermalDraftPoints().length?T`<polyline"));

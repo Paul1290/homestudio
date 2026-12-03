@@ -33,6 +33,9 @@ jobs:
       - name: Regression tests for tablet wake and roof geometry
         run: node --test src/building-controller.test.ts src/roof-sections.test.ts
         working-directory: frontend
+      - name: Browser regression test for entering building heat editor
+        run: node test-heat-editor.mjs
+        working-directory: frontend
       - name: Home Assistant 2026.12.0 import smoke check
         run: |
           docker run --rm --entrypoint python -v "$PWD:/config:ro" -w /config ghcr.io/home-assistant/home-assistant:2026.12.0 -c 'from homeassistant.const import __version__; assert __version__ == "2026.12.0", __version__; import custom_components.homestudio; import custom_components.homestudio.config_flow; import custom_components.homestudio.websocket; import custom_components.homestudio.dashboard; print("HA", __version__, "HomeStudio imports OK")'
