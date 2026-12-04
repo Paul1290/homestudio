@@ -2,6 +2,7 @@
 
 import { build, context } from "esbuild";
 import { createHash } from "node:crypto";
+import { resolve as resolvePath } from "node:path";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 
 const out = "../custom_components/neonplan3d/frontend";
@@ -28,7 +29,24 @@ const langHash = createHash("sha256")
   .update(LANGS.map((l) => (existsSync(`lang/${l}.json`) ? readFileSync(`lang/${l}.json`, "utf8").replace(/\r\n/g, "\n") : "")).join("\n"))
   .digest("hex")
   .slice(0, 12);
-const cardEditorConfig = { ...common, entryPoints: ["src/card-editor.ts"], outfile: `${out}/neonplan3d-card-editor.js`, define: { __FP3D_LANG_HASH__: JSON.stringify(langHash) } };
+// Share the main HomeStudio bundle's translations with the two lazy editors.
+const I18N = resolvePath("src/i18n.ts");
+const I18N_EXPORTS = ["languageCode", "languageReady", "loadLanguage", "addTexts", "translate", "formatNumber"];
+const sharedI18n = {
+  name: "homestudio-shared-i18n",
+  setup(b) {
+    b.onResolve({ filter: /(^|[\\/])i18n\.ts$/ }, (args) => (resolvePath(args.resolveDir, args.path) === I18N ? { path: "i18n", namespace: "hs-shared" } : undefined));
+    b.onLoad({ filter: /.*/, namespace: "hs-shared" }, () => ({
+      loader: "js",
+      contents: [
+        "const m = () => globalThis.__homeStudioI18n || (() => { throw new Error('HomeStudio: main bundle must load before editor'); })();",
+        "export const EXTRA_LANGUAGES = m().EXTRA_LANGUAGES;",
+        ...I18N_EXPORTS.map((n) => `export const ${n} = (...a) => m().${n}(...a);`),
+      ].join("\n"),
+    }));
+  },
+};
+const cardEditorConfig = { ...common, entryPoints: ["src/card-editor.ts"], outfile: `${out}/neonplan3d-card-editor.js`, define: { __FP3D_LANG_HASH__: JSON.stringify(langHash) }, plugins: [sharedI18n] };
 const version = JSON.parse(readFileSync("../custom_components/neonplan3d/manifest.json", "utf8")).version;
 // the editor is only needed by admins who open it, so it is a bundle of its own as well
 // (it draws furniture previews with the 3D bundle, so it knows that bundle's hash too; card templates use the card editor)
@@ -36,6 +54,7 @@ const editorConfig = (viewerHash, locateHash, cardEditorHash, osmHash) => ({
   ...common,
   entryPoints: ["src/components/editor.ts"],
   outfile: `${out}/neonplan3d-editor.js`,
+  plugins: [sharedI18n],
   define: {
     __FP3D_VIEWER_HASH__: JSON.stringify(viewerHash),
     __FP3D_LANG_HASH__: JSON.stringify(langHash),

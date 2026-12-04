@@ -1,5 +1,12 @@
 # Changelog
 
+## HomeStudio 0.3.31
+
+- Native stair configurator on straight/U stairs in the furniture editor: straight, L and U with landing, spiral; adjustable riser count, turn, dimensions, rotation and mirror. Live model preview with 45-degree rotation and fit-to-next-floor action.
+- Automatically cut the floor above when the stair reaches it; legacy unconfigured stairs retain their geometry. L-stair and spiral use shape-specific openings; U uses its overall footprint.
+- Share identical German/English dictionaries and language loading in the main, editor and card-editor bundles, with a HomeStudio-specific namespace. Removed roughly 145 KB from each lazy editor before stair additions.
+- Include shipped-bundle and browser regression tests. This is a visualization feature, not structural stair planning. Separate furniture workshop/shared templates and free-form winders are not included.
+
 ## HomeStudio 0.3.30
 
 - Backport NeonPlan 4.0.7 roof decoration fix (#1315): snow, decorative roof lights and their halo now fade with the roof.

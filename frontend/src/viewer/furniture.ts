@@ -4,6 +4,7 @@
 // buffer and a soft contact shadow into the shadow layer, so furniture adds no draw calls.
 
 import { Color } from "three";
+import { hsStairLayout, type StairLayout } from "../stairs.ts";
 import type { Furniture, Vec2 } from "../model.ts";
 import { builtinBase, gangsOf, stairsULayout, POOL_VALVE_Y } from "../model.ts";
 import { adventCandles, isRobotVacuum, mountBase, packItem, packMotion, packMovingPart, packRobotCentre, packRobotPart, packScreen, packSpinAxis, type PackItem, type PackMotion, type PackPart } from "../packs.ts";
@@ -125,6 +126,12 @@ class Builder {
     const poly = [this.tf(x0, z0), this.tf(x0, z1), this.tf(x1, z1), this.tf(x1, z0)];
     pushPrism(this.buf, ccw(poly), y0, y1, side, top, { aoFrom: 0, bottom: y0 > 0.05 });
     if (edges) this.outline(poly, y0, y1, edges);
+  }
+
+  stairTread(poly: Vec2[], y0: number, y1: number): void {
+    const points=ccw(poly.map(([x,z])=>this.tf(x,z)));
+    pushPrism(this.buf,points,y0,y1,C.wood,C.woodTop,{aoFrom:0,bottom:y0>0.05});
+    for(let i=0;i<points.length;i++) this.line(points[i],points[(i+1)%points.length],y1,y1,EDGE_FURN);
   }
 
   /** A box whose top face is the rectangle `t` (sloped sides): hoods, windscreens, tapered shades. */
@@ -1019,6 +1026,21 @@ function rug(b: Builder, w: number, d: number): void {
   }
 }
 
+function hsDrawStair(b: Builder, layout: StairLayout): void {
+  if(layout.post>0)b.cyl(0,0,layout.post,0,layout.treads.at(-1)!.y,C.metal,C.metal,16);
+  let last: [number,number,number] | null=null;
+  for(let i=0;i<layout.treads.length;i++){
+    const step=layout.treads[i],y=step.y;
+    b.stairTread(step.poly,Math.max(0,y-Math.min(.08,layout.rise*.6)),y);
+    if(step.rail && i<layout.treads.length-3){
+      const [x,z]=step.rail;
+      b.seg(x,y,z,x,y+.9,z,EDGE_FAINT);
+      if(last && Math.hypot(last[0]-x,last[2]-z)<1.2)b.seg(last[0],last[1],last[2],x,y+.9,z,EDGE_GLOW);
+      last=[x,y+.9,z];
+    }
+  }
+}
+
 /** Straight stair rising towards -z (the back), with a handrail on the +x side. */
 function stairs(b: Builder, w: number, d: number, h: number): void {
   const n = Math.max(3, Math.round(h / 0.18));
@@ -1798,11 +1820,13 @@ function buildModel(buf: GeoBuffer, lines: LineBuffer, shadow: GeoBuffer, f: Fur
       rug(b, w, d);
       return; // flat, no contact shadow
     case "stairs":
-      stairs(b, w, d, h);
+    case "stairs_u": {
+      const layout=hsStairLayout(f.type,w,d,h,f.variant);
+      if(layout) hsDrawStair(b,layout);
+      else if(f.type==="stairs_u") stairsU(b,w,d,h);
+      else stairs(b,w,d,h);
       break;
-    case "stairs_u":
-      stairsU(b, w, d, h);
-      break;
+    }
     case "stairwell":
       return; // only a hole in the floor (see stairHoles in build.ts), nothing to draw
     case "sideboard":

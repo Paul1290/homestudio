@@ -23,9 +23,11 @@ jobs:
         working-directory: frontend
       - run: node --test src/building-controller.test.ts
         working-directory: frontend
-      - run: node --test src/roof-sections.test.ts
+      - run: node --test src/roof-sections.test.ts src/stairs.test.ts
         working-directory: frontend
       - run: |
-          for f in custom_components/homestudio/frontend/homestudio{,-editor,-3d}.js; do node --input-type=module --check < "$f"; done
+          for f in custom_components/homestudio/frontend/homestudio{,-editor,-3d,-card-editor}.js; do node --input-type=module --check < "$f"; done
           node scripts/test-homestudio-roof-jumps.cjs
           node scripts/test-homestudio-roof-decoration.cjs
+          node scripts/test-homestudio-i18n.cjs
+          node scripts/test-homestudio-stairs.cjs

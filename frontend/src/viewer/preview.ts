@@ -73,6 +73,7 @@ export interface PreviewItem {
   d: number;
   h: number;
   variant?: string | null;
+  mirror?: boolean;
   /** Lamp model for lamp types (they are drawn by the lamp code, lit). */
   lamp?: LampModel | null;
 }
@@ -88,15 +89,15 @@ function buildModel(item: PreviewItem, rotation = 0): { buf: GeoBuffer; lines: L
     // hanging lamps hang from a ceiling just above them
     pushLampModel(buf, { x: 0, z: 0, size: [item.w, item.d, item.h], base: 0, rotation, variant: item.variant ?? null, lamp: item.lamp }, Math.max(item.h + 0.15, 0.6), 0xffb547);
   } else {
-    const f: Furniture = { id: "preview", type: item.type, x: 0, z: 0, rotation, w: item.w, d: item.d, h: item.h, variant: item.variant ?? null, entity: null, power: null };
+    const f: Furniture = { id: "preview", type: item.type, x: 0, z: 0, rotation, w: item.w, d: item.d, h: item.h, variant: item.variant ?? null, mirror: item.mirror, entity: null, power: null };
     pushFurniture(buf, lines, new GeoBuffer(), f, 0, true);
   }
   return { buf, lines };
 }
 
 /** PNG data URL of an item (cached per type and size); `packs` are needed for pack furniture. */
-export function furniturePreview(item: PreviewItem, size = 180, packs?: FurniturePack[], brightness = 1.3): string {
-  const key = `${item.type}|${item.w}|${item.d}|${item.h}|${item.variant ?? ""}|${size}|${brightness}`;
+export function furniturePreview(item: PreviewItem, size = 180, packs?: FurniturePack[], brightness = 1.3, rotation = 0): string {
+  const key = `${item.type}|${item.w}|${item.d}|${item.h}|${item.variant ?? ""}|${size}|${brightness}|${rotation}|${!!item.mirror}`;
   const hit = cache.get(key);
   if (hit) return hit;
   if (packs) setPacks(packs);
@@ -106,7 +107,7 @@ export function furniturePreview(item: PreviewItem, size = 180, packs?: Furnitur
   renderer.setSize(size, size, false);
   renderer.setClearColor(0x000000, 0);
 
-  const { buf, lines } = buildModel(item);
+  const { buf, lines } = buildModel(item,rotation);
   const scene = new Scene();
   // the neon palette is made for a dark room: pictures get a little more light and brighter edges
   const mesh = new Mesh(buf.geometry(), new MeshBasicMaterial({ vertexColors: true, color: new Color(brightness, brightness, brightness) }));
