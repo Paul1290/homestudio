@@ -116,6 +116,7 @@ _LAYOUT = vol.Schema({
     vol.Required("pages"): vol.All([_PAGE], vol.Length(min=1, max=20)),
     vol.Required("startPageId"): _ID,
     vol.Optional("displayLayout"): vol.In(["desktop", "tablet", "phone", "auto"]),
+    vol.Optional("kiosk"): bool,
     vol.Optional("background"): vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$")),
 })
 
