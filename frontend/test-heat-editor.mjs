@@ -42,6 +42,22 @@ try{
  return {added,removed,card:e.shadowRoot.textContent.includes("Spreizung ΔT anzeigen"),width:e.shadowRoot.textContent.includes("Kartenbreite (%)"),status:e.shadowRoot.textContent.includes("Symbol oben rechts")};
  });
  assert.deepEqual(result,{added:true,removed:true,card:true,width:true,status:true});
+ // Switch back to the ordinary editor and configure a native spiral stair.
+ await page.evaluate(()=>window.fp3dPanel.setMode("editor"));
+ await page.waitForFunction(()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");return e?.floor&&!e.heatStudio},{timeout:20000});
+ await page.evaluate(async()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");e._tool="furniture";e.addFurniture("stairs");await e.updateComplete;});
+ await page.waitForFunction(()=>window.fp3dPanel.shadowRoot.querySelector("hs3d-editor")?.shadowRoot?.querySelector(".hs3d-stair-config select"),{timeout:20000});
+ await page.evaluate(()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor"),s=e.shadowRoot.querySelector(".hs3d-stair-config select");s.value="spiral";s.dispatchEvent(new Event("change",{bubbles:true}));});
+ await page.waitForFunction(()=>window.fp3dPanel.shadowRoot.querySelector("hs3d-editor")?.furnitureItem?.variant?.startsWith("hs-stair:spiral:"),{timeout:10000});
+ await page.waitForFunction(()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");return e?.shadowRoot?.querySelector(".hs3d-stair-config img")?.src?.startsWith("data:image/")},{timeout:20000});
+ const stair=await page.evaluate(()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");return {variant:e.furnitureItem.variant,w:e.furnitureItem.w,d:e.furnitureItem.d}});
+ assert.ok(stair.variant.startsWith("hs-stair:spiral:")&&stair.w===stair.d);
+ await page.evaluate(()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");const input=e.shadowRoot.querySelector(".hs3d-stair-config input[type=number]");input.value="18";input.dispatchEvent(new Event("change",{bubbles:true}));});
+ await page.waitForFunction(()=>window.fp3dPanel.shadowRoot.querySelector("hs3d-editor")?.furnitureItem?.variant==="hs-stair:spiral:18:360");
+ // Open the card editor through Home Assistant's actual lazy loader.
+ const shared=await page.evaluate(async()=>{const p=window.fp3dPanel;const c=await customElements.get("homestudio-card").getConfigElement();c.hass=p.hass;c.setConfig({type:"custom:homestudio-card"});document.body.append(c);await c.updateComplete;const result={translated:window.__homeStudioI18n.translate({language:"de"},"all_floors")==="Alle Etagen",card:!!c.shadowRoot?.textContent?.trim()};c.remove();return result;});
+ assert.deepEqual(shared,{translated:true,card:true});
+ console.log("Browser stair configurator, spiral preview and shared card-editor translations passed");
  assert.deepEqual(errors,[]);
  console.log("Browser thermal editor navigation and pipe form passed");
 }finally{await browser.close();server.close()}

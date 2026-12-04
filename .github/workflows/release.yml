@@ -32,7 +32,7 @@ jobs:
       - run: npm ci
         working-directory: frontend
       - name: Regression tests for tablet wake and roof geometry
-        run: node --test src/building-controller.test.ts src/roof-sections.test.ts
+        run: node --test src/building-controller.test.ts src/roof-sections.test.ts src/stairs.test.ts
         working-directory: frontend
       - name: Browser regression test for entering building heat editor
         run: node test-heat-editor.mjs
@@ -55,11 +55,13 @@ jobs:
             echo "Release already packaged"
             exit 0
           fi
-          for file in custom_components/homestudio/frontend/homestudio{,-editor,-3d}.js; do
+          for file in custom_components/homestudio/frontend/homestudio{,-editor,-3d,-card-editor}.js; do
             node --input-type=module --check < "$file"
           done
           node scripts/test-homestudio-roof-jumps.cjs
           node scripts/test-homestudio-roof-decoration.cjs
+          node scripts/test-homestudio-i18n.cjs
+          node scripts/test-homestudio-stairs.cjs
           node scripts/test-homestudio-cleanup.cjs
           node scripts/test-homestudio-site-thermal.cjs
           cd custom_components/homestudio

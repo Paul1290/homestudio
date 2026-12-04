@@ -12098,12 +12098,12 @@ export class Fp3dEditor extends LitElement {
       <h3>${txt("Treppen-Konfigurator","Stair configurator")}</h3>
       <div style="text-align:center;min-height:110px">
         ${this._hsStairPicture?.url ? html`<img style="width:100%;max-width:240px;max-height:200px;object-fit:contain" src=${this._hsStairPicture.url} alt=${txt("3D-Treppenvorschau","3D stair preview")}>` : html`<p class="fp3d-sub">${this._hsStairPicture?.failed ? txt("3D-Vorschau nicht verfügbar","3D preview unavailable") : txt("3D-Vorschau lädt …","Loading 3D preview …")}</p>`}
-        <div><button class="fp3d-btn" @click=${()=>{this._hsStairAngle-=45;this.requestUpdate()}}>↶ 45°</button> <button class="fp3d-btn" @click=${()=>{this._hsStairAngle+=45;this.requestUpdate()}}>↷ 45°</button></div>
+        <div><button class="fp3d-btn" @click=${()=>{this._hsStairAngle=(this._hsStairAngle+315)%360;this.requestUpdate()}}>↶ 45°</button> <button class="fp3d-btn" @click=${()=>{this._hsStairAngle=(this._hsStairAngle+45)%360;this.requestUpdate()}}>↷ 45°</button></div>
       </div>
       <div class="fp3d-form">
         <label class="fp3d-field fp3d-wide">${txt("Treppenform","Shape")}<select ?disabled=${!this.isAdmin} @change=${(ev:Event)=>set((ev.target as HTMLSelectElement).value as StairKind,cfg.steps,cfg.turn)}>${choices.map(([kind,name])=>html`<option value=${kind} ?selected=${kind===cfg.kind}>${name}</option>`)}</select></label>
-        ${this.num(txt("Anzahl Steigungen","Number of risers"),cfg.steps,v=>set(cfg.kind,v,cfg.turn),1,6,40)}
-        ${cfg.kind==="spiral" ? this.num(txt("Drehwinkel (°)","Turn (°)"),cfg.turn,v=>set(cfg.kind,cfg.steps,v),15,180,450) : nothing}
+        ${this.num(txt("Anzahl Steigungen","Number of risers"),cfg.steps,v=>set(cfg.kind,v,cfg.turn),1,6)}
+        ${cfg.kind==="spiral" ? this.num(txt("Drehwinkel (°)","Turn (°)"),cfg.turn,v=>set(cfg.kind,cfg.steps,v),15,180) : nothing}
         <p class="fp3d-sub fp3d-wide">${txt("Steigung je Stufe","Riser height")}: ${(f.h*100/cfg.steps).toFixed(1)} cm · ${txt("Höhe","Height")}: ${f.h.toFixed(2)} m</p>
         ${target!==null ? html`<button class="fp3d-btn fp3d-wide" ?disabled=${!this.isAdmin} @click=${()=>this.updateFurniture({h:target})}>${txt("An nächste Etage anpassen","Fit to next floor")} (${target} m)</button>` : nothing}
       </div>
