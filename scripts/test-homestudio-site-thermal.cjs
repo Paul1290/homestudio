@@ -118,7 +118,7 @@ assert.ok(main.includes('["x","X (m)"],["z","Z (m)"],["y","Höhe Y (m)"]'));
 // Match the solid wall shader's actual standing/glass masks in the ray-based badge occlusion check.
 let intersections=[];
 class MockRay {set(){} intersectObjects(){return intersections}}
-const occStart=viewer.indexOf("thermalOcclusion(){"),occEnd=viewer.indexOf("rayAt(t,e){",occStart);
+const occStart=viewer.indexOf("thermalOcclusion(){"),occEnd=viewer.indexOf("hsPickThermal(t,e){",occStart);
 const occlusion=new Function("Ws","return ({"+viewer.slice(occStart,occEnd)+"}).thermalOcclusion")(MockRay);
 let foldValue=0;
 const wall={visible:true,geometry:{getAttribute:()=>({getX:()=>foldValue})}},slab={visible:true};
