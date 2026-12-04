@@ -11,6 +11,7 @@
 //   fold = 48 + b    top face of the lower part at the cut height: visible while bucket b is cut
 
 import { Color, type BufferGeometry } from "three";
+import { hsStairLayout, hsStairHoles } from "../stairs.ts";
 import type { Floor, Furniture, Opening, Room, SolarField, Vec2 } from "../model.ts";
 import { furnitureFootprint, GANG_TYPES, groundLevel, isLamp, pointInPolygon, polygonArea, STAIR_TYPES, stairsULayout } from "../model.ts";
 import { freeWallRoomLeft, generateWalls, locateOpening, openingHost, placeWallPlate, slopeTop, wallContinuation, type Wall } from "../geometry/walls.ts";
@@ -1001,6 +1002,8 @@ export function stairHoleParts(floors: readonly Floor[], floor: Floor): Vec2[][]
   const stairs = below.furniture
     .filter((f) => (STAIR_TYPES.has(f.type) || packItem(f.type)?.hole) && below.elevation + f.h >= floor.elevation - 0.3)
     .flatMap((f) => {
+      const layout=hsStairLayout(f.type,f.w,f.d,f.h,f.variant);
+      if(layout) return hsStairHoles(f,layout);
       if (f.type === "stairs_u") return uStairHole(f);
       const item = packItem(f.type);
       return item?.hole ? packStairHole(f, item) : [furnitureFootprint(f)];

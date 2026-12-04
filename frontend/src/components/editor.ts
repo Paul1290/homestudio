@@ -13,6 +13,7 @@ import { fetchImage, getLicense, importPack, listHistory, restoreSnapshot, store
 import { copyFloor, download, exportFile, parseExport } from "../transfer.ts";
 import { carEntities, type CarEntities, areaEntities, autoPlace, hiddenInHa, CLIMATE_CLASSES, defaultHeight, entityName, entityAreaId, furnitureEntities, groupByDevice, hasScreen, isMediaFurniture, isPlaceable, isRoomClimateSensor, kindOf, openingEntities, otherAreaEntities, pictureRuleMatches, roomClimateSensors, roomPanelEntities, unassignedEntities, windowPosition, type ClimateKey } from "../devices.ts";
 import { furnitureSymbol } from "./furniture2d.ts";
+import { hsStairConfig, hsStairVariant, type StairKind } from "../stairs.ts";
 import { clipConvex, netRoomArea } from "../geometry/area.ts";
 import { areaText, formatImperial, lengthText, lengthUnit, parseLength, unitLabel, type LengthUnit } from "../units.ts";
 import { closeGaps, straightenEdges, suggestedThickness } from "../geometry/gaps.ts";
@@ -10699,7 +10700,7 @@ export class Fp3dEditor extends LitElement {
       return svg`<g data-furniture=${f.id} class=${`fp3d-furn${sel || member ? " fp3d-furn-sel" : ""}${lit ? " fp3d-furn-lit" : ""}${f.show_if?.entity && !furnitureShown(this.hass, f) ? " fp3d-furn-away" : ""}${(ENERGY_DEVICES as readonly string[]).includes(f.type) ? " fp3d-energy-item" : ""}`}>
         <g transform="translate(${cx} ${cy}) rotate(${f.rotation}) scale(${f.mirror ? -k : k} ${k})">
           <rect class="fp3d-furn-body" x=${-f.w / 2} y=${-f.d / 2} width=${f.w} height=${f.d} />
-          <g class="fp3d-furn-sym">${furnitureSymbol(f.type, f.w, f.d)}</g>
+          <g class="fp3d-furn-sym">${furnitureSymbol(f.type, f.w, f.d, f.h, f.variant)}</g>
           <line class="fp3d-furn-front" x1=${-f.w / 2} y1=${f.d / 2} x2=${f.w / 2} y2=${f.d / 2} />
         </g>
         ${big ? svg`<text x=${cx} y=${cy + 4}>${furnitureName(this.hass, f.type)}</text>` : nothing}
@@ -12066,6 +12067,51 @@ export class Fp3dEditor extends LitElement {
     </details>`;
   }
 
+  private _hsStairAngle = 0;
+  private _hsStairPicture?: {key: string; url: string | null; failed?: boolean};
+
+  private renderStairConfigurator(f: Furniture) {
+    const cfg = hsStairConfig(f.type, f.h, f.variant);
+    const de = (this.hass?.language ?? "de").startsWith("de");
+    const txt = (a: string,b: string) => de ? a : b;
+    const choices: [StairKind,string][] = [["straight",txt("Gerade","Straight")],["l",txt("L-Treppe mit Podest","L stair with landing")],["u",txt("U-Treppe mit Podest","U stair with landing")],["spiral",txt("Spindeltreppe","Spiral stair")]];
+    const set = (kind: StairKind,steps: number,turn: number) => {
+      if (!this.isAdmin || this.furnitureItem?.id !== f.id) return;
+      const patch: Partial<Furniture> = {type:kind === "u" ? "stairs_u" : "stairs",variant:hsStairVariant(kind,steps,turn)};
+      if (kind !== cfg.kind) {
+        if (kind === "spiral") patch.w = patch.d = Math.max(1.6,Math.min(f.w,f.d));
+        if (kind === "u" || kind === "l") { patch.w=Math.max(2,f.w); patch.d=Math.max(2.4,f.d); }
+      }
+      this.updateFurniture(patch);
+    };
+    const next = this._doc.floors.filter(x=>this.floor && x.elevation>this.floor.elevation).sort((a,b)=>a.elevation-b.elevation)[0];
+    const target = next && this.floor ? Math.round((next.elevation-this.floor.elevation)*1000)/1000 : null;
+    const key = JSON.stringify([f.id,f.type,f.w,f.d,f.h,f.variant,!!f.mirror,this._hsStairAngle]);
+    if (this._hsStairPicture?.key !== key) {
+      this._hsStairPicture={key,url:null};
+      const angle=this._hsStairAngle;
+      void load3d().then(mod=>mod.furniturePreview({...f},240,this.packs??[],1.3,angle)).then(url=>{
+        if(this._hsStairPicture?.key===key){this._hsStairPicture={key,url};this.requestUpdate();}
+      }).catch(()=>{if(this._hsStairPicture?.key===key){this._hsStairPicture={key,url:null,failed:true};this.requestUpdate();}});
+    }
+    return html`<section class="fp3d-stair-config" style="border:1px solid var(--fp3d-line);border-radius:12px;padding:12px;margin:10px 0">
+      <h3>${txt("Treppen-Konfigurator","Stair configurator")}</h3>
+      <div style="text-align:center;min-height:110px">
+        ${this._hsStairPicture?.url ? html`<img style="width:100%;max-width:240px;max-height:200px;object-fit:contain" src=${this._hsStairPicture.url} alt=${txt("3D-Treppenvorschau","3D stair preview")}>` : html`<p class="fp3d-sub">${this._hsStairPicture?.failed ? txt("3D-Vorschau nicht verfügbar","3D preview unavailable") : txt("3D-Vorschau lädt …","Loading 3D preview …")}</p>`}
+        <div><button class="fp3d-btn" @click=${()=>{this._hsStairAngle-=45;this.requestUpdate()}}>↶ 45°</button> <button class="fp3d-btn" @click=${()=>{this._hsStairAngle+=45;this.requestUpdate()}}>↷ 45°</button></div>
+      </div>
+      <div class="fp3d-form">
+        <label class="fp3d-field fp3d-wide">${txt("Treppenform","Shape")}<select ?disabled=${!this.isAdmin} @change=${(ev:Event)=>set((ev.target as HTMLSelectElement).value as StairKind,cfg.steps,cfg.turn)}>${choices.map(([kind,name])=>html`<option value=${kind} ?selected=${kind===cfg.kind}>${name}</option>`)}</select></label>
+        ${this.num(txt("Anzahl Steigungen","Number of risers"),cfg.steps,v=>set(cfg.kind,v,cfg.turn),1,6,40)}
+        ${cfg.kind==="spiral" ? this.num(txt("Drehwinkel (°)","Turn (°)"),cfg.turn,v=>set(cfg.kind,cfg.steps,v),15,180,450) : nothing}
+        <p class="fp3d-sub fp3d-wide">${txt("Steigung je Stufe","Riser height")}: ${(f.h*100/cfg.steps).toFixed(1)} cm · ${txt("Höhe","Height")}: ${f.h.toFixed(2)} m</p>
+        ${target!==null ? html`<button class="fp3d-btn fp3d-wide" ?disabled=${!this.isAdmin} @click=${()=>this.updateFurniture({h:target})}>${txt("An nächste Etage anpassen","Fit to next floor")} (${target} m)</button>` : nothing}
+      </div>
+      ${!f.variant?.startsWith("hs-stair:") ? html`<button class="fp3d-btn fp3d-primary" ?disabled=${!this.isAdmin} @click=${()=>set(cfg.kind,cfg.steps,cfg.turn)}>${txt("Konfiguration aktivieren","Apply configuration")}</button>` : nothing}
+      <p class="fp3d-sub">${txt("Breite, Tiefe, Höhe, Drehung und Spiegelung oben einstellen. Der Deckenausschnitt wird bei erreichter nächster Etage automatisch erzeugt. Nur Visualisierung, keine bautechnische Planung.","Set width, depth, height, rotation and mirror above. The opening is created when the stair reaches the next floor. Visualization only, not a construction design.")}</p>
+    </section>`;
+  }
+
   private renderFurnitureForm(f: Furniture) {
     if (this.selection().length > 1) return this.renderBlockForm();
     const admin = this.isAdmin;
@@ -12137,6 +12183,7 @@ export class Fp3dEditor extends LitElement {
           : nothing}
       </div>
       ${this.renderFinish(f)} ${this.renderLiveSlots(f)}
+      ${STAIR_TYPES.has(f.type) ? this.renderStairConfigurator(f) : nothing}
       ${f.type === "stairs" ? html`<p class="fp3d-sub">${this.t("stairs_hint")}</p>` : nothing}
       ${f.type === "stairs_u" ? html`<p class="fp3d-sub">${this.t("stairs_u_hint")}</p>` : nothing}
       ${f.type === "stairwell"

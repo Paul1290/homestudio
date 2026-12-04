@@ -4,6 +4,7 @@
 import { nothing, svg, type SVGTemplateResult } from "lit";
 import { packItem, type PackItem } from "../packs.ts";
 import { stairsULayout } from "../model.ts";
+import { hsStairLayout } from "../stairs.ts";
 
 type Part = SVGTemplateResult;
 
@@ -67,7 +68,9 @@ function cornerSeating(w: number, d: number, u: boolean): Part[] {
 }
 
 /** Symbol parts for a furniture type of size w × d (metres). */
-export function furnitureSymbol(type: string, w: number, d: number): Part[] | typeof nothing {
+export function furnitureSymbol(type: string, w: number, d: number, h = 2.75, variant?: string | null): Part[] | typeof nothing {
+  const stair = hsStairLayout(type,w,d,h,variant);
+  if (stair) return stair.treads.flatMap(({poly})=>poly.map((p,i)=>{const q=poly[(i+1)%poly.length];return line(p[0],p[1],q[0],q[1]);}));
   switch (type) {
     case "sofa":
       return seating(w, d, Math.max(1, Math.round((w - 0.4) / 0.62)), true);
