@@ -119,6 +119,7 @@ export function makeStyleUniforms() {
     uStAO: { value: 0 },
     uStDim: { value: 0 },
     uStFloors: { value: 0 },
+    uStStudio: { value: 0 },
   };
 }
 export type StyleUniforms = ReturnType<typeof makeStyleUniforms>;
@@ -150,6 +151,8 @@ export function applyStyleUniforms(s: StyleDef, u: StyleUniforms = styleUniforms
   u.uStAO.value = s.ao ?? 0;
   u.uStDim.value = s.natural ? (s.dim ?? 0) : 0;
   u.uStFloors.value = s.natural ? (s.floors ?? 0) : 0;
+  u.uStStudio.value = s.id === "studio_arch" || s.id === "studio_dusk" ? 1 : 0;
+  if (u.uStStudio.value) u.uStLine.value.set(.24,.28,.32);
 }
 
 /** Where a floor lies in the world, per material (for the darker wall feet and the floor structure). */
@@ -183,6 +186,7 @@ uniform float uStSun;
 uniform float uStAO;
 uniform float uStDim;
 uniform float uStFloors;
+uniform float uStStudio;
 uniform float uFloorY;
 varying vec3 vFp3dWorld;
 #ifdef FP3D_LIT
@@ -229,6 +233,22 @@ float fp3dStyleFloor(vec3 c, vec3 n) {
   }
   return mix(1.0, k, fade);
 }
+
+float fp3dStudioTiles(vec3 normal) {
+  vec3 n = normalize(normal);
+  vec2 axis = length(n.xz) > 0.05 ? normalize(vec2(n.z, -n.x)) : vec2(1.0, 0.0);
+  vec2 slope = vec2(-axis.y, axis.x);
+  float row = dot(vFp3dWorld.xz, slope) / max(0.35, abs(n.y));
+  float col = dot(vFp3dWorld.xz, axis);
+  vec2 uv = vec2(col / 0.31, row / 0.34);
+  uv.x += mod(floor(uv.y), 2.0) * 0.5;
+  vec2 tile = fract(uv);
+  vec2 aa = max(fwidth(uv), vec2(0.001));
+  float seam = smoothstep(0.018, 0.065 + aa.y, min(tile.y, 1.0-tile.y));
+  seam *= smoothstep(0.012, 0.045 + aa.x, min(tile.x, 1.0-tile.x));
+  float shade = (0.93 + 0.13 * fp3dHash(floor(uv))) * mix(0.72, 1.0, seam);
+  return mix(shade, 1.0, smoothstep(0.24, 0.7, max(aa.x, aa.y)));
+}
 vec3 fp3dThemedAs(vec3 c, bool line, bool accent, int look) {
   float mx = max(c.r, max(c.g, c.b));
   float mn = min(c.r, min(c.g, c.b));
@@ -250,6 +270,22 @@ vec3 fp3dThemedAs(vec3 c, bool line, bool accent, int look) {
       #else
       vec3 cc = (mx < 0.2 && c.b > c.r * 2.0 && c.b > c.g * 1.5) ? vec3(0.32 + dot(c, vec3(0.3, 0.59, 0.11)) * 1.4) : c;
       #endif
+
+      if (uStStudio > 0.5) {
+        #ifdef FP3D_ROOF
+        // Gable walls are vertical; only roof-facing surfaces receive the slate finish.
+        if (abs(n.y) > 0.22) {
+          float lum = dot(c, vec3(0.299, 0.587, 0.114));
+          vec3 slate = mix(vec3(0.055, 0.071, 0.092), vec3(0.15, 0.18, 0.22), clamp(lum * 1.7, 0.0, 1.0));
+          return mix(slate, c, 0.16) * fp3dStyleLight(n) * fp3dStudioTiles(n);
+        }
+        #endif
+        // Retain selected material hues, soften neutral surfaces and avoid the old uniform grey.
+        #ifdef FP3D_WALL
+        if (sat < 0.18 && mx > 0.16) cc = mix(cc, vec3(0.79, 0.73, 0.64), 0.23);
+        #endif
+        cc *= mix(vec3(0.96, 0.98, 1.04), vec3(1.05, 1.00, 0.91), clamp(0.5 + 0.5 * dot(n, normalize(vec3(-0.45,0.8,0.4))),0.0,1.0));
+      }
       cc *= fp3dStyleLight(n) * fp3dStyleFloor(cc, n);
       // evening: the house dims warm, lit lamps and screens keep their glow
       if (uStDim > 0.0 && !signal) cc *= mix(vec3(1.0), vec3(0.62, 0.52, 0.42), uStDim) * (1.0 - 0.75 * uStDim);

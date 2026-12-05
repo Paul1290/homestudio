@@ -1817,6 +1817,8 @@ export class FloorplanViewer {
   /** The style's extras per floor: contact shadows, the neon floor pattern (off on natural floors), the floor levels. */
   private styleFloors(): void {
     for (const fv of this.floors) {
+      fv.appliedO = -1;
+      this.applyFloor(fv);
       fv.patternMesh.visible = !this.style.natural;
       lightOnSurfaces(fv.glowMesh.material as MeshBasicMaterial, !!this.style.natural);
       const dim = this.style.natural ? (this.style.dim ?? 0) : 0;
@@ -3503,6 +3505,7 @@ export class FloorplanViewer {
     const lives: SolarLive[] = [];
     const group = new Group();
     const solid = themed(new MeshBasicMaterial({ vertexColors: true, transparent: true, side: DoubleSide, forceSinglePass: true }), this.themeUniform);
+    solid.defines = { ...solid.defines, FP3D_ROOF: "" };
     const lines = themed(new LineBasicMaterial({ vertexColors: true, transparent: true, blending: lineBlending(this.theme), depthWrite: false }), this.themeUniform, true);
     // canopies: faint see-through panels that do not hide what is below
     const glass = themed(new MeshBasicMaterial({ vertexColors: true, transparent: true, side: DoubleSide, forceSinglePass: true, depthWrite: false }), this.themeUniform);
@@ -3786,7 +3789,7 @@ export class FloorplanViewer {
     }
     m.pattern.opacity = fv.o;
     m.glow.opacity = fv.o;
-    m.lines.opacity = fv.o;
+    m.lines.opacity = fv.o * (this.style.id.startsWith("studio_") ? 0.30 : 1);
     // a natural style's glass is a light tint (glassLook): fading keeps its own opacity (#1081)
     m.glass.opacity = fv.o * glassOpacity(m.glass);
     m.glassWall.opacity = fv.o;

@@ -66,6 +66,7 @@ jobs:
           node scripts/test-homestudio-site-thermal.cjs
           node scripts/test-homestudio-v032.cjs
           node scripts/test-homestudio-v033.cjs
+          node scripts/test-homestudio-v034.cjs
           cd custom_components/homestudio
           find . -name '__pycache__' -prune -o -type f -print | sed 's|^\./||' | sort > /tmp/files
           zip -q -X ../../homestudio.zip -@ < /tmp/files

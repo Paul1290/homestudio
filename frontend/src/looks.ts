@@ -78,6 +78,8 @@ export const STYLES: StyleDef[] = [
     bg: ["#08010f", "#2a0838"],
     aliases: ["synthwave", "synth", "retro", "party"],
   },
+  {"id":"studio_arch","name":"Studio Architektur","base":"day","group":"homely","natural":true,"signal":true,"shadows":true,"floors":1,"cutDark":true,"sun":0.42,"ao":0.25,"dim":0,"bg":["#e5e9ec","#a9b5bf"],"aliases":["studio architektur","studio architecture","premium","clean"]},
+  {"id":"studio_dusk","name":"Studio Abend","base":"neon","group":"homely","natural":true,"signal":true,"shadows":true,"floors":1,"cutDark":true,"sun":0.52,"ao":0.32,"dim":0.18,"bg":["#101b2b","#344758"],"aliases":["studio abend","studio dusk","premium evening"]},
   { id: "cozy", base: "day", group: "homely", ...NATURAL, palette: null, bg: ["#f1efeb", "#d9d5ce"], aliases: ["wohnlich", "gemütlich", "cozy", "homely", "echt", "real"] },
   { id: "evening", base: "neon", group: "homely", ...NATURAL, sun: 0.4, dim: 0.75, bg: ["#14161c", "#272630"], aliases: ["wohnlich abend", "abend", "abendstimmung", "evening", "cozy evening"] },
   { id: "winter", base: "neon", group: "homely", ...NATURAL, sun: 0.4, dim: 0.8, bg: ["#0b1322", "#1d2a40"], aliases: ["winterabend", "winter", "advent", "weihnachten", "christmas"] },
