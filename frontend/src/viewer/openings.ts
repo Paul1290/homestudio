@@ -9,6 +9,8 @@ import type { OpeningInfo } from "./build.ts";
 import type { Opening } from "../model.ts";
 import { ALWAYS, GeoBuffer, shade } from "./geo.ts";
 import { palette } from "./palette.ts";
+import { triangularWindow } from "./triangle-window.ts";
+import { NEON } from "./build.ts";
 
 /** Colours of the parts: neon, or natural materials while a homely style is on. */
 const OP = palette({ FRAME: 0x1f3052, FRAME_TOP: 0x2a4270, SASH: 0x22375f, SILL: 0x1c2a47, BLIND_BOX: 0x16223a, LEAF: 0x1c2c4d, LEAF_TOP: 0x27406b, LEAF_FRONT: 0x111a30, LEAF_FRONT_TOP: 0x1c2a47, HANDLE: 0x5b7cff, HANDLE_TOP: 0x8aa2ff, GLASS: shade(0x37e0ff, 0.08) }, { FRAME: 0xf3f3f1, FRAME_TOP: 0xfbfbfa, SASH: 0xeeeeec, SILL: 0xe3dfd7, BLIND_BOX: 0xdedbd5, LEAF: 0xf3f1ec, LEAF_TOP: 0xfbfaf7, LEAF_FRONT: 0x464b53, LEAF_FRONT_TOP: 0x585e67, HANDLE: 0x9da3ab, HANDLE_TOP: 0xbcc2c9, GLASS: new Color(0xb9d6e6) });
@@ -416,6 +418,8 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
       const hx = info.hingeAtStart ? movingAt + 0.025 : movingAt + halfW - 0.035;
       const hy = Math.min(1.05, (S + T) / 2);
       splitBox(frames, (x, n, y) => tf(x + run, n, y), hx, hx + 0.012, mid + 0.045, mid + 0.07, hy - 0.15, hy + 0.15, new Color(OP.HANDLE), new Color(OP.HANDLE_TOP), cut, ALWAYS);
+    } else if (openingStyle(info.opening, info.exterior) === "triangle") {
+      triangularWindow(frames, glass, tf, W, S, T, -info.faceOut, info.faceRoom, mid, cut, bucket, ALWAYS, new Color(NEON.wall), frameC, OP.GLASS);
     } else if (openingStyle(info.opening, info.exterior) === "glass_wall") {
       // an indoor glass wall: a slim frame, mullions about every 0.9 m, glass from the floor up, no sashes
       const fw = 0.04;
@@ -510,7 +514,7 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
     }
     // blind on the outside: box above the opening, slats down to the closed fraction. A garage door's closed
     // fraction is the door itself (drawn above): it never gets a roller shutter in front of it (#1094)
-    if (info.opening.type === "garage") {
+    if (info.opening.type === "garage" || openingStyle(info.opening, info.exterior) === "triangle") {
       // nothing more
     } else if (st.cover !== null && blindInside(info.opening)) {
       // a roller shade inside the room: a slim cassette on the wall above the window, the cloth runs down in

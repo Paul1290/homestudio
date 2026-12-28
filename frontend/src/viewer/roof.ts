@@ -10,7 +10,7 @@ import { generateWalls, slopeTop } from "../geometry/walls.ts";
 import { coversIn, crossAsWing, cutHole, cutUnder, overhangTrim, lineOutside, meetLine, sectionCovers, sectionFloor, sectionsCut, dormerHoles, dormerParent, effectiveDormer, turnedDormer, offsetPolygon, sectionGeometry, sectionHeightAt, sectionPolygon, sectionFrame, sectionOverhang, sectionProfile, sectionUV, wingJunction, wingSection, type LocalCover, type Q, type SectionOverhang } from "../roof-sections.ts";
 import { DEG, GeoBuffer, LineBuffer, pushPrism, shade } from "./geo.ts";
 import { fieldModules, roofFaces, roofFootprint, roofWindowRoom, windowCorners, type RoofFace } from "../solar.ts";
-import { palette } from "./palette.ts";
+import { hexColor, palette } from "./palette.ts";
 
 /** Colours of the parts: neon, or natural materials while a homely style is on. */
 const RF = palette({ ROOF: 0x1a2338, ROOF_TOP: 0x222d48, GABLE: 0x141d31 }, { ROOF: 0x55595f, ROOF_TOP: 0x63686f, GABLE: 0xebe7e0 });
@@ -225,7 +225,7 @@ function buildSingleRoof(b: Building): RoofGeometry | null {
     const face = roofFaces(b).find((f) => f.flat && f.section === null);
     const wins = face ? (roof.windows ?? []).filter((w) => w.face === face.key).map((w) => windowCorners(face, w)) : [];
     const holes = flatHoles([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], wins.flatMap((c) => (c ? [c.map((p): Vec2 => [p[0], p[2]])] : [])));
-    pushPrism(solid, [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], 0, 0.25, RF.ROOF, RF.ROOF_TOP, { bottom: true, holes });
+    pushPrism(solid, [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], 0, 0.25, hexColor(roof.color) ?? RF.ROOF, hexColor(roof.color) ?? RF.ROOF_TOP, { bottom: true, holes });
     const e = 0.252;
     for (const [a, c] of [
       [[x0, z0], [x1, z0]],
@@ -246,8 +246,8 @@ function buildSingleRoof(b: Building): RoofGeometry | null {
   // coordinates: u along the ridge, v across (from -half to +half)
   const P = (u: number, v: number, y: number): number[] => (alongX ? [u, y, (z0 + z1) / 2 + v] : [(x0 + x1) / 2 + v, y, u]);
   const [u0, u1] = alongX ? [x0, x1] : [z0, z1];
-  const top = new Color(RF.ROOF_TOP);
-  const under = new Color(RF.ROOF);
+  const top = new Color(hexColor(roof.color) ?? RF.ROOF_TOP);
+  const under = new Color(hexColor(roof.color) ?? RF.ROOF);
   const quad = (a: number[], b2: number[], c: number[], d: number[], col: Color) => {
     solid.tri(a, b2, c, col);
     solid.tri(a, c, d, col);
@@ -324,7 +324,7 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
     }
     // a dormer's rear runs into the slope: no gable there, only at its front (the lower end of the slope)
     // a dormer only as deep as its ridge needs to meet the slope
-    const drawn = plan.drawn;
+    const drawn = {...plan.drawn, color: sec.color ?? b.settings.roof.color};
     // a wing has no gable where it runs into the other roof
     let frontEnd: 0 | 1 | null = plan.junction ? ((1 - plan.junction.end) as 0 | 1) : null;
     // the slope a dormer sits on, over its roof's own outline: its cheeks stand on it (#1315)
@@ -408,8 +408,8 @@ export function pushSection(
     const [x, z] = fr.at(u, v);
     return [x, y - yOff, z];
   };
-  const top = new Color(RF.ROOF_TOP);
-  const under = new Color(RF.ROOF);
+  const top = new Color(hexColor(s.color) ?? RF.ROOF_TOP);
+  const under = new Color(hexColor(s.color) ?? RF.ROOF);
   const g = new Color(RF.GABLE);
   const fan = (pts: number[][], col: Color, buf: GeoBuffer = solid) => {
     for (let i = 1; i + 1 < pts.length; i++) buf.tri(pts[0], pts[i], pts[i + 1], col);
@@ -433,7 +433,7 @@ export function pushSection(
         : parapet
           ? [fr.at(fr.u0, 0), fr.at(fr.u1, 0), fr.at(fr.u1, w), fr.at(fr.u0, w)]
           : [fr.at(U0, -oa), fr.at(U1, -oa), fr.at(U1, w + ob), fr.at(U0, w + ob)];
-    pushPrism(solid, poly, y - yOff, y - yOff + 0.25, RF.ROOF, RF.ROOF_TOP, { bottom: true, holes: flatHoles(poly, holes.map((h) => [fr.at(h.u0, h.v0), fr.at(h.u1, h.v0), fr.at(h.u1, h.v1), fr.at(h.u0, h.v1)])) });
+    pushPrism(solid, poly, y - yOff, y - yOff + 0.25, hexColor(s.color) ?? RF.ROOF, hexColor(s.color) ?? RF.ROOF_TOP, { bottom: true, holes: flatHoles(poly, holes.map((h) => [fr.at(h.u0, h.v0), fr.at(h.u1, h.v0), fr.at(h.u1, h.v1), fr.at(h.u0, h.v1)])) });
     for (let i = 0; i < poly.length; i++) {
       const a = poly[i];
       const c = poly[(i + 1) % poly.length];
@@ -448,7 +448,7 @@ export function pushSection(
       const n = outer.length;
       for (let i = 0; i < n; i++) {
         const strip = ccw([outer[i], outer[(i + 1) % n], inner[(i + 1) % n], inner[i]]);
-        pushPrism(solid, strip, y - yOff + 0.25, y - yOff + 0.65, RF.ROOF, RF.ROOF_TOP);
+        pushPrism(solid, strip, y - yOff + 0.25, y - yOff + 0.65, hexColor(s.color) ?? RF.ROOF, hexColor(s.color) ?? RF.ROOF_TOP);
         lines.seg([outer[i][0], y - yOff + 0.652, outer[i][1]], [outer[(i + 1) % n][0], y - yOff + 0.652, outer[(i + 1) % n][1]], RIDGE);
         lines.seg([inner[i][0], y - yOff + 0.652, inner[i][1]], [inner[(i + 1) % n][0], y - yOff + 0.652, inner[(i + 1) % n][1]], RIDGE);
       }

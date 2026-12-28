@@ -32,7 +32,7 @@ jobs:
       - run: npm ci
         working-directory: frontend
       - name: Regression tests for tablet wake and roof geometry
-        run: node --test src/building-controller.test.ts src/roof-sections.test.ts src/stairs.test.ts src/restore.test.ts src/card-view.test.ts src/devices.test.ts src/plan-watch.test.ts src/viewer/build.test.ts src/viewer/furniture.test.ts src/viewer/controls.test.ts
+        run: node --test src/building-controller.test.ts src/roof-sections.test.ts src/stairs.test.ts src/restore.test.ts src/card-view.test.ts src/devices.test.ts src/plan-watch.test.ts src/viewer/build.test.ts src/viewer/furniture.test.ts src/viewer/controls.test.ts src/architecture-editor.test.ts src/backdrop-tools.test.ts src/geometry/snap.test.ts src/viewer/openings.test.ts
         working-directory: frontend
       - name: Browser regression test for entering building heat editor
         run: node test-heat-editor.mjs
@@ -69,6 +69,7 @@ jobs:
           node scripts/test-homestudio-v034.cjs
           node scripts/test-homestudio-v035.cjs
           node scripts/test-homestudio-v036.cjs
+          node scripts/test-homestudio-v037.cjs
           python3 scripts/test-homestudio-chunks.py
           cd custom_components/homestudio
           find . -name '__pycache__' -prune -o -type f -print | sed 's|^\./||' | sort > /tmp/files

@@ -54,6 +54,21 @@ try{
  assert.ok(stair.variant.startsWith("hs-stair:spiral:")&&stair.w===stair.d);
  await page.evaluate(()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");const input=e.shadowRoot.querySelector(".hs3d-stair-config input[type=number]");input.value="18";input.dispatchEvent(new Event("change",{bubbles:true}));});
  await page.waitForFunction(()=>window.fp3dPanel.shadowRoot.querySelector("hs3d-editor")?.furnitureItem?.variant==="hs-stair:spiral:18:360");
+ // Architecture editor: exact bearing, read-only live window and document synchronization.
+ await page.evaluate(async()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");e._tool="measure";e._split=true;e._sideOpen=true;e._draft=[[0,0]];e._measureLen=2;e.requestUpdate();await e.updateComplete});
+ await page.waitForFunction(()=>[...window.fp3dPanel.shadowRoot.querySelector("hs3d-editor").shadowRoot.querySelectorAll("button")].some(b=>b.textContent.includes("Wand mit Winkel hinzufügen")),{timeout:15000});
+ const measured=await page.evaluate(async()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor"),button=[...e.shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Wand mit Winkel hinzufügen"));button.click();await e.updateComplete;return e._draft.at(-1)});
+ assert.deepEqual(measured,[1.4142,1.4142]);
+ await page.evaluate(()=>{const old=window.open.bind(window);window.open=(...args)=>{window.__hs37Popup=old(...args);return window.__hs37Popup};});
+ const live=await page.evaluateHandle(()=>[...window.fp3dPanel.shadowRoot.querySelector("hs3d-editor").shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Live 3D")));
+ assert.ok(live.asElement());await live.asElement().click();
+ await page.waitForFunction(()=>{try{return !!window.__hs37Popup?.document.querySelector("hs3d-view3d")?.building}catch{return false}},{timeout:25000});
+ const mirror=await page.evaluate(()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor"),v=window.__hs37Popup.document.querySelector("hs3d-view3d");return {same:v.building.floors.length===e._doc.floors.length,readonly:v.furnish===false}});
+ assert.deepEqual(mirror,{same:true,readonly:true});
+ await page.evaluate(async()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");e.change(doc=>{doc.settings.roof.color="#663322"});await e.updateComplete});
+ await page.waitForFunction(()=>window.__hs37Popup?.document.querySelector("hs3d-view3d")?.building.settings.roof.color==="#663322",{timeout:15000});
+ await page.evaluate(()=>window.__hs37Popup.close());
+ console.log("Architecture editor: exact bearing and separate live 3D document passed");
  // Open the card editor through Home Assistant's actual lazy loader.
  const shared=await page.evaluate(async()=>{const p=window.fp3dPanel;const c=await customElements.get("homestudio-card").getConfigElement();c.hass=p.hass;c.setConfig({type:"custom:homestudio-card"});document.body.append(c);await c.updateComplete;const result={translated:window.__homeStudioI18n.translate({language:"de"},"all_floors")==="Alle Etagen",card:!!c.shadowRoot?.textContent?.trim()};c.remove();return result;});
  assert.deepEqual(shared,{translated:true,card:true});

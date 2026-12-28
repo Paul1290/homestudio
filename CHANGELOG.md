@@ -1,5 +1,13 @@
 # Changelog
 
+## HomeStudio 0.3.37
+
+- Architecture/editor: separate read-only live 3D preview window, distance and three-point angle measurement, draw walls at precise bearings.
+- Backdrop: two-axis scale calibration, four-corner photographic perspective correction, paste and drop while the backdrop section is open.
+- Align square furniture to nearby pieces; Alt disables snapping and wall-constrained axes remain fixed (NeonPlan 4.3).
+- Fixed triangular gable windows and quick access to fixed glass walls, room floor colours preserving their material texture, global and per-section roof colours.
+- Preserve the custom heat, property, energy, dashboard and stair functions. Architecture visualisation only; triangular windows are fixed, not animated sashes.
+
 ## HomeStudio 0.3.36
 
 - Backport NeonPlan 4.3.1/4.3.2 chunked large plan saves, imports and backup restores with guarded upload order and revision checks.

@@ -88,6 +88,7 @@ ROOM_SCHEMA = vol.Schema(
         vol.Optional("cleaning"): vol.Any(None, vol.All(str, vol.Length(max=255))),
         vol.Required("points"): vol.All([_POINT], vol.Length(min=3, max=MAX_POINTS)),
         vol.Required("floor_material"): vol.All(str, vol.Length(max=32)),
+        vol.Optional("floor_color"): vol.Any(None, vol.Match(r"^#[0-9a-fA-F]{6}$")),
         # the room's name moved from its middle in the plan and in 3D (metres; None = in the middle)
         vol.Optional("label_offset"): vol.Any(
             None, vol.All([vol.All(vol.Coerce(float), vol.Range(min=-100, max=100))], vol.Length(min=2, max=2))
@@ -149,7 +150,7 @@ ROOM_SCHEMA = vol.Schema(
 
 # door looks (room door, front doors with glass and sidelights, glass and sliding door) and window looks
 _OPENING_STYLES = ["interior", "front", "front_glass", "sidelight", "sidelights", "glass", "sliding", "passage"]
-_OPENING_STYLES += ["standard", "bars", "glass_wall", "slide"]
+_OPENING_STYLES += ["standard", "bars", "glass_wall", "slide", "triangle"]
 
 OPENING_SCHEMA = vol.Schema(
     {
@@ -641,6 +642,7 @@ _HEIGHT = vol.All(vol.Coerce(float), vol.Range(min=-50, max=200))
 # one roof section of a "custom" roof: a rectangle with its own shape, ridge direction, eaves and pitches
 ROOF_SECTION_SCHEMA = vol.Schema(
     {
+        vol.Optional("color"): vol.Any(None, vol.Match(r"^#[0-9a-fA-F]{6}$")),
         vol.Required("id"): _ID,
         vol.Required("x0"): _COORD,
         vol.Required("z0"): _COORD,
@@ -793,6 +795,7 @@ HOLOGRAM_SCHEMA = vol.Schema(
 
 ROOF_SCHEMA = vol.Schema(
     {
+        vol.Optional("color"): vol.Any(None, vol.Match(r"^#[0-9a-fA-F]{6}$")),
         vol.Optional("type", default="none"): vol.In(["none", "flat", "gable", "custom"]),
         # roof sections of a "custom" roof
         vol.Optional("sections", default=list): vol.All([ROOF_SECTION_SCHEMA], vol.Length(max=64)),

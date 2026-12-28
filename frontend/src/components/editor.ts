@@ -1,3 +1,4 @@
+import { installArchitectureEditor } from "../architecture-editor.ts";
 // 2D editor: floors, rooms (rectangles and free shapes), snapping, undo, background template.
 
 // the texts only the editor needs come with its bundle (added to the translations on load)
@@ -17,7 +18,7 @@ import { hsStairConfig, hsStairVariant, type StairKind } from "../stairs.ts";
 import { clipConvex, netRoomArea } from "../geometry/area.ts";
 import { areaText, formatImperial, lengthText, lengthUnit, parseLength, unitLabel, type LengthUnit } from "../units.ts";
 import { closeGaps, straightenEdges, suggestedThickness } from "../geometry/gaps.ts";
-import { clampIntoRoom, keepInRoom, sharedEdge, snapToWall } from "../geometry/snap.ts";
+import { clampIntoRoom, keepInRoom, NEIGHBOUR_SNAP, sharedEdge, snapToNeighbours, snapToWall } from "../geometry/snap.ts";
 import { cornerPoint, nearestOnPath, onWall, pipePath, type P3 } from "../geometry/runs.ts";
 import { connectionsAt, laidPipe, nearestOnOutline, planConnection, poolNodeAt, runLead, runsOnWall, splitPipe, type Connection, type ConnectVia, type WallRun } from "../pool-runs.ts";
 import { devicePorts, FILTER_VALVES, jointPortAt, jointPorts, nodePart, poolPortFlow, portFlow, splitNode, type PortName } from "../pool-ports.ts";
@@ -2585,7 +2586,14 @@ export class Fp3dEditor extends LitElement {
         let rotation = f.rotation;
         // near a wall: turn the back (or a side) to it and sit flush; Alt moves freely
         const snap = e.altKey ? null : this.snapToWall({ ...f, x, z });
+        const gx = x, gz = z;
         if (snap) ({ x, z, rotation } = snap);
+        const floorNow = drag.base.floors.find((q) => q.id === this._floorId);
+        if (!e.altKey && floorNow) {
+          const base = mountBase(floorNow, f);
+          const others = floorNow.furniture.filter(o => o.id !== f.id && !isLamp(o.type) && o.h >= .05 && mountBase(floorNow, o) < base + f.h - .01 && mountBase(floorNow, o) + o.h > base + .01);
+          [x,z] = snapToNeighbours({...f,rotation}, x,z,others, Math.max(NEIGHBOUR_SNAP,g/2), {x:!snap||Math.abs(snap.x-gx)<.0005,z:!snap||Math.abs(snap.z-gz)<.0005});
+        }
         this.change((_, floor) => patchItem(floor.furniture.find((q) => q.id === drag.id), { x, z, rotation }), drag.base, false);
         break;
       }
@@ -18444,6 +18452,7 @@ export class Fp3dEditor extends LitElement {
   ];
 }
 
+installArchitectureEditor(Fp3dEditor, {html, svg, storeImage, uid, prefix:"fp3d", viewTag:"fp3d-view3d", mainUrl:new URL("./neonplan3d.js", import.meta.url).href});
 if (!customElements.get("fp3d-editor")) customElements.define("fp3d-editor", Fp3dEditor);
 
 // the extensions page is part of this bundle: the panel loads it the same way as the editor

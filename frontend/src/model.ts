@@ -34,6 +34,7 @@ export interface Room {
   start_view?: StartView | null;
   points: Vec2[];
   floor_material: string;
+  floor_color?: string | null;
   /**
    * The room's name moved from its middle in the plan and in 3D, in metres (null: in the middle) – where names of
    * small rooms would cover each other. An offset, so it moves along with the room.
@@ -488,6 +489,7 @@ export type RoofEnd = (typeof ROOF_ENDS)[number];
  * slope can reach further down (a catslide over a lower part). A pent roof rises from side a.
  */
 export interface RoofSection {
+  color?: string | null;
   id: string;
   x0: number;
   z0: number;
@@ -544,6 +546,7 @@ export interface RoofSection {
 }
 
 export interface RoofSettings {
+  color?: string | null;
   type: RoofType;
   /** Slope of a gable roof in degrees. */
   pitch: number;
@@ -2004,7 +2007,7 @@ export const OPENING_DEFAULTS = {
 export const DOOR_STYLES = ["interior", "front", "front_glass", "sidelight", "sidelights", "glass", "sliding", "passage"] as const;
 /** "glass_wall": fixed floor-to-ceiling glazing without sashes, slim mullions (an indoor glass wall, #163). */
 /** "slide": a lift-and-slide door or sliding window – one pane fixed, the other slides in front of it (#397, #361). */
-export const WINDOW_STYLES = ["standard", "bars", "glass_wall", "slide"] as const;
+export const WINDOW_STYLES = ["standard", "bars", "glass_wall", "slide", "triangle"] as const;
 export type OpeningStyle = (typeof DOOR_STYLES)[number] | (typeof WINDOW_STYLES)[number];
 
 /** The style an opening is drawn with: its own, or the automatic one for its wall. */
