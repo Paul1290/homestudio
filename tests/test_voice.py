@@ -73,7 +73,7 @@ async def test_intent_speaks_the_answer_or_that_nothing_was_understood(hass: Hom
 
     async def answer(text: str, answered: bool) -> intent.IntentResponse:
         task = hass.async_create_task(
-            intent.async_handle(hass, "test", "NeonPlanAsk", {"text": {"value": text}}, text_input=text, language="de")
+            intent.async_handle(hass, "test", "HomeStudioAsk", {"text": {"value": text}}, text_input=text, language="de")
         )
         ask = (await view.receive_json())["event"]
         assert ask["text"] == text
@@ -97,7 +97,7 @@ async def test_intent_without_a_view(hass: HomeAssistant) -> None:
     await _setup(hass)
     with patch("custom_components.homestudio.voice.ANSWER_TIMEOUT", 0.05):
         response = await intent.async_handle(
-            hass, "test", "NeonPlanAsk", {"text": {"value": "living room"}}, language="en"
+            hass, "test", "HomeStudioAsk", {"text": {"value": "living room"}}, language="en"
         )
     assert response.speech["plain"]["speech"] == "No NeonPlan screen is open right now."
 
@@ -203,13 +203,13 @@ def test_the_names_locating_knows_are_a_list_not_a_wildcard(tmp_path: Path) -> N
     de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
     hashes, _, _ = write_sentences(tmp_path, "distinct", {}, ["Torsten Apple Watch", "Torsten", 'Frau "K"'])
     text = de.read_text(encoding="utf-8")
-    assert "wo (ist|steckt|sind) [der|die|das|mein|meine] {neonplan_who}" in text
+    assert "wo (ist|steckt|sind) [der|die|das|mein|meine] {homestudio_who}" in text
     assert '      - "Torsten Apple Watch"' in text and '      - "Frau \\"K\\""' in text
     # the names change: the file follows; no names: the list goes
     _, _, changed = write_sentences(tmp_path, "distinct", hashes, ["Torsten"])
     assert changed and "Apple Watch" not in de.read_text(encoding="utf-8")
     write_sentences(tmp_path, "distinct", {}, [])
-    assert "neonplan_who" not in de.read_text(encoding="utf-8")
+    assert "homestudio_who" not in de.read_text(encoding="utf-8")
 
 
 def test_an_older_file_with_fewer_sentences_is_still_ours(tmp_path: Path) -> None:
@@ -242,7 +242,7 @@ def test_the_names_locating_knows_are_sentences(tmp_path: Path) -> None:
     de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
     hashes, _, _ = write_sentences(tmp_path, "distinct", {}, ["Frauke", "Torstens iPhone"])
     text = de.read_text(encoding="utf-8")
-    assert "{neonplan_who}" in text and '      - "Torstens iPhone"' in text
+    assert "{homestudio_who}" in text and '      - "Torstens iPhone"' in text
     # names changed: the file is ours, so it is rewritten
     _, kept, changed = write_sentences(tmp_path, "distinct", hashes, ["Frauke"])
     assert kept == [] and changed and "Torstens iPhone" not in de.read_text(encoding="utf-8")
