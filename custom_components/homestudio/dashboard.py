@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import asyncio
-import math
 import json
+import math
 from typing import Any
 
 import voluptuous as vol
@@ -37,8 +37,8 @@ def _card_config(value):
         raise vol.Invalid("Recursive dashboard")
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (ValueError, TypeError, RecursionError):
-        raise vol.Invalid("Invalid card configuration")
+    except (ValueError, TypeError, RecursionError) as err:
+        raise vol.Invalid("Invalid card configuration") from err
     if len(encoded) > 20000:
         raise vol.Invalid("Card configuration too large")
     return value
