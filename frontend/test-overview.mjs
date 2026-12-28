@@ -286,6 +286,45 @@ try {
   await page.waitForFunction(() => !over() && db.shadowRoot.querySelectorAll(".widget").length === 4, {
     timeout: 60000,
   });
+  const paletteAbsent = async () =>
+    page.evaluate(() => {
+      const forbidden = '.hs-choices,.hs-custom,input[type="color"],[aria-label="3D-Stil"]';
+      const model = db.shadowRoot.querySelector("homestudio-overview,homestudio-map");
+      return !db.shadowRoot.querySelector(forbidden) && !model?.shadowRoot?.querySelector(forbidden);
+    });
+  assert.ok(await paletteAbsent());
+  console.log("Free layout mounted");
+  await page.waitForFunction(() => !!db.shadowRoot.querySelector("homestudio-map")?.viewer, { timeout: 90000 });
+  await page.evaluate(() => db.shadowRoot.querySelector('.hs-tiles [aria-label="Ansicht"]').click());
+  await page.waitForFunction(() => db.shadowRoot.querySelector("homestudio-map").shadowRoot.querySelector(".prefs"));
+  assert.ok(await paletteAbsent());
+  await page.evaluate(() => {
+    db.shadowRoot.querySelector("homestudio-map").popup = "";
+    db.setKiosk(true);
+  });
+  assert.ok(await paletteAbsent());
+  await page.evaluate(() => db.setKiosk(false));
+  const measure = async () =>
+    page.evaluate(() => {
+      const b = db.shadowRoot.querySelector(".hs-controls"),
+        frame = db.shadowRoot.querySelector("homestudio-map");
+      return (
+        b.scrollHeight <= b.clientHeight + 1 &&
+        frame.clientWidth > 190 &&
+        frame.clientHeight > 120 &&
+        [...b.querySelectorAll(".hs-tiles button")].every((el) => el.offsetWidth >= 40 && el.offsetHeight >= 35)
+      );
+    });
+  assert.ok(await measure(), "free dashboard controls clipped");
+  await shot("free");
+  await page.setViewport({ width: 390, height: 844 });
+  await wait(500);
+  assert.ok(await measure(), "free mobile dashboard controls clipped");
+  await shot("free-phone");
+  console.log("Free layout desktop and mobile sizing passed");
+  await page.setViewport({ width: 1280, height: 800 });
+  await wait(300);
+
   await page.evaluate(() => {
     db._layout.pages[0].widgets.push({
       id: "test",
@@ -303,6 +342,79 @@ try {
       return !db.hsUseOverview(db.page);
     }),
   );
+
+  await page.evaluate(async () => {
+    const before = structuredClone(db._layout),
+      original = db.hass;
+    const ed = document.createElement("homestudio-dashboard-editor");
+    window.ed = ed;
+    ed.editing = true;
+    ed.style.height = "100vh";
+    ed.hass = {
+      ...db.hass,
+      callWS: async (m) => {
+        if (m.type === "homestudio/dashboard/get") return { layout: structuredClone(before), revision: 2 };
+        if (m.type === "homestudio/dashboard/save") {
+          window.saved = structuredClone(m.layout);
+          return { revision: 3, layout: saved };
+        }
+        return original.callWS(m);
+      },
+    };
+    db.remove();
+    document.body.append(ed);
+    ed._inspectorTab = "page";
+  });
+  await page.waitForFunction(() => ed.shadowRoot.querySelectorAll(".hs-sample").length === 6);
+  const colors = await page.evaluate(async () => {
+    const used = new Set();
+    for (const button of ed.shadowRoot.querySelectorAll(".hs-sample")) {
+      button.click();
+      await ed.updateComplete;
+      used.add(getComputedStyle(ed.shadowRoot.querySelector(".root")).getPropertyValue("--hs-panel"));
+    }
+    return used.size;
+  });
+  assert.equal(colors, 6);
+  console.log("Palette controls in the editor passed");
+  await page.evaluate(async () => {
+    const input = ed.shadowRoot.querySelector(".hs-custom input");
+    input.value = "#694412";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await ed.updateComplete;
+    await ed.save();
+  });
+  assert.equal(await page.evaluate(() => saved.background), "#694412");
+  await page.evaluate(async () => {
+    ed._preview = true;
+    await ed.updateComplete;
+  });
+  assert.ok(await page.evaluate(() => !ed.shadowRoot.querySelector(".hs-sample")));
+  await page.evaluate(async () => {
+    const hass = ed.hass;
+    ed.remove();
+    db.hass = {
+      ...hass,
+      callWS: async (m) => (m.type === "homestudio/dashboard/get" ? { layout: saved, revision: 3 } : hass.callWS(m)),
+    };
+    document.body.append(db);
+    await db.load(true);
+    await db.updateComplete;
+  });
+  await page.waitForFunction(() => db.hsColor === "#694412");
+  assert.ok(await paletteAbsent());
+  await page.evaluate(() => db.shadowRoot.querySelector(".hs-open-overview").click());
+  await page.waitForFunction(() => !!over()?.shadowRoot?.querySelector(".shell"));
+  assert.ok(await paletteAbsent());
+  assert.ok(
+    await page.evaluate(
+      () =>
+        getComputedStyle(rootOv().querySelector(".shell")).getPropertyValue("--hs-canvas") ===
+        getComputedStyle(db.shadowRoot.querySelector(".root")).getPropertyValue("--hs-canvas"),
+    ),
+  );
+  console.log("All six palettes, custom color persistence and editor-only access passed");
+
   assert.deepEqual(errors, []);
   console.log("HomeStudio overview, camera targets and free layout passed");
 } finally {

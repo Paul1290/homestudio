@@ -1,5 +1,12 @@
 # Changelog
 
+## HomeStudio 0.3.40
+
+- The free layout and 3D overview share a header, type, surface colours and camera navigation. Single-map dashboards have an integrated search drawer, building markers, compact controls and expandable forecasts. On small screens the standard layout reflows without replacing saved coordinates or explicit phone layouts.
+- Dashboard Studio → Seite → Dashboard-Farben offers six presets (Ozean, Salbei, Graphit, Terrakotta, Lavendel, Leinen) and an individual colour. Save once to apply it across all pages and devices using the existing background field. Per-widget overrides and thermal colours are retained.
+- Palette and 3D style selection are editor-only. The dashboard and kiosk retain temporary layer and camera controls. Site views prioritise building names until you select a building or enable room names.
+- Added browser checks for editor-only controls, custom colour persistence, all presets, free-layout sizing and read-only views.
+
 ## HomeStudio 0.3.39
 
 - New responsive overview for dashboard pages with one 3D building and optional clock, weather and view controls. Mixed pages and embedded Lovelace dashboards keep their free layout. Switch back with “Freies Layout” at any time. The display preference is local to this browser. Saved page geometry and model data stay unchanged.
