@@ -46,7 +46,10 @@ def _card_config(value):
 
 _COLOR = vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$"))
 def _finite_range(minimum, maximum):
-    return vol.All(vol.Coerce(float), lambda n: n if math.isfinite(n) else _invalid_number(), vol.Range(min=minimum, max=maximum))
+    return vol.All(vol.Coerce(float),
+        lambda n: n if math.isfinite(n) else _invalid_number(),
+        vol.Range(min=minimum,
+            max=maximum))
 
 
 _START_VIEW = vol.Schema({
@@ -61,7 +64,20 @@ _VIEW = vol.Schema({
     vol.Optional("idle_return"): vol.All(int, vol.Range(min=0, max=86400)),
     vol.Optional("start_view"): vol.Any(None, _START_VIEW),
     vol.Optional("start_floor"): vol.Any(None, _ID),
-    **{vol.Optional(k): bool for k in ("explode", "surroundings", "room_names", "floor_thumbs", "controls", "room_panel", "roof_fade", "angle_lock", "view_only", "energy", "flows", "weather", "walk", "marker_names")},
+    **{vol.Optional(k): bool for k in ("explode",
+            "surroundings",
+            "room_names",
+            "floor_thumbs",
+            "controls",
+            "room_panel",
+            "roof_fade",
+            "angle_lock",
+            "view_only",
+            "energy",
+            "flows",
+            "weather",
+            "walk",
+            "marker_names")},
     vol.Optional("thermal_mode"): vol.In(["normal","focus","off"]),
     vol.Optional("roof_fade_start"): vol.All(vol.Coerce(float), vol.Range(min=0, max=90)),
     vol.Optional("roof_fade_range"): vol.All(vol.Coerce(float), vol.Range(min=5, max=50)),
@@ -77,7 +93,18 @@ _VIEW = vol.Schema({
 })
 _WIDGET = vol.Schema({
     vol.Required("id"): _ID,
-    vol.Required("kind"): vol.In(["building", "sensor", "clock", "weather", "text", "navigation", "sidebar", "chart", "ha-card", "entities", "gauge", "settings"]),
+    vol.Required("kind"): vol.In(["building",
+            "sensor",
+            "clock",
+            "weather",
+            "text",
+            "navigation",
+            "sidebar",
+            "chart",
+            "ha-card",
+            "entities",
+            "gauge",
+            "settings"]),
     vol.Required("title"): _TITLE,
     vol.Required("bounds"): _bounds,
     vol.Optional("responsive"): {vol.In(["desktop", "tablet", "phone"]): _bounds},
@@ -135,7 +162,13 @@ def validate_layout(value):
 
 
 def _initial():
-    return {"version": 1, "startPageId": "home", "pages": [{"id": "home", "title": "Übersicht", "widgets": []}], "background": "#101827", "displayLayout": "tablet"}
+    return {"version": 1,
+        "startPageId": "home",
+        "pages": [{"id": "home",
+                "title": "Übersicht",
+                "widgets": []}],
+        "background": "#101827",
+        "displayLayout": "tablet"}
 
 
 class DashboardStore:
@@ -158,7 +191,10 @@ def _store(hass):
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/dashboard/get"})
 @websocket_api.async_response
-async def ws_dashboard_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+async def ws_dashboard_get(hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str,
+        Any]) -> None:
     store = _store(hass)
     async with store.lock:
         connection.send_result(msg["id"], await store.load())
@@ -171,7 +207,10 @@ async def ws_dashboard_get(hass: HomeAssistant, connection: websocket_api.Active
 })
 @websocket_api.require_admin
 @websocket_api.async_response
-async def ws_dashboard_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+async def ws_dashboard_save(hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str,
+        Any]) -> None:
     store = _store(hass)
     async with store.lock:
         current = await store.load()
