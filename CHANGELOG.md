@@ -1,5 +1,13 @@
 # Changelog
 
+## HomeStudio 0.3.36
+
+- Backport NeonPlan 4.3.1/4.3.2 chunked large plan saves, imports and backup restores with guarded upload order and revision checks.
+- Preserve automatic roof sections and PV face references, fix flat roof wall gaps, interrupt eaves at roof openings, improve roof decoration and winder stair openings.
+- Carry tablet floor/room across dashboard rebuilds, cache plans on the page, retry missing property plans, propagate automatic quality changes, and reduce low-quality resolution and blur (inspired by NextFloor).
+- Exclude automatically discovered setpoint sensors from room climate; bound imported solar layout sizes and avoid gesture interference with sliders.
+- Preserve custom HomeStudio 0.3.35 dashboard, heat/energy, property networks and native stair configurator. Update shipped bundles directly alongside source to retain previous bundle-only customizations.
+
 ## HomeStudio 0.3.31
 
 - Native stair configurator on straight/U stairs in the furniture editor: straight, L and U with landing, spiral; adjustable riser count, turn, dimensions, rotation and mirror. Live model preview with 45-degree rotation and fit-to-next-floor action.

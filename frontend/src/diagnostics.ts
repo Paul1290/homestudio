@@ -120,7 +120,6 @@ interface ErrorEntry {
 }
 
 let hassRef: HomeAssistant | undefined;
-let checked = false;
 let active = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 let views: Record<string, number> = {};

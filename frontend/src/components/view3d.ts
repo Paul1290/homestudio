@@ -1095,6 +1095,10 @@ export class Fp3dView3d extends LitElement {
           if (this.showStats) this._stats = s;
           recordFrame(s);
         },
+        onLevel: (low) => {
+          this._low = low;
+          this.replay?.setQuality(this.quality, low);
+        },
       });
       this.viewer.setWallMode(this.wallMode);
       this.viewer.setKeepView(this.keepView);
@@ -7285,6 +7289,7 @@ export class Fp3dView3d extends LitElement {
       .fp3d-stage.fp3d-low {
         transition: none;
       }
+      .fp3d-low * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
       .fp3d-low .fp3d-pin,
       .fp3d-low .fp3d-dev,
       .fp3d-low .fp3d-dev-on,

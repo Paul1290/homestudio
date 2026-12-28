@@ -178,7 +178,9 @@ export function roofUnderAt(b: RoofHolder, x: number, z: number, level?: number,
     const so = Math.max(0, s.overhang ?? o);
     const [cu, cv] = [Math.min(u1, Math.max(u0, u)), Math.min(v1, Math.max(v0, v))];
     const planes = flat ? null : sectionHeightAt(sectionGeometry(s, { a: set(0) ?? so, b: set(1) ?? so, u0: set(2) ?? so, u1: set(3) ?? so }), cu, cv);
-    const y = (planes ?? sectionProfile(s).y(cv)) - ROOF_THICK;
+    // a sloped roof's slab hangs below its profile; a flat or parapet roof's slab lies on top of its eave, so the walls
+    // under it reach up to the eave – ending a slab's thickness lower left a strip of air between wall and roof (#1404)
+    const y = (planes ?? sectionProfile(s).y(cv)) - (flat ? 0 : ROOF_THICK);
     if (off > m && !shaped) besides.push({ s, y });
     else {
       best = best === null ? y : Math.max(best, y);
@@ -853,6 +855,28 @@ export function ridgeHeight(s: RoofSection): number {
  * ridge along its longer side. A house with an upper floor over part of it gets a roof up there and one
  * over the single-storey rest.
  */
+/**
+ * Turn the plan's roof into a roof of sections, keeping what stands there: an automatic roof (gable, hip, flat …)
+ * becomes the sections it is made of, and the solar fields lying on its sides go to the first of them. Drawing a
+ * section on an automatic roof used to leave only the new section – the house lost its roof and the fields the side
+ * they lay on (#1484). Sections the plan already has are kept as they are; `fresh` proposes them anew, for every
+ * floor of the house.
+ */
+export function roofToSections(b: Building, makeId: (i: number) => string, fresh = false): void {
+  const roof = b.settings.roof;
+  const single = roof.type !== "custom" && roof.type !== undefined && roof.type !== "none";
+  if (fresh || !(roof.sections ?? []).length) {
+    // an automatic roof stands on the highest floor alone: only that floor gets sections. A lower part of the house
+    // had no roof before (a garage with a roof terrace) and got a gable roof over it by the change (#1484)
+    const top = single && !fresh ? b.floors.filter((f) => f.rooms.some((r) => r.points.length >= 3)).sort((p, q) => q.elevation - p.elevation)[0] : null;
+    const made = roofSectionsFromRooms(top ? { ...b, floors: [top] } : b, makeId);
+    roof.sections = roof.type === "flat" ? made.map((x) => ({ ...x, shape: "flat" as const })) : made;
+    const first = roof.sections[0];
+    if (single && first && roof.solar) roof.solar = roof.solar.map((f) => (f.face.startsWith("main:") ? { ...f, face: `${first.id}:${f.face.slice(5)}` } : f));
+  }
+  roof.type = "custom";
+}
+
 export function roofSectionsFromRooms(b: Building, makeId: (i: number) => string = (i) => `roof_${i + 1}`): RoofSection[] {
   const pitch = b.settings.roof?.pitch ?? 35;
   const ext = b.settings.wall_exterior;

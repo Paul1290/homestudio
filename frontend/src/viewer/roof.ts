@@ -516,7 +516,7 @@ export function pushSection(
     return e ? outward(e[0], e[1]) : null;
   };
   for (const [p0, q0] of edges) {
-    for (const [[ua, va, ya], [ub, vb, yb]] of shown(p0, q0, outward(p0, q0))) {
+    for (const [[ua, va, ya], [ub, vb, yb]] of shown(p0, q0, outward(p0, q0)).flatMap(([a, c]) => outsideRects(a, c, holes))) {
       if (!open) fan([P(ua, va, ya), P(ub, vb, yb), P(ub, vb, yb - THICK), P(ua, va, ya - THICK)], under);
       lines.seg(P(ua, va, ya), P(ub, vb, yb), open ? RIDGE : EAVE);
     }
@@ -906,6 +906,34 @@ function segmentInPolygon(a: Vec2, c: Vec2, poly: readonly Vec2[]): [number, num
     else out.push([t0, t1]);
   }
   return out;
+}
+
+export function outsideRects(a: Q, c: Q, rects: readonly { u0: number; u1: number; v0: number; v1: number }[]): [Q, Q][] {
+  let keep: [number, number][] = [[0, 1]];
+  const du = c[0] - a[0];
+  const dv = c[1] - a[1];
+  for (const r of rects) {
+    // where along the line it is inside the rectangle: both coordinates within their range
+    let t0 = 0;
+    let t1 = 1;
+    for (const [p, d, lo, hi] of [[a[0], du, r.u0, r.u1], [a[1], dv, r.v0, r.v1]] as const) {
+      if (Math.abs(d) < 1e-12) {
+        if (p < lo - 1e-6 || p > hi + 1e-6) t1 = -1;
+        continue;
+      }
+      const ta = (lo - 1e-6 - p) / d;
+      const tb = (hi + 1e-6 - p) / d;
+      t0 = Math.max(t0, Math.min(ta, tb));
+      t1 = Math.min(t1, Math.max(ta, tb));
+    }
+    if (t1 - t0 < 1e-9) continue;
+    keep = keep.flatMap(([s0, s1]): [number, number][] => [
+      ...(Math.min(s1, t0) - s0 > 1e-9 ? [[s0, Math.min(s1, t0)] as [number, number]] : []),
+      ...(s1 - Math.max(s0, t1) > 1e-9 ? [[Math.max(s0, t1), s1] as [number, number]] : []),
+    ]);
+  }
+  const at = (t: number): Q => [a[0] + du * t, a[1] + dv * t, a[2] + (c[2] - a[2]) * t];
+  return keep.map(([s0, s1]): [Q, Q] => [at(s0), at(s1)]);
 }
 
 /** t0 … t1 split where the floor walls under it begin and end, each piece with its foot: the highest wall top there, at least `foot`. */

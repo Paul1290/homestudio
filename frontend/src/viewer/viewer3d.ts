@@ -100,6 +100,8 @@ export interface ViewerOptions {
   onFurnitureSelect?: (furnitureId: string | null) => void;
   onFurnitureMove?: (furnitureId: string, x: number, z: number) => void;
   onStats?: (stats: ViewerStats) => void;
+  /** "Auto" found the device slow while the view was turned and went to the tablet level by itself. */
+  onLevel?: (low: boolean) => void;
   /** Text for the floor labels in the house view, e.g. "5 rooms". */
   floorInfo?: (floor: Floor) => string;
 }
@@ -2719,7 +2721,7 @@ export class FloorplanViewer {
     this.applyWeather();
     this.highQuality = quality === "high";
     const renderer = new WebGLRenderer({ antialias: !low, alpha: true, powerPreference: low ? "low-power" : "default" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1 : quality === "high" ? 2.5 : 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 0.75 : quality === "high" ? 2.5 : 2));
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = SRGBColorSpace;
     renderer.domElement.className = "fp3d-canvas";
@@ -3553,7 +3555,7 @@ export class FloorplanViewer {
       // winter: the fairy lights along the eaves of this part, riding with it
       if (this.roofLights !== "off") {
         const mine = [...faces.values()].filter((face) => (face.section ? geo.sections?.includes(face.section) : geo === geos[0]));
-        const bulbs = roofLightPoints(mine, geo.floor.elevation + geo.base, this.roofLights === "color", this.roofOutline);
+        const bulbs = roofLightPoints(mine, geo.floor.elevation + geo.base, this.roofLights === "color", this.roofOutline, [...faces.values()]);
         if (bulbs) {
           const g = new BufferGeometry();
           g.setAttribute("position", new Float32BufferAttribute(bulbs.positions, 3));
@@ -6611,7 +6613,12 @@ export class FloorplanViewer {
     } catch {
       // nothing remembered: it is measured again next time
     }
-    setTimeout(() => !this.disposed && this.setQuality(w.quality), 0);
+    setTimeout(() => {
+      if (this.disposed) return;
+      this.setQuality(w.quality);
+      // the card around the view paces its own work by the level, so it has to hear of the change
+      this.options.onLevel?.(this.low);
+    }, 0);
   }
 
   private reportStats(now: number, busy: string[]): void {
