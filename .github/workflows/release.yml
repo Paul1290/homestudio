@@ -7,6 +7,7 @@ on:
       - custom_components/homestudio/manifest.json
       - scripts/test-homestudio-*.cjs
       - frontend/test-heat-editor.mjs
+      - frontend/test-overview.mjs
       - .github/workflows/release.yml
   workflow_dispatch:
   release:
@@ -36,6 +37,9 @@ jobs:
         working-directory: frontend
       - name: Browser regression test for entering building heat editor
         run: node test-heat-editor.mjs
+        working-directory: frontend
+      - name: Browser regression test for dashboard navigation and layout
+        run: node test-overview.mjs
         working-directory: frontend
       - name: Home Assistant 2026.12.0 import smoke check
         run: |

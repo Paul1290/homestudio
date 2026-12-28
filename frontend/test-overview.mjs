@@ -1,0 +1,311 @@
+import { createServer } from "node:http";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve, extname } from "node:path";
+import assert from "node:assert/strict";
+import puppeteer from "puppeteer-core";
+const root = resolve(import.meta.dirname, "..");
+const server = createServer((req, res) => {
+  try {
+    const p = resolve(root, "." + new URL(req.url, "http://localhost").pathname);
+    if (!p.startsWith(root + "/")) return res.writeHead(403).end();
+    if (p.includes("/private/packs/"))
+      return res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(p.endsWith("starter.json") ? '{"id":"test.empty","items":[],"name":"Empty"}' : "[]");
+    let content = readFileSync(p);
+    if (p.endsWith("/preview/index.html"))
+      content =
+        content
+          .toString()
+          .replaceAll("neonplan3d", "homestudio")
+          .replaceAll("fp3d-", "hs3d-")
+          .split('if (params.has("site")) {')[0] +
+        "window.testHass=hass; window.demoPlans=plans; </script></body></html>";
+    res
+      .writeHead(200, {
+        "content-type":
+          { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".woff2": "font/woff2" }[
+            extname(p)
+          ] ?? "application/octet-stream",
+      })
+      .end(content);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME_PATH || ["/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync),
+  headless: true,
+  args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+});
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1280, height: 800 });
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  page.on("response", (r) => {
+    if (r.status() >= 400) console.log("HTTP", r.status(), r.url());
+  });
+  const errors = [];
+  page.on("pageerror", (e) => {
+    errors.push(e.stack ?? String(e));
+    console.log("BROWSER ERROR", e.stack ?? String(e));
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error") console.log("CONSOLE", m.text());
+  });
+  await page.goto("http://127.0.0.1:" + server.address().port + "/preview/index.html?plans", {
+    waitUntil: "domcontentloaded",
+  });
+
+  await page.waitForFunction(() => window.testHass, { timeout: 12000 });
+  await page.evaluate(() => {
+    const orig = testHass;
+    orig.states["weather.zuhause"].attributes.temperature = 7;
+    orig.states["weather.zuhause"].state = "rainy";
+    demoPlans[0].site = { on: true, x: 16, y: 2, rot: 0 };
+    demoPlans[1].site = { on: true, x: 4, y: -12, rot: 0 };
+    const layout = {
+      version: 1,
+      startPageId: "home",
+      pages: [
+        {
+          id: "home",
+          title: "Übersicht",
+          widgets: [
+            {
+              id: "b",
+              kind: "building",
+              planId: "site",
+              title: "3D",
+              transparent: true,
+              view: { quality: "low", studio_transparent: true, weather: false, theme: "studio_dusk" },
+              bounds: { x: 22, y: 0, width: 78, height: 100 },
+            },
+            ...["clock", "weather", "settings"].map((kind, i) => ({
+              id: kind,
+              kind,
+              title: kind,
+              bounds: { x: 0, y: i * 33, width: 22, height: 32 },
+            })),
+          ],
+        },
+      ],
+    };
+    document.body.replaceChildren();
+    document.body.style.cssText = "margin:0;width:100%;height:100vh;background:#101827";
+    window.db = document.createElement("homestudio-dashboard-panel");
+    window.over = () => db.shadowRoot?.querySelector("homestudio-overview");
+    window.rootOv = () => over()?.shadowRoot;
+    window.calls = [];
+    db.hass = {
+      ...orig,
+      callService: (...args) => calls.push(args),
+      callWS: async (m) => {
+        if (m.type === "homestudio/dashboard/get") return { revision: 1, layout };
+        const r = await orig.callWS(m);
+        if (m.type === "homestudio/building/get" && (!m.plan || m.plan === "main")) {
+          const f = r.building.floors.find((f) => f.rooms.length);
+          f.thermal = {
+            tanks: [
+              {
+                id: "s1",
+                name: "Pufferspeicher",
+                kind: "storage",
+                x: 3,
+                z: 2,
+                y: 0,
+                diameter: 1,
+                height: 2,
+                ports: [],
+                top: "sensor.speicher_oben",
+              },
+            ],
+            pipes: [],
+          };
+        }
+        return r;
+      },
+    };
+    db.hass.states["sensor.speicher_oben"] = {
+      state: "62",
+      entity_id: "sensor.speicher_oben",
+      attributes: { friendly_name: "Speicher oben", unit_of_measurement: "°C" },
+    };
+    document.body.append(db);
+  });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const shot = async (name) => {
+    if (process.env.HS_SHOTS) {
+      await wait(800);
+      await page.screenshot({ path: process.env.HS_SHOTS + "/" + name + ".png" });
+    }
+  };
+  await page.waitForFunction(() => over()?.viewer, { timeout: 60000 });
+  await wait(300);
+
+  const click = (selector, text = "") =>
+    page.evaluate(
+      ([selector, text]) => {
+        const el = [...rootOv().querySelectorAll(selector)].find((n) => n.textContent.includes(text));
+        if (!el || !el.offsetWidth) throw Error("Missing control " + selector + " " + text);
+        el.click();
+      },
+      [selector, text],
+    );
+  const selected = (kind) =>
+    page.waitForFunction(
+      (k) => over()?.selection?.kind === k && !!over().viewer && !over().viewer.controls.busy,
+      { timeout: 60000 },
+      kind,
+    );
+  const search = async (term) => {
+    await page.evaluate((value) => {
+      const i = rootOv().querySelector("input");
+      i.value = value;
+      i.dispatchEvent(new Event("input", { bubbles: true }));
+    }, term);
+  };
+  const checkBounds = () =>
+    page.evaluate(() => {
+      const box = rootOv().querySelector(".shell"),
+        buttons = [...rootOv().querySelectorAll("footer button")];
+      return (
+        box.scrollWidth <= box.clientWidth + 1 &&
+        box.scrollHeight <= box.clientHeight + 1 &&
+        buttons.every((b) => b.offsetWidth > 40 && b.getBoundingClientRect().right <= innerWidth + 1)
+      );
+    });
+  await page.waitForFunction(() => over().targets.filter((i) => i.kind === "building").length === 3);
+  await shot("desktop");
+  assert.ok(await checkBounds());
+  assert.equal(await page.evaluate(() => rootOv().querySelectorAll(".pin").length), 3);
+  const initial = await page.evaluate(() => JSON.stringify(db.page));
+  await page.keyboard.press("/");
+  assert.ok(await page.evaluate(() => rootOv().activeElement.localName === "input"));
+  console.log("Overview loaded");
+  await click('.result[data-kind="building"]', "Gartenhaus");
+  await selected("building");
+  assert.ok(
+    await page.evaluate(
+      () => over().card.hsPlan === "pgarten" && over().viewer.building === over().card.watch.others.get("pgarten"),
+    ),
+  );
+  await shot("building");
+  console.log("Building selected");
+  await search("speicher oben");
+  await click(".result", "Pufferspeicher");
+  await selected("heat");
+  await shot("heat");
+  console.log(
+    "Heat",
+    await page.evaluate(() => [
+      over().viewer.controls.view.target.toArray(),
+      over().viewer.controls.view.radius,
+      rootOv().querySelector(".focusDetail")?.textContent,
+    ]),
+  );
+  assert.ok(
+    await page.evaluate(
+      () =>
+        over().card.hsPlan === "main" &&
+        over().viewer.controls.view.target.distanceTo({ x: 3, y: 1, z: 2 }) < 0.1 &&
+        rootOv().querySelector(".focusDetail").textContent.includes("62"),
+    ),
+  );
+  await search("Kueche");
+  await click('[data-kind="room"]');
+  await selected("room");
+  await shot("room");
+  assert.ok(
+    await page.evaluate(
+      () =>
+        over().card._roomId === over().selection.roomId &&
+        rootOv().querySelector(".camera").hidden &&
+        over().card._config.roof === false,
+    ),
+  );
+  await click('[aria-label="Übersicht"]');
+  await page.waitForFunction(() => !over().card.hsPlan && !over().card._roomId && !over().selection);
+  await page.evaluate(() => {
+    const room = over().targets.find((i) => i.planId === "pgarten" && i.kind === "room");
+    over()
+      .card.view3d()
+      .dispatchEvent(
+        new CustomEvent("room-tap", { bubbles: true, composed: true, detail: { roomId: "pgarten:" + room.roomId } }),
+      );
+  });
+  await selected("room");
+  assert.ok(
+    await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().selection.roomId),
+  );
+  await click('[aria-label="Übersicht"]');
+  await click('[data-group="device"]');
+  await click('[data-kind="device"]');
+  await selected("device");
+  assert.ok(
+    await page.evaluate(
+      () => Math.abs(over().viewer.controls.view.target.x - over().selection.x) < 0.1 && calls.length === 0,
+    ),
+  );
+  await click('[aria-label="Übersicht"]');
+  await click('[aria-label="Dach"]');
+  await page.waitForFunction(() => over().card._config.roof === false);
+  await click('[aria-label="Ansicht"]');
+  await shot("settings");
+  await click(".panel .free");
+  await page.waitForFunction(() => over().card._config.roof === true);
+  await click('[aria-label="Wettervorhersage"]');
+  assert.ok(await page.evaluate(() => !!rootOv().querySelector("homestudio-studio-weather")));
+  await click('.panel [aria-label="Schließen"]');
+  console.log("Room, device, weather and settings passed");
+  for (const [width, height, name] of [
+    [1024, 768, "tablet"],
+    [390, 844, "phone"],
+    [740, 360, "landscape"],
+  ]) {
+    await page.setViewport({ width, height });
+    await wait(500);
+    await click('[aria-label="Ansicht einpassen"]');
+    await wait(300);
+    await shot(name);
+    assert.ok(await checkBounds(), name + " overflow");
+    if (width < 790) {
+      await click(".mobileSearch");
+      await search("gartenhaus");
+      await shot(name + "Find");
+      await click('[data-kind="building"]', "Gartenhaus");
+      assert.ok(await page.evaluate(() => !over().drawer && over().card.hsPlan === "pgarten"));
+      await click('[aria-label="Übersicht"]');
+    }
+  }
+  console.log("Responsive checks passed");
+  assert.equal(await page.evaluate(() => JSON.stringify(db.page)), initial);
+  await page.setViewport({ width: 1280, height: 800 });
+  await click("aside .free");
+  await page.waitForFunction(() => !over() && db.shadowRoot.querySelectorAll(".widget").length === 4, {
+    timeout: 60000,
+  });
+  await page.evaluate(() => {
+    db._layout.pages[0].widgets.push({
+      id: "test",
+      kind: "text",
+      text: "Eigene Karte",
+      bounds: { x: 70, y: 20, width: 20, height: 10 },
+    });
+    db.requestUpdate();
+  });
+  await page.waitForFunction(() => db.shadowRoot.querySelectorAll(".widget").length === 5);
+  assert.ok(
+    await page.evaluate(() => {
+      localStorage.removeItem(db.hsOverviewKey(db.page));
+      db.hsModes = null;
+      return !db.hsUseOverview(db.page);
+    }),
+  );
+  assert.deepEqual(errors, []);
+  console.log("HomeStudio overview, camera targets and free layout passed");
+} finally {
+  await browser.close();
+  server.close();
+}

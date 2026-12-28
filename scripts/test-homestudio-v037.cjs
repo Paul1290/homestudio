@@ -1,5 +1,6 @@
 const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/strict");
 const dir="custom_components/homestudio/frontend/";
+const version=JSON.parse(fs.readFileSync("custom_components/homestudio/manifest.json","utf8")).version;
 const editor=fs.readFileSync(dir+"homestudio-editor.js","utf8"),viewer=fs.readFileSync(dir+"homestudio-3d.js","utf8"),main=fs.readFileSync(dir+"homestudio.js","utf8");
 const section=(s,a,b)=>{let i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return s.slice(i,j)};
 const E=vm.runInNewContext(section(editor,"var HS37Editor=","var HS37Snap=")+"\nHS37Editor");
@@ -11,6 +12,6 @@ const T=vm.runInNewContext(section(viewer,"var HS37Triangle=","function Bx(")+"\
 const f=[],g=[];T.triangularWindow({tri:(...x)=>f.push(x)},{tri:(...x)=>g.push(x)},(x,n,y)=>[x,y,n],2,0,2,-.12,.12,0,1,3,0,"wall","frame","glass");
 assert.ok(f.length>10&&g.length>2&&g.every(q=>q.slice(0,3).every(([x,y])=>y<=2-2*Math.abs(x-1)+1e-8)));
 for(const anchor of ["hs37Tint","HS3D_FLOOR","In(e.color)","In(t.color)","HS37Triangle.triangularWindow(n,o"])assert.ok(viewer.includes(anchor),anchor);
-for(const anchor of ["HS37Editor.installArchitectureEditor(Na","HS37Snap.snapToNeighbours","homestudio.js?v=hs-0.3.38","Dreiecksfenster"])assert.ok(editor.includes(anchor),anchor);
-assert.ok(main.includes('homestudio-3d.js?v=hs-0.3.38'));
+for(const anchor of ["HS37Editor.installArchitectureEditor(Na","HS37Snap.snapToNeighbours","homestudio.js?v=hs-"+version,"Dreiecksfenster"])assert.ok(editor.includes(anchor),anchor);
+assert.ok(main.includes("homestudio-3d.js?v=hs-"+version));
 console.log("HomeStudio 0.3.37 shipped geometry, editor and material checks passed");

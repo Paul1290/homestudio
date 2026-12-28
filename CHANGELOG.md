@@ -1,5 +1,12 @@
 # Changelog
 
+## HomeStudio 0.3.39
+
+- New responsive overview for dashboard pages with one 3D building and optional clock, weather and view controls. Mixed pages and embedded Lovelace dashboards keep their free layout. Switch back with “Freies Layout” at any time. The display preference is local to this browser. Saved page geometry and model data stay unchanged.
+- Select buildings on the property, browse floors or type a room, device, tank, pipe or sensor name to focus the camera. Open the room controls in one step. Search across buildings with the slash key. Live readings are available outside the 3D scene. Existing room, floor and read-only settings still apply.
+- New camera and layer controls, one-tap overview, compact clock, expandable weather and a search drawer on phones. Improved studio roof and wall shading, tank details and contact shadows. View changes are temporary.
+- Browser coverage for the shipped renderer includes building isolation, searching, direct room taps, device and heat focus, weather, layer reset, saved layout integrity and desktop, tablet and phone sizes.
+
 ## HomeStudio 0.3.38
 
 - Energy: an optional minimum power in watts keeps standby consumption from animating the electrical cables; defaults retain the previous 0.5 W behaviour and all metered values remain unchanged.
