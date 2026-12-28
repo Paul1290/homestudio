@@ -918,7 +918,9 @@ _THERMAL_TANK = vol.Schema(
         vol.Required("y"): _THERMAL_POS,
         vol.Required("diameter"): vol.All(vol.Coerce(float), vol.Range(min=0.2, max=20)),
         vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=0.3, max=5)),
-        **{vol.Required(k): _THERMAL_ENTITY for k in ("top", "middle", "bottom")},
+        vol.Required("top"): _THERMAL_ENTITY,
+        vol.Required("middle"): _THERMAL_ENTITY,
+        vol.Required("bottom"): _THERMAL_ENTITY,
         vol.Required("ports"): vol.All([_THERMAL_PORT], vol.Length(max=24)),
     }
 )
