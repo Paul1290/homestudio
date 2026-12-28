@@ -19,7 +19,7 @@ from custom_components.homestudio import packs
 from custom_components.homestudio.const import DOMAIN
 
 PAYLOAD = {
-    "format": "fp3dpack",
+    "format": "hs3dpack",
     "version": 1,
     "id": "test.starter",
     "name": "Starter",
