@@ -5,6 +5,10 @@ on:
     branches: [main, beta, stability-v0.3.41]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   frontend:
     runs-on: ubuntu-latest
@@ -37,7 +41,9 @@ jobs:
       - run: ruff check custom_components tests
       - run: ruff format --diff custom_components tests
       - run: mypy custom_components/homestudio
-      - run: pytest -q
+      - name: Run Python tests with hang diagnostics
+        timeout-minutes: 10
+        run: pytest -vv -o faulthandler_timeout=60
 
   # The job above gets the newest test harness that still runs on Python 3.13 (an older Home Assistant). Current
   # Home Assistant needs Python 3.14 and checks schemas with Probatio: the tests run there too (pointed out by
@@ -52,7 +58,9 @@ jobs:
           python-version: "3.14"
       - run: pip install -r requirements_test.txt
       - run: python -c "from homeassistant.const import __version__; print('Home Assistant', __version__)"
-      - run: pytest -q
+      - name: Run Python tests with hang diagnostics
+        timeout-minutes: 10
+        run: pytest -vv -o faulthandler_timeout=60
 
   hassfest:
     runs-on: ubuntu-latest
