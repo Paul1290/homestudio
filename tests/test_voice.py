@@ -73,7 +73,9 @@ async def test_intent_speaks_the_answer_or_that_nothing_was_understood(hass: Hom
 
     async def answer(text: str, answered: bool) -> intent.IntentResponse:
         task = hass.async_create_task(
-            intent.async_handle(hass, "test", "HomeStudioAsk", {"text": {"value": text}}, text_input=text, language="de")
+            intent.async_handle(
+                hass, "test", "HomeStudioAsk", {"text": {"value": text}}, text_input=text, language="de"
+            )
         )
         ask = (await view.receive_json())["event"]
         assert ask["text"] == text
