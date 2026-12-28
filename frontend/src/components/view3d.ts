@@ -665,6 +665,7 @@ export class Fp3dView3d extends LitElement {
   /** Room colours (heatmap) as last sent to the viewer. */
   private tintSig = "";
   private thumbTimer: ReturnType<typeof setTimeout> | undefined;
+  private thumbEpoch = 0;
   /** What the floor pictures show of the devices (lamps, blinds): they are drawn again when it changes. */
   private thumbSig = "";
   private thumbsAt = 0;
@@ -1013,6 +1014,8 @@ export class Fp3dView3d extends LitElement {
     clearTimeout(this.flashTimer);
     this.flashTimer = undefined;
     clearTimeout(this.infoTimer);
+    clearTimeout(this.thumbTimer);
+    this.thumbEpoch++;
     this.viewer?.dispose();
     this.viewer = null;
   }
@@ -4104,25 +4107,43 @@ export class Fp3dView3d extends LitElement {
   }
 
   /** Pictures of the floors, drawn a moment after the plan or the look changed (once, not per frame). */
-  private scheduleThumbs(delay = 600): void {
+  private scheduleThumbs(delay = 2400): void {
     clearTimeout(this.thumbTimer);
-    const floors = this.building?.floors.filter((f) => f.rooms.length).length ?? 0;
-    if (!this.floorThumbs || floors < 2 || (this.clean && this._narrowStage)) {
+    const epoch = ++this.thumbEpoch;
+    const floors = this.building?.floors.filter((floor) => floor.rooms.some((room) => room.points.length >= 3)) ?? [];
+    if (!this.floorThumbs || floors.length < 2 || this.clean) {
       this._thumbs = [];
       return;
     }
-    // at most every few seconds, however often lamps change (the tablet level waits longer)
     const wait = Math.max(delay, this.thumbsAt + (this._low ? 8000 : 4000) - Date.now());
     this.thumbTimer = setTimeout(() => {
-      // at night (kiosk) the pictures are drawn once and then rest
-      if (!this.viewer || (this.dimmed && this._thumbs.length)) return;
-      // a hidden tab draws nothing; the pictures follow once it shows again
+      const viewer = this.viewer;
+      if (!viewer || (this.dimmed && this._thumbs.length)) return;
       if (document.hidden) {
         this.scheduleThumbs(3000);
         return;
       }
       this.thumbsAt = Date.now();
-      this._thumbs = this.viewer.floorThumbnails(this.narrowThumbs ? 104 : 150, this.narrowThumbs ? 78 : 112);
+      const out: { floorId: string; url: string }[] = [];
+      const width = this.narrowThumbs ? 104 : 150;
+      const height = this.narrowThumbs ? 78 : 112;
+      const take = (index: number): void => {
+        if (epoch !== this.thumbEpoch || viewer !== this.viewer || !this.isConnected) return;
+        if (document.hidden) {
+          this.scheduleThumbs(3000);
+          return;
+        }
+        // Pixel readback is synchronous on some GPUs. Yield between floors rather than
+        // blocking the first model paint or the entire tablet UI for a full batch.
+        try {
+          out.push(...viewer.floorThumbnails(width, height, floors[index].id));
+        } catch {
+          // A lost context or changed plan must not break the main view.
+        }
+        if (index + 1 < floors.length) this.thumbTimer = setTimeout(() => take(index + 1), 120);
+        else this._thumbs = out;
+      };
+      take(0);
     }, wait);
   }
 

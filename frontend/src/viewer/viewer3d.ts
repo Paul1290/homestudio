@@ -5548,8 +5548,8 @@ export class FloorplanViewer {
    * seen from above at the usual angle, as PNG data URLs. Rendered once into an offscreen target of
    * the same renderer, so nothing is uploaded twice; the view is restored afterwards.
    */
-  floorThumbnails(width = 200, height = 150): { floorId: string; url: string }[] {
-    const floors = this.floors.filter((fv) => fv.floor.rooms.some((r) => r.points.length >= 3));
+  floorThumbnails(width = 200, height = 150, floorId?: string): { floorId: string; url: string }[] {
+    const floors = this.floors.filter((fv) => (!floorId || fv.floor.id === floorId) && fv.floor.rooms.some((r) => r.points.length >= 3));
     if (!floors.length) return [];
     const scale = this.lowQuality ? 1 : Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(width * scale);

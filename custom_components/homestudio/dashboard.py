@@ -102,6 +102,36 @@ _VIEW = vol.Schema(
         vol.Optional("heatmap"): vol.In(["none", "temperature", "humidity", "co2", "values"]),
     }
 )
+# A dashboard action is explicit, local to Home Assistant, and never arbitrary JavaScript.
+_ACTION = vol.Any(
+    vol.Schema({vol.Required("kind"): "page", vol.Required("pageId"): _ID}),
+    vol.Schema(
+        {
+            vol.Required("kind"): "more-info",
+            vol.Required("entityId"): vol.All(str, vol.Length(max=255), vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$")),
+        }
+    ),
+    vol.Schema(
+        {
+            vol.Required("kind"): "navigate",
+            vol.Required("path"): vol.All(str, vol.Length(max=512), vol.Match(r"^/(?!/)[^\\\x00-\x20]*$")),
+        }
+    ),
+)
+_NAVIGATION_ITEM = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Required("title"): _TITLE,
+        vol.Optional("icon"): vol.All(str, vol.Length(max=100)),
+        vol.Required("action"): _ACTION,
+    }
+)
+_NAVIGATION = vol.Schema(
+    {
+        vol.Required("position"): vol.In(["top", "bottom", "left", "right"]),
+        vol.Required("items"): vol.All([_NAVIGATION_ITEM], vol.Length(max=12)),
+    }
+)
 _WIDGET = vol.Schema(
     {
         vol.Required("id"): _ID,
@@ -127,6 +157,7 @@ _WIDGET = vol.Schema(
         vol.Optional("entityId"): vol.All(str, vol.Length(max=255)),
         vol.Optional("text"): vol.All(str, vol.Length(max=2000)),
         vol.Optional("targetPageId"): _ID,
+        vol.Optional("action"): _ACTION,
         vol.Optional("planId"): _ID,
         vol.Optional("floorId"): _ID,
         vol.Optional("roomIds"): vol.All([_ID], vol.Length(max=200)),
@@ -163,6 +194,7 @@ _LAYOUT = vol.Schema(
         vol.Required("pages"): vol.All([_PAGE], vol.Length(min=1, max=20)),
         vol.Required("startPageId"): _ID,
         vol.Optional("displayLayout"): vol.In(["desktop", "tablet", "phone", "auto"]),
+        vol.Optional("navigation"): _NAVIGATION,
         vol.Optional("kiosk"): bool,
         vol.Optional("background"): vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$")),
     }
@@ -177,7 +209,19 @@ def validate_layout(value):
     for page in d["pages"]:
         if len({w["id"] for w in page["widgets"]}) != len(page["widgets"]):
             raise vol.Invalid("Duplicate widget ID")
-        if any(w.get("targetPageId") and w["targetPageId"] not in ids for w in page["widgets"]):
+        for widget in page["widgets"]:
+            if widget.get("targetPageId") and widget["targetPageId"] not in ids:
+                raise vol.Invalid("Missing navigation target")
+            action = widget.get("action")
+            if action and (widget["kind"] != "navigation" or "targetPageId" in widget):
+                raise vol.Invalid("Only an explicit navigation widget may define an action")
+            if action and action["kind"] == "page" and action["pageId"] not in ids:
+                raise vol.Invalid("Missing navigation target")
+    if navigation := d.get("navigation"):
+        items = navigation["items"]
+        if len({item["id"] for item in items}) != len(items):
+            raise vol.Invalid("Duplicate navigation item ID")
+        if any(item["action"]["kind"] == "page" and item["action"]["pageId"] not in ids for item in items):
             raise vol.Invalid("Missing navigation target")
     return d
 
