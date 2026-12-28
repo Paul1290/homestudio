@@ -1218,6 +1218,8 @@ ENERGY_SCHEMA = vol.Schema(
         vol.Optional("meter", default=None): vol.Any(None, METER_SCHEMA),
         # the cables meet at the point `meter` (e.g. the house board) instead of the meter cabinet (#841)
         vol.Optional("hub_point"): bool,
+        vol.Optional("ventilation_flows"): bool,
+        vol.Optional("flow_min_watts"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=100000)),
         vol.Optional("grid", default=None): _ENTITY,
         vol.Optional("grid_invert", default=False): bool,
         vol.Optional("solar", default=None): _ENTITY,

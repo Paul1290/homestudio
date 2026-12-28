@@ -1346,6 +1346,10 @@ export function poolShapePoints(shape: "rect" | "round" | "oval", x0: number, z0
 
 /** Energy flow: meter position and power sensors (W). Grid positive = import, battery positive = discharging. */
 export interface EnergySettings {
+  /** Show directional indicators for running fans and cooling devices. */
+  ventilation_flows?: boolean;
+  /** Minimum measured power for animated electricity cables, in watts (default 0.5). */
+  flow_min_watts?: number;
   /** The meter spot of older plans, or the cable hub set by hand (with `hub_point`). */
   meter: { floor_id: string; x: number; z: number } | null;
   /** The cables meet at `meter` (e.g. the house board) instead of the meter cabinet in the plan (default off, #841). */

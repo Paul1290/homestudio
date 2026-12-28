@@ -1,5 +1,32 @@
 # Changelog
 
+## HomeStudio 0.3.38
+
+- Energy: an optional minimum power in watts keeps standby consumption from animating the electrical cables; defaults retain the previous 0.5 W behaviour and all metered values remain unchanged.
+- Ventilation: opt-in directional, animated indicators for placed active fan and cooling entities, clipped to the room walls. This is a visual operating indicator, not a physical airflow measurement.
+- Dashboard cards: per-entity tap and hold actions in YAML (`none`, `more-info`, `navigate` to a local Home Assistant path); omitted gestures keep the existing action. Disabled in view-only cards and time travel.
+- Preserve existing independently assigned heating circuit entities, thermal network, architecture editor and dashboard. Add a release gate that boots Home Assistant 2026.12.3, installs HomeStudio, saves a heating/energy plan and boots again to verify both panels, HTTP and model persistence.
+- Local GLB furniture/model library is deferred: it requires an independent validated import and storage path rather than changing the existing signed pack importer.
+
+### Device-specific actions
+
+Example Lovelace YAML:
+
+```yaml
+type: custom:homestudio-card
+device_actions:
+  light.living_room:
+    tap_action:
+      action: more-info
+      entity: sensor.living_room_temperature
+    hold_action:
+      action: none
+  fan.ventilation:
+    tap_action:
+      action: navigate
+      navigation_path: /lovelace/energy
+```
+
 ## HomeStudio 0.3.37
 
 - Architecture/editor: separate read-only live 3D preview window, distance and three-point angle measurement, draw walls at precise bearings.

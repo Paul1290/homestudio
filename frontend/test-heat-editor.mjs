@@ -70,6 +70,28 @@ try{
  await page.waitForFunction(()=>window.__hs37Popup?.document.querySelector("hs3d-view3d")?.building.settings.roof.color==="#663322",{timeout:15000,polling:100});
  await page.evaluate(()=>window.__hs37Popup.close());
  console.log("Architecture editor: exact bearing and separate live 3D document passed");
+ // Energy settings: change real inputs and confirm the plan contains both optional fields.
+ await page.evaluate(async()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");e._tool="energy";e._sideOpen=true;e.selectItem("furniture",null);e.requestUpdate();await e.updateComplete});
+ await page.waitForFunction(()=>[...window.fp3dPanel.shadowRoot.querySelector("hs3d-editor").shadowRoot.querySelectorAll("label")].some(l=>l.textContent.includes("Mindestleistung für Energiefluss")),{timeout:15000});
+ const energySettings=await page.evaluate(async()=>{
+   const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");
+   const labels=[...e.shadowRoot.querySelectorAll("label")];const watts=labels.find(l=>l.textContent.includes("Mindestleistung für Energiefluss")).querySelector("input");
+   watts.value="30";watts.dispatchEvent(new Event("change",{bubbles:true}));await e.updateComplete;
+   const fan=[...e.shadowRoot.querySelectorAll("label")].find(l=>l.textContent.includes("Lüftungs- und Kühlströmung")).querySelector("input");
+   fan.checked=true;fan.dispatchEvent(new Event("change",{bubbles:true}));await e.updateComplete;
+   return {watts:e._doc.energy.flow_min_watts,fan:e._doc.energy.ventilation_flows};
+ });
+ assert.deepEqual(energySettings,{watts:30,fan:true});
+ // Device actions run on the actual view component, never on an unconfigured gesture.
+ const deviceAction=await page.evaluate(()=>{
+   const v=document.createElement("hs3d-view3d");let info=null;
+   v.addEventListener("hass-more-info",e=>info=e.detail.entityId);
+   v.deviceActions={"light.test":{tap_action:{action:"more-info",entity:"sensor.test"},hold_action:{action:"none"}}};
+   const tap=v.runDeviceAction("light.test",false),hold=v.runDeviceAction("light.test",true),fallback=v.runDeviceAction("light.other",false);
+   return {tap,hold,fallback,info};
+ });
+ assert.deepEqual(deviceAction,{tap:true,hold:true,fallback:false,info:"sensor.test"});
+ console.log("Energy inputs and custom actions passed");
  // Open the card editor through Home Assistant's actual lazy loader.
  const shared=await page.evaluate(async()=>{const p=window.fp3dPanel;const c=await customElements.get("homestudio-card").getConfigElement();c.hass=p.hass;c.setConfig({type:"custom:homestudio-card"});document.body.append(c);await c.updateComplete;const result={translated:window.__homeStudioI18n.translate({language:"de"},"all_floors")==="Alle Etagen",card:!!c.shadowRoot?.textContent?.trim()};c.remove();return result;});
  assert.deepEqual(shared,{translated:true,card:true});

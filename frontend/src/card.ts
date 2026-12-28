@@ -578,6 +578,7 @@ export class Floorplan3dCard extends LitElement {
               .markerMode=${this._config?.markers ?? "important"}
               .pinSize=${this._config?.marker_size ?? "normal"}
               .markerNames=${this._config?.marker_names === true}
+              .deviceActions=${this._config?.view_only ? undefined : this._config?.device_actions}
               .central=${this._config?.central !== false}
               .walkable=${this._config?.walk !== false}
               @walk-change=${(e: CustomEvent<{ walking: boolean }>) => (this._walking = e.detail.walking)}

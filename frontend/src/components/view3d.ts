@@ -1,6 +1,7 @@
 // Lit wrapper around the lazily loaded 3D viewer.
 
 import { css, html, LitElement, nothing, svg, type PropertyValues } from "lit";
+import { animatedPower, configuredAction, ventilationFlows, type DeviceActions } from "../studio-controls.ts";
 import { linesField } from "./lines-field.ts";
 import { carState, type CarState, heatSensorOn, roomClimateValue,
   appColor,
@@ -285,6 +286,7 @@ export class Fp3dView3d extends LitElement {
     markerMode: { attribute: false },
     pinSize: { attribute: false },
     markerNames: { attribute: false },
+    deviceActions: { attribute: false },
     heatMode: { attribute: false },
     theme: { attribute: false },
     themeEvening: { attribute: false },
@@ -436,6 +438,7 @@ export class Fp3dView3d extends LitElement {
   declare pinSize: "small" | "normal" | "large";
   /** Card option marker_names: every device with an own name shows it under its pin. */
   declare markerNames: boolean;
+  declare deviceActions?: DeviceActions;
   declare heatMode: HeatMode;
   /** Imported furniture packs (a new list rebuilds pack furniture). */
   declare packs: unknown;
@@ -1791,7 +1794,7 @@ export class Fp3dView3d extends LitElement {
             a: f.a,
             b: f.b,
             dist: f.dist,
-            power: f.power,
+            power: animatedPower(f.power, b.energy.flow_min_watts),
             color: flowColor(f.kind, summary),
           }));
     const pool = this.poolPipes(b);
@@ -1810,7 +1813,7 @@ export class Fp3dView3d extends LitElement {
     v.setRoofSnow(snow);
     v.setFirework(winter && fireworkNow(b));
     this.watchWinter(winter);
-    v.setFlows(this.dimmed ? energyFlows : [...energyFlows, ...pool.flows, ...lineFlows(lines)]);
+    v.setFlows(this.dimmed ? energyFlows : [...energyFlows, ...pool.flows, ...lineFlows(lines), ...(b.energy.ventilation_flows ? ventilationFlows(b.floors, hass.states, this.roomId) : [])]);
     v.setPipes(pool.tubes);
     v.setPatches([
       ...this.scene.filter((p): p is Extract<ScenePiece, { kind: "patch" }> => p.kind === "patch").map((p) => ({ floorId: p.floorId, points: p.points, y: p.y, color: p.color, opacity: this.dimmed ? p.opacity * 0.4 : p.opacity, ...(p.glow ? { glow: true } : {}) })),
@@ -4158,8 +4161,20 @@ export class Fp3dView3d extends LitElement {
     </nav>`;
   }
 
+  private runDeviceAction(id: string, hold: boolean): boolean {
+    const action = configuredAction(this.deviceActions, id, hold, this.ro);
+    if (!action) return false;
+    if (action.action === "more-info") openMoreInfo(this, action.entity ?? id);
+    if (action.action === "navigate") {
+      history.pushState({ from: location.pathname }, "", action.navigation_path);
+      window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true, detail: { replace: false } }));
+    }
+    return true;
+  }
+
   /** Long press: the quick menu at the device, or the details for devices without one. */
   private onDeviceHold(entityId: string, x: number, y: number): void {
+    if (this.runDeviceAction(entityId, true)) return;
     if (entityId.startsWith("opening:")) return this.onOpeningTap(entityId.slice(8), x, y, true);
     // a module's marker, a trail pin or a lamp without a light is no entity of Home Assistant: a long press does what
     // a tap does, instead of opening the details of "module:…" – an entity that does not exist (#1314)
@@ -6347,6 +6362,7 @@ export class Fp3dView3d extends LitElement {
   }
 
   private onDeviceTap(entityId: string, x = 0, y = 0): void {
+    if (this.runDeviceAction(entityId, false)) return;
     // trail pins and lamps without a light are drawn, but nothing of Home Assistant stands behind them
     if (entityId.startsWith("trail:") || entityId.startsWith("lamp:")) return;
     if (entityId.startsWith("module:")) return this.openModuleCard(entityId.slice(7));

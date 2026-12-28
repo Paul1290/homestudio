@@ -1,5 +1,6 @@
 // Configuration of the dashboard card, shared by the card and its visual editor (a bundle of its own).
 
+import type { DeviceActions } from "./studio-controls.ts";
 import type { PhonePlace } from "./phone.ts";
 import type { Building, CardTemplate, StartView } from "./model.ts";
 import type { Quality, WallMode } from "./viewer/viewer3d.ts";
@@ -9,6 +10,8 @@ export type ClockPos = "off" | "tl" | "tr" | "bl" | "br";
 
 export interface CardConfig {
   type: string;
+  /** Optional per-entity tap/hold actions; omitted gestures retain the default. */
+  device_actions?: DeviceActions;
   /** A card template made in the editor (its id): its options apply, the ones written here win over them. */
   template?: string;
   /** The floor plan shown (its id; default the main plan). Its card templates are the ones `template` names. */

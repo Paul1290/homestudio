@@ -1,3 +1,4 @@
+import { flowMinimum } from "../studio-controls.ts";
 import { installArchitectureEditor } from "../architecture-editor.ts";
 // 2D editor: floors, rooms (rectangles and free shapes), snapping, undo, background template.
 
@@ -12322,6 +12323,16 @@ export class Fp3dEditor extends LitElement {
     return html`<section>
       <h3>⚖ ${this.t("energy_balance")}</h3>
       <p class="fp3d-sub">${this.t("energy_balance_hint")}</p>
+      <label class="fp3d-check fp3d-wide"><input type="checkbox" .checked=${e.ventilation_flows === true} ?disabled=${!admin} @change=${(ev: Event) => this.setEnergy({ ventilation_flows: (ev.target as HTMLInputElement).checked })} />
+        ${this.hass?.language?.startsWith("de") ? "Lüftungs- und Kühlströmung anzeigen" : "Show ventilation and cooling airflow"}
+      </label>
+      <label class="fp3d-field fp3d-wide">${this.hass?.language?.startsWith("de") ? "Mindestleistung für Energiefluss (W)" : "Minimum power for energy flow (W)"}
+        <input type="number" min="0.5" max="100000" step="any" .value=${String(flowMinimum(e.flow_min_watts))} ?disabled=${!admin} @change=${(ev: Event) => {
+          const input = ev.target as HTMLInputElement;
+          if (Number.isFinite(input.valueAsNumber)) this.setEnergy({ flow_min_watts: flowMinimum(input.valueAsNumber) });
+          input.value = String(flowMinimum(this._doc.energy.flow_min_watts));
+        }} />
+      </label>
       ${gridWrong
         ? html`<p class="fp3d-sub fp3d-pack-error">${this.t("energy_sign_grid")} <button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.setEnergy({ grid_invert: !e.grid_invert })}>${this.t("energy_sign_flip")}</button></p>`
         : nothing}
