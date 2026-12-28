@@ -73,15 +73,16 @@ try{
  // Energy settings: change real inputs and confirm the plan contains both optional fields.
  await page.evaluate(async()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");e._tool="energy";e._sideOpen=true;e.selectItem("furniture",null);e.requestUpdate();await e.updateComplete});
  await page.waitForFunction(()=>[...window.fp3dPanel.shadowRoot.querySelector("hs3d-editor").shadowRoot.querySelectorAll("label")].some(l=>l.textContent.includes("Mindestleistung für Energiefluss")),{timeout:15000});
- const energySettings=await page.evaluate(async()=>{
+ await page.evaluate(()=>{
    const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");
    const labels=[...e.shadowRoot.querySelectorAll("label")];const watts=labels.find(l=>l.textContent.includes("Mindestleistung für Energiefluss")).querySelector("input");
-   watts.value="30";watts.dispatchEvent(new Event("change",{bubbles:true}));await e.updateComplete;
-   const fan=[...e.shadowRoot.querySelectorAll("label")].find(l=>l.textContent.includes("Lüftungs- und Kühlströmung")).querySelector("input");
-   fan.checked=true;fan.dispatchEvent(new Event("change",{bubbles:true}));await e.updateComplete;
-   return {watts:e._doc.energy.flow_min_watts,fan:e._doc.energy.ventilation_flows};
+   watts.value="30";watts.dispatchEvent(new Event("change",{bubbles:true}));
  });
- assert.deepEqual(energySettings,{watts:30,fan:true});
+ await page.waitForFunction(()=>window.fp3dPanel.shadowRoot.querySelector("hs3d-editor")?._doc.energy.flow_min_watts===30,{timeout:15000});
+ const fan=await page.evaluateHandle(()=>[...window.fp3dPanel.shadowRoot.querySelector("hs3d-editor").shadowRoot.querySelectorAll("label")].find(l=>l.textContent.includes("Lüftungs- und Kühlströmung")).querySelector("input"));
+ assert.ok(fan.asElement());await fan.asElement().click();
+ await page.waitForFunction(()=>window.fp3dPanel.shadowRoot.querySelector("hs3d-editor")?._doc.energy.ventilation_flows===true,{timeout:15000});
+ assert.equal(await page.evaluate(()=>window.fp3dPanel.shadowRoot.querySelector("hs3d-editor")._doc.energy.flow_min_watts),30);
  // Device actions run on the actual view component, never on an unconfigured gesture.
  const deviceAction=await page.evaluate(()=>{
    const v=document.createElement("hs3d-view3d");let info=null;
