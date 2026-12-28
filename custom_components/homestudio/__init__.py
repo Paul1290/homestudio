@@ -5,11 +5,11 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import logging
-from pathlib import Path
 import random
+from pathlib import Path
 
 from aiohttp import web
-from homeassistant.components import frontend, panel_custom
+from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -39,7 +39,6 @@ from .const import (
     URL_BASE,
 )
 from .dashboard import ws_dashboard_get, ws_dashboard_save
-from homeassistant.components import websocket_api
 from .diagnostics_report import DiagnosticsReporter
 from .license import FIRST_CHECK_DELAY, REFRESH_INTERVAL, async_refresh_quietly
 from .locate.service import DATA_LOCATE, LocateService
