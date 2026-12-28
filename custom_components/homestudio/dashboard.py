@@ -194,7 +194,7 @@ def _initial():
 
 class DashboardStore:
     def __init__(self, hass):
-        self.store = Store(hass, 1, _KEY)
+        self.store: Store[dict[str, Any]] = Store(hass, 1, _KEY)
         self.lock = asyncio.Lock()
         self.value = None
 
