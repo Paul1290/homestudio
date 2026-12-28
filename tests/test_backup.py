@@ -16,7 +16,7 @@ from custom_components.homestudio.const import DOMAIN
 from tests.test_init import BUILDING
 
 PAYLOAD = {
-    "format": "fp3dpack",
+    "format": "hs3dpack",
     "version": 1,
     "id": "test.backup",
     "name": "Backup",
