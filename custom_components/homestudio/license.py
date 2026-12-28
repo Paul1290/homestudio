@@ -540,9 +540,7 @@ def _announce_new_packs(hass: HomeAssistant, data: FloorplanData, catalog: list[
         notice = _notice_id(fresh[0]["id"])
     else:
         title = (
-            f"HomeStudio: {len(fresh)} neue Packs bereit"
-            if german
-            else f"HomeStudio: {len(fresh)} new packs are ready"
+            f"HomeStudio: {len(fresh)} neue Packs bereit" if german else f"HomeStudio: {len(fresh)} new packs are ready"
         )
         message = (
             f"{names} gehören jetzt dir. Installieren mit einem Klick: {link} → Erweiterungen."
