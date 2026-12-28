@@ -51,22 +51,20 @@ async def _setup(hass: HomeAssistant) -> MockConfigEntry:
     return entry
 
 
-async def test_data_of_the_earlier_name_is_taken_over(hass: HomeAssistant, hass_ws_client, hass_storage) -> None:
-    """A plan saved under the old integration name (floorplan_3d) shows up after the rename."""
+async def test_other_integrations_plans_remain_separate(hass: HomeAssistant, hass_ws_client, hass_storage) -> None:
+    """HomeStudio can coexist with NeonPlan and its predecessor without taking their data."""
     data = {"building": copy.deepcopy(BUILDING), "revision": 7}
-    hass_storage["floorplan_3d.building"] = {
-        "version": 1,
-        "minor_version": 2,
-        "key": "floorplan_3d.building",
-        "data": data,
-    }
+    for domain in ("floorplan_3d", "neonplan3d"):
+        key = f"{domain}.building"
+        hass_storage[key] = {"version": 1, "minor_version": 2, "key": key, "data": copy.deepcopy(data)}
     await _setup(hass)
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": f"{DOMAIN}/building/get"})
     result = (await client.receive_json())["result"]
-    assert result["revision"] == 7
-    assert [f["name"] for f in result["building"]["floors"]] == [f["name"] for f in BUILDING["floors"]]
-    assert hass_storage[STORAGE_KEY_BUILDING]["data"]["revision"] == 7
+    assert result["revision"] == 0
+    assert result["building"]["floors"] == []
+    for domain in ("floorplan_3d", "neonplan3d"):
+        assert hass_storage[f"{domain}.building"]["data"] == data
 
 
 async def test_config_flow_creates_single_entry(hass: HomeAssistant) -> None:
@@ -538,14 +536,21 @@ async def test_remove_entry_keeps_the_stores(hass: HomeAssistant, hass_ws_client
 
 async def test_panel_and_card_are_registered_and_removed(hass: HomeAssistant, mock_frontend) -> None:
     entry = await _setup(hass)
-    mock_frontend["register"].assert_awaited_once()
-    assert mock_frontend["register"].await_args.kwargs["frontend_url_path"] == "homestudio"
+    calls = mock_frontend["register"].await_args_list
+    assert [(call.kwargs["frontend_url_path"], call.kwargs["webcomponent_name"]) for call in calls] == [
+        ("homestudio", "homestudio-panel"),
+        ("homestudio-dashboard", "homestudio-dashboard-panel"),
+    ]
     url = mock_frontend["add_js"].call_args.args[1]
     assert url.startswith("/homestudio_static/homestudio.js?v=")
+    assert all(call.kwargs["module_url"] == url for call in calls)
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
-    mock_frontend["remove_panel"].assert_called_once_with(hass, "homestudio")
+    assert [call.args for call in mock_frontend["remove_panel"].call_args_list] == [
+        (hass, "homestudio"),
+        (hass, "homestudio-dashboard"),
+    ]
     mock_frontend["remove_js"].assert_called_once_with(hass, url)
 
 

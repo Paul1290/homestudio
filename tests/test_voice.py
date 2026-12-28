@@ -141,9 +141,9 @@ def test_a_file_an_older_version_wrote_is_still_ours(tmp_path: Path) -> None:
     de.parent.mkdir(parents=True)
     de.write_text(
         sentences_yaml("de", "distinct").replace(
-            "# understands answers). Put your own sentences for NeonPlanAsk into another file.\n",
+            "# understands answers). Put your own sentences for HomeStudioAsk into another file.\n",
             "# understands answers). Rewritten on every start: "
-            "put your own sentences for NeonPlanAsk into another file.\n",
+            "put your own sentences for HomeStudioAsk into another file.\n",
         ),
         encoding="utf-8",
     )
@@ -167,11 +167,11 @@ async def test_unload_removes_service_and_intent(hass: HomeAssistant) -> None:
 
 
 # a file an early version wrote with its own, shorter set of sentences (seen on a real installation)
-_EARLY_FILE = """# Written by NeonPlan 3D: the sentences Assist hands to the open NeonPlan views (the first one that
-# understands answers). Rewritten on every start: put your own sentences for NeonPlanAsk into another file.
+_EARLY_FILE = """# Written by HomeStudio: the sentences Assist hands to the open NeonPlan views (the first one that
+# understands answers). Rewritten on every start: put your own sentences for HomeStudioAsk into another file.
 language: "de"
 intents:
-  NeonPlanAsk:
+  HomeStudioAsk:
     data:
       - sentences:
           - "zeig[e] [mir] [mal] [bitte] {text}"
@@ -184,7 +184,7 @@ lists:
 
 
 def test_an_early_file_with_other_sentences_is_still_ours(tmp_path: Path) -> None:
-    """Only NeonPlan's sentences under NeonPlan's header: replaced (it lacked "wer ist zu hause"); one sentence of
+    """Only HomeStudio's sentences under HomeStudio's header: replaced (it lacked "wer ist zu hause"); one sentence of
     the user's own in it, and it stays."""
     de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
     de.parent.mkdir(parents=True)
@@ -219,9 +219,10 @@ def test_an_older_file_with_fewer_sentences_is_still_ours(tmp_path: Path) -> Non
     de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
     de.parent.mkdir(parents=True)
     de.write_text(
-        "# Written by NeonPlan 3D: the sentences Assist hands to the open NeonPlan views (the first one that\n"
-        "# understands answers). Rewritten on every start: put your own sentences for NeonPlanAsk into another file.\n"
-        'language: "de"\nintents:\n  NeonPlanAsk:\n    data:\n      - sentences:\n'
+        "# Written by HomeStudio: the sentences Assist hands to the open NeonPlan views (the first one that\n"
+        "# understands answers). Rewritten on every start: "
+        "put your own sentences for HomeStudioAsk into another file.\n"
+        'language: "de"\nintents:\n  HomeStudioAsk:\n    data:\n      - sentences:\n'
         '          - "zeig[e] [mir] [mal] [bitte] {text}"\n          - "wo (ist|sind|steht|stehen) {text}"\n'
         "lists:\n  text:\n    wildcard: true\n",
         encoding="utf-8",
@@ -345,3 +346,14 @@ async def test_open_screens_are_listed_and_leave_with_their_view(hass: HomeAssis
     await tablet.receive_json()
     await admin.send_json({"id": 3, "type": "homestudio/screens/list"})
     assert (await admin.receive_json())["result"]["screens"] == []
+
+
+def test_neonplan_sentences_are_not_touched(tmp_path: Path) -> None:
+    """The upstream integration can have its own sentence file beside ours."""
+    old = tmp_path / "custom_sentences" / "de" / "neonplan3d.yaml"
+    old.parent.mkdir(parents=True)
+    raw = _EARLY_FILE.replace("Written by HomeStudio", "Written by NeonPlan 3D").replace("HomeStudioAsk", "NeonPlanAsk")
+    old.write_text(raw, encoding="utf-8")
+    hashes, _, _ = write_sentences(tmp_path, "distinct", {})
+    remove_sentences(tmp_path, hashes)
+    assert old.read_text(encoding="utf-8") == raw

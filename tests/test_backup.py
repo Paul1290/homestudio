@@ -63,7 +63,8 @@ async def test_backup_round_trip(hass: HomeAssistant, hass_ws_client, monkeypatc
 
     await client.send_json_auto_id({"type": "homestudio/backup/export"})
     backup = (await client.receive_json())["result"]
-    assert backup["format"] == "homestudio-backup"
+    # Keep the established wire format: older HomeStudio editors import this marker.
+    assert backup["format"] == "neonplan3d-backup"
     assert backup["building"]["floors"][0]["name"] == "Backup floor"
     assert backup["packs"][0]["signature"]["key"] == next(iter(keys))
 

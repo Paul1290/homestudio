@@ -92,7 +92,23 @@ async def _setup(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
 
 
+async def test_alpha_shop_stays_offline(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
+    await _setup(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "homestudio/license/activate", "key": "NP-ABCD-EFGH-2345-6789"})
+    result = await client.receive_json()
+    assert not result["success"] and result["error"]["code"] == "shop_error"
+    await client.send_json_auto_id({"type": "homestudio/license/get"})
+    status = (await client.receive_json())["result"]
+    assert not status["active"] and status["packs"] == []
+    assert await lic.async_fetch_previews(hass) == {"base": None, "packs": [], "items": []}
+    await lic.async_refresh_quietly(hass, hass.data[DOMAIN])
+    assert aioclient_mock.call_count == 0
+
+
 async def test_activate_install_and_update(hass: HomeAssistant, hass_ws_client, aioclient_mock, monkeypatch) -> None:
+    # Exercise the retained legacy contract against mocked HTTP, never a live shop.
+    monkeypatch.setattr(lic, "_post", lic._legacy_post)
     private, keys = _key()
     monkeypatch.setattr(packs, "PACK_PUBLIC_KEYS", keys)
     await _setup(hass)
@@ -221,6 +237,8 @@ async def test_activate_install_and_update(hass: HomeAssistant, hass_ws_client, 
 async def test_a_pack_that_newly_belongs_to_the_customer_is_announced_once(
     hass: HomeAssistant, hass_ws_client, aioclient_mock, monkeypatch
 ) -> None:
+    # Exercise the retained legacy contract against mocked HTTP, never a live shop.
+    monkeypatch.setattr(lic, "_post", lic._legacy_post)
     private, keys = _key()
     monkeypatch.setattr(packs, "PACK_PUBLIC_KEYS", keys)
     await _setup(hass)
@@ -270,7 +288,7 @@ async def test_a_pack_that_newly_belongs_to_the_customer_is_announced_once(
     aioclient_mock.clear_requests()
     aioclient_mock.post(f"{lic.SHOP_API}/catalog", json={"licensee": "Anna", "packs": [living, gift, *samples]})
     await lic.async_refresh(hass, hass.data[DOMAIN], install_updates=False)
-    assert notices == [("homestudio_packs_new", "NeonPlan 3D: 4 new packs are ready")]
+    assert notices == [("homestudio_packs_new", "HomeStudio: 4 new packs are ready")]
 
 
 async def test_a_pack_bound_elsewhere_is_refused_on_import(hass: HomeAssistant, hass_ws_client, monkeypatch) -> None:

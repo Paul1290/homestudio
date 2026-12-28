@@ -105,9 +105,15 @@ def _retry_wait(res: aiohttp.ClientResponse, attempt: int) -> float | None:
 
 
 async def _post(hass: HomeAssistant, path: str, body: dict[str, Any]) -> Any:
-    """One request to the shop; errors become LicenseErrors with the shop's code when it sent one.
-    A 429 is retried a few times with a pause (the host throttles bursts from one address)."""
+    """The HomeStudio alpha never sends requests to the upstream shop."""
     raise LicenseError("shop_error", "HomeStudio alpha: shop disabled")
+
+
+async def _legacy_post(hass: HomeAssistant, path: str, body: dict[str, Any]) -> Any:
+    """Legacy transport, exercised only by isolated tests with mocked HTTP.
+
+    No live HomeStudio code calls this function. Keep the disabled entry point above.
+    """
     session = async_get_clientsession(hass)
     headers = {"User-Agent": await _user_agent_of(hass)}
     # the shop answers an add-on that needs a newer HomeStudio with a readable "please update" message

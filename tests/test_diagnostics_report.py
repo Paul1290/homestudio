@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import time
-import uuid
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import instance_id
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -170,7 +168,7 @@ async def test_nothing_is_sent_while_off(hass: HomeAssistant, hass_ws_client, ai
     assert aioclient_mock.call_count == 0
 
 
-async def test_daily_report_and_delete(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
+async def test_alpha_cannot_enable_or_send_telemetry(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
     reporter = await _setup(hass)
     aioclient_mock.post(REPORT_URL, json={"ok": True})
     aioclient_mock.post(DELETE_URL, json={"ok": True})
@@ -178,64 +176,22 @@ async def test_daily_report_and_delete(hass: HomeAssistant, hass_ws_client, aioc
 
     await client.send_json_auto_id({"type": "homestudio/diagnostics/set", "enabled": True})
     status = (await client.receive_json())["result"]
-    report_id = status["preview"]["id"]
-    assert status["enabled"] is True and str(uuid.UUID(report_id)) == report_id
-    assert report_id != await instance_id.async_get(hass)
+    assert status["enabled"] is False
+    assert status["preview"]["id"] is None and status["can_delete"] is False
 
     await client.send_json_auto_id(
         {
             "type": "homestudio/diagnostics/client",
-            "client": {
-                "device": "tablet",
-                "browser": "Silk 120",
-                "os": "Android 9",
-                "fps": 24,
-                "fps_n": 3,
-                "views": {"3d": 2},
-            },
-            "errors": [
-                {"msg": "TypeError at sensor.power", "where": "homestudio-3d.js:1:5", "count": 1, "version": "1.17.0"}
-            ],
+            "client": {"device": "tablet", "browser": "Silk 120", "os": "Android 9", "fps": 24},
+            "errors": [{"msg": "TypeError", "where": "homestudio-3d.js:1:5", "count": 1, "version": "1.17.0"}],
         }
     )
-    assert (await client.receive_json())["result"] == {"enabled": True}
-
-    # not due yet: the first report goes a day after switching on, errors at most once an hour
-    await reporter.async_tick(time.time() + 60)
-    assert aioclient_mock.call_count == 0
-    await reporter.async_tick(time.time() + diag.ERROR_INTERVAL + 60)
-    assert aioclient_mock.call_count == 1
-    sent = aioclient_mock.mock_calls[-1][2]
-    assert sent["kind"] == "errors" and sent["clients"] == []
-    assert sent["errors"] == [
-        {"msg": "TypeError at <entity>", "where": "homestudio-3d.js:1:5", "count": 1, "version": "1.17.0"}
-    ]
-    assert reporter.state["errors"] == []
-
-    await reporter.async_tick(time.time() + diag.DAILY_INTERVAL + 60)
-    assert aioclient_mock.call_count == 2
-    sent = aioclient_mock.mock_calls[-1][2]
-    assert sent["kind"] == "daily" and sent["id"] == report_id
-    assert sent["clients"] == [
-        {
-            "device": "tablet",
-            "browser": "Silk 120",
-            "os": "Android 9",
-            "low_end": None,
-            "render_scale": None,
-            "fps": 24.0,
-            "gpu_tier": None,
-            "views": {"3d": 2},
-        }
-    ]
-    # once a day only
-    await reporter.async_tick(time.time() + diag.DAILY_INTERVAL + 120)
-    assert aioclient_mock.call_count == 2
+    assert (await client.receive_json())["result"] == {"enabled": False}
+    assert not reporter.state["clients"] and not reporter.state["errors"]
+    await reporter.async_tick(time.time() + 10 * diag.DAILY_INTERVAL)
 
     await client.send_json_auto_id({"type": "homestudio/diagnostics/delete"})
     result = await client.receive_json()
-    assert result["success"], result
-    assert aioclient_mock.mock_calls[-1][1].path.endswith("/telemetry/v1/delete")
-    assert aioclient_mock.mock_calls[-1][2] == {"id": report_id}
-    assert result["result"]["enabled"] is False and result["result"]["can_delete"] is False
+    assert result["success"] and result["result"]["enabled"] is False
     assert reporter.state["id"] is None
+    assert aioclient_mock.call_count == 0
