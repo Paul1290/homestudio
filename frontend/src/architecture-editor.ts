@@ -133,7 +133,7 @@ export function installArchitectureEditor(C:any,{html,svg,storeImage,uid,prefix,
       doc.head.append(script);win.focus()
     }catch{win.close();s.popError=true;e.requestUpdate()}
   }
-  wrap("render3dBar",(e,old,a)=>html`<div class="${prefix}-3d-bar">${btn(e,de(e,"Live 3D ↗","Live 3D ↗"),()=>pop(e))}${S(e).popError?html`<span>${de(e,"Popup erlauben","Allow popups")}</span>`:null}${old.apply(e,a)}</div>`);
+  wrap("render3dBar",(e,old,a)=>html`${old.apply(e,a)}<div style="position:absolute;top:10px;right:10px;z-index:5;display:flex;gap:6px;align-items:center">${btn(e,de(e,"Live 3D ↗","Live 3D ↗"),()=>pop(e))}${S(e).popError?html`<span>${de(e,"Popup erlauben","Allow popups")}</span>`:null}</div>`);
   wrap("updated",(e,old,a)=>{const r=old.apply(e,a);const s=S(e);if(s.win&&!s.win.closed){clearTimeout(s.timer);s.timer=setTimeout(()=>sync(e),120)}return r});
   wrap("disconnectedCallback",(e,old,a)=>{const s=S(e);clearTimeout(s.timer);if(s.win&&!s.win.closed)s.win.close();e.removeEventListener("paste",s.paste);e.removeEventListener("drop",s.drop);e.removeEventListener("dragover",s.over);state.delete(e);return old.apply(e,a)});
   const colorForm=(e:Editor,color:any,change:(v:string|null)=>void)=>html`<section><h3>${de(e,"Dachfarbe","Roof colour")}</h3><div class="${prefix}-actions"><input aria-label=${de(e,"Dachfarbe","Roof colour")} type="color" ?disabled=${!e.isAdmin} .value=${validColor(color)?color:"#63686f"} @change=${(v:any)=>change(v.target.value)}>${btn(e,de(e,"Standard","Default"),()=>change(null),!e.isAdmin)}</div></section>`;

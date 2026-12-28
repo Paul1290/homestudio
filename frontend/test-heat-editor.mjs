@@ -62,11 +62,12 @@ try{
  await page.evaluate(()=>{const old=window.open.bind(window);window.open=(...args)=>{window.__hs37Popup=old(...args);return window.__hs37Popup};});
  const live=await page.evaluateHandle(()=>[...window.fp3dPanel.shadowRoot.querySelector("hs3d-editor").shadowRoot.querySelectorAll("button")].find(b=>b.textContent.includes("Live 3D")));
  assert.ok(live.asElement());await live.asElement().click();
- await page.waitForFunction(()=>{try{return !!window.__hs37Popup?.document.querySelector("hs3d-view3d")?.building}catch{return false}},{timeout:25000});
+ const pop=await page.evaluate(()=>({opened:!!window.__hs37Popup,closed:window.__hs37Popup?.closed,body:window.__hs37Popup?.document?.body?.textContent}));console.log("LIVE WINDOW",JSON.stringify(pop));assert.ok(pop.opened&&!pop.closed,"Live 3D popup did not open");
+ try{await page.waitForFunction(()=>{try{return !!window.__hs37Popup?.document.querySelector("hs3d-view3d")?.building}catch{return false}},{timeout:25000,polling:100})}catch(err){console.log("LIVE WINDOW STATE",await page.evaluate(()=>({closed:window.__hs37Popup?.closed,body:window.__hs37Popup?.document?.body?.innerHTML?.slice(0,400),script:window.__hs37Popup?.document?.head?.innerHTML?.slice(0,500),registered:!!window.__hs37Popup?.customElements?.get("hs3d-view3d")})));throw err}
  const mirror=await page.evaluate(()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor"),v=window.__hs37Popup.document.querySelector("hs3d-view3d");return {same:v.building.floors.length===e._doc.floors.length,readonly:v.furnish===false}});
  assert.deepEqual(mirror,{same:true,readonly:true});
  await page.evaluate(async()=>{const e=window.fp3dPanel.shadowRoot.querySelector("hs3d-editor");e.change(doc=>{doc.settings.roof.color="#663322"});await e.updateComplete});
- await page.waitForFunction(()=>window.__hs37Popup?.document.querySelector("hs3d-view3d")?.building.settings.roof.color==="#663322",{timeout:15000});
+ await page.waitForFunction(()=>window.__hs37Popup?.document.querySelector("hs3d-view3d")?.building.settings.roof.color==="#663322",{timeout:15000,polling:100});
  await page.evaluate(()=>window.__hs37Popup.close());
  console.log("Architecture editor: exact bearing and separate live 3D document passed");
  // Open the card editor through Home Assistant's actual lazy loader.
