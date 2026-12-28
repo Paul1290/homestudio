@@ -1,4 +1,5 @@
 """Independent dashboard layout storage. No Lovelace files are modified."""
+
 from __future__ import annotations
 
 import asyncio
@@ -45,107 +46,127 @@ def _card_config(value):
 
 
 _COLOR = vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$"))
+
+
 def _finite_range(minimum, maximum):
-    return vol.All(vol.Coerce(float),
-        lambda n: n if math.isfinite(n) else _invalid_number(),
-        vol.Range(min=minimum,
-            max=maximum))
+    return vol.All(
+        vol.Coerce(float), lambda n: n if math.isfinite(n) else _invalid_number(), vol.Range(min=minimum, max=maximum)
+    )
 
 
-_START_VIEW = vol.Schema({
-    vol.Required("theta"): _finite_range(-math.pi, math.pi),
-    vol.Required("phi"): _finite_range(0, math.pi),
-    vol.Required("radius"): _finite_range(0.001, 100000),
-    vol.Required("target"): {vol.Required(axis): _finite_range(-100000, 100000) for axis in ("x", "y", "z")},
-})
+_START_VIEW = vol.Schema(
+    {
+        vol.Required("theta"): _finite_range(-math.pi, math.pi),
+        vol.Required("phi"): _finite_range(0, math.pi),
+        vol.Required("radius"): _finite_range(0.001, 100000),
+        vol.Required("target"): {vol.Required(axis): _finite_range(-100000, 100000) for axis in ("x", "y", "z")},
+    }
+)
 
-_VIEW = vol.Schema({
-    vol.Optional("studio_transparent"): bool,
-    vol.Optional("idle_return"): vol.All(int, vol.Range(min=0, max=86400)),
-    vol.Optional("start_view"): vol.Any(None, _START_VIEW),
-    vol.Optional("start_floor"): vol.Any(None, _ID),
-    **{vol.Optional(k): bool for k in ("explode",
-            "surroundings",
-            "room_names",
-            "floor_thumbs",
-            "controls",
-            "room_panel",
-            "roof_fade",
-            "angle_lock",
-            "view_only",
-            "energy",
-            "flows",
-            "weather",
-            "walk",
-            "marker_names")},
-    vol.Optional("thermal_mode"): vol.In(["normal","focus","off"]),
-    vol.Optional("roof_fade_start"): vol.All(vol.Coerce(float), vol.Range(min=0, max=90)),
-    vol.Optional("roof_fade_range"): vol.All(vol.Coerce(float), vol.Range(min=5, max=50)),
-    vol.Optional("theme"): vol.All(str, vol.Length(max=40)),
-    vol.Optional("zoom_style"): vol.All(str, vol.Length(max=40)),
-    vol.Optional("weather_entity"): vol.All(str, vol.Length(max=255)),
-    vol.Optional("accent"): _COLOR,
-    vol.Optional("quality"): vol.In(["auto", "low", "high"]),
-    vol.Optional("markers"): vol.In(["none", "important", "all", "room"]),
-    vol.Optional("walls"): vol.In(["auto", "cut"]),
-    vol.Optional("floor_stack"): vol.In(["dim", "stacked", "single"]),
-    vol.Optional("heatmap"): vol.In(["none", "temperature", "humidity", "co2", "values"]),
-})
-_WIDGET = vol.Schema({
-    vol.Required("id"): _ID,
-    vol.Required("kind"): vol.In(["building",
-            "sensor",
-            "clock",
-            "weather",
-            "text",
-            "navigation",
-            "sidebar",
-            "chart",
-            "ha-card",
-            "entities",
-            "gauge",
-            "settings"]),
-    vol.Required("title"): _TITLE,
-    vol.Required("bounds"): _bounds,
-    vol.Optional("responsive"): {vol.In(["desktop", "tablet", "phone"]): _bounds},
-    vol.Optional("entityId"): vol.All(str, vol.Length(max=255)),
-    vol.Optional("text"): vol.All(str, vol.Length(max=2000)),
-    vol.Optional("targetPageId"): _ID,
-    vol.Optional("planId"): _ID,
-    vol.Optional("floorId"): _ID,
-    vol.Optional("roomIds"): vol.All([_ID], vol.Length(max=200)),
-    vol.Optional("showRoof"): bool,
-    vol.Optional("showFurniture"): bool,
-    vol.Optional("transparent"): bool,
-    vol.Optional("view"): _VIEW,
-    vol.Optional("appearance"): {
-        vol.Optional("background"): _COLOR,
-        vol.Optional("color"): _COLOR,
-        vol.Optional("radius"): vol.All(vol.Coerce(float), vol.Range(min=0, max=40)),
-        vol.Optional("fontScale"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2.5)),
-        vol.Optional("opacity"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1)),
-    },
-    vol.Optional("entities"): vol.All([vol.All(str, vol.Length(max=255))], vol.Length(max=30)),
-    vol.Optional("targetWidgetId"): _ID,
-    vol.Optional("min"): vol.All(vol.Coerce(float), vol.Range(min=-1000000000, max=1000000000)),
-    vol.Optional("max"): vol.All(vol.Coerce(float), vol.Range(min=-1000000000, max=1000000000)),
-    vol.Optional("icon"): vol.All(str, vol.Length(max=100)),
-    vol.Optional("showTitle"): bool,
-    vol.Optional("cardConfig"): _card_config,
-})
-_PAGE = vol.Schema({
-    vol.Required("id"): _ID,
-    vol.Required("title"): _TITLE,
-    vol.Required("widgets"): vol.All([_WIDGET], vol.Length(max=80)),
-})
-_LAYOUT = vol.Schema({
-    vol.Required("version"): 1,
-    vol.Required("pages"): vol.All([_PAGE], vol.Length(min=1, max=20)),
-    vol.Required("startPageId"): _ID,
-    vol.Optional("displayLayout"): vol.In(["desktop", "tablet", "phone", "auto"]),
-    vol.Optional("kiosk"): bool,
-    vol.Optional("background"): vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$")),
-})
+_VIEW = vol.Schema(
+    {
+        vol.Optional("studio_transparent"): bool,
+        vol.Optional("idle_return"): vol.All(int, vol.Range(min=0, max=86400)),
+        vol.Optional("start_view"): vol.Any(None, _START_VIEW),
+        vol.Optional("start_floor"): vol.Any(None, _ID),
+        **{
+            vol.Optional(k): bool
+            for k in (
+                "explode",
+                "surroundings",
+                "room_names",
+                "floor_thumbs",
+                "controls",
+                "room_panel",
+                "roof_fade",
+                "angle_lock",
+                "view_only",
+                "energy",
+                "flows",
+                "weather",
+                "walk",
+                "marker_names",
+            )
+        },
+        vol.Optional("thermal_mode"): vol.In(["normal", "focus", "off"]),
+        vol.Optional("roof_fade_start"): vol.All(vol.Coerce(float), vol.Range(min=0, max=90)),
+        vol.Optional("roof_fade_range"): vol.All(vol.Coerce(float), vol.Range(min=5, max=50)),
+        vol.Optional("theme"): vol.All(str, vol.Length(max=40)),
+        vol.Optional("zoom_style"): vol.All(str, vol.Length(max=40)),
+        vol.Optional("weather_entity"): vol.All(str, vol.Length(max=255)),
+        vol.Optional("accent"): _COLOR,
+        vol.Optional("quality"): vol.In(["auto", "low", "high"]),
+        vol.Optional("markers"): vol.In(["none", "important", "all", "room"]),
+        vol.Optional("walls"): vol.In(["auto", "cut"]),
+        vol.Optional("floor_stack"): vol.In(["dim", "stacked", "single"]),
+        vol.Optional("heatmap"): vol.In(["none", "temperature", "humidity", "co2", "values"]),
+    }
+)
+_WIDGET = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Required("kind"): vol.In(
+            [
+                "building",
+                "sensor",
+                "clock",
+                "weather",
+                "text",
+                "navigation",
+                "sidebar",
+                "chart",
+                "ha-card",
+                "entities",
+                "gauge",
+                "settings",
+            ]
+        ),
+        vol.Required("title"): _TITLE,
+        vol.Required("bounds"): _bounds,
+        vol.Optional("responsive"): {vol.In(["desktop", "tablet", "phone"]): _bounds},
+        vol.Optional("entityId"): vol.All(str, vol.Length(max=255)),
+        vol.Optional("text"): vol.All(str, vol.Length(max=2000)),
+        vol.Optional("targetPageId"): _ID,
+        vol.Optional("planId"): _ID,
+        vol.Optional("floorId"): _ID,
+        vol.Optional("roomIds"): vol.All([_ID], vol.Length(max=200)),
+        vol.Optional("showRoof"): bool,
+        vol.Optional("showFurniture"): bool,
+        vol.Optional("transparent"): bool,
+        vol.Optional("view"): _VIEW,
+        vol.Optional("appearance"): {
+            vol.Optional("background"): _COLOR,
+            vol.Optional("color"): _COLOR,
+            vol.Optional("radius"): vol.All(vol.Coerce(float), vol.Range(min=0, max=40)),
+            vol.Optional("fontScale"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2.5)),
+            vol.Optional("opacity"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1)),
+        },
+        vol.Optional("entities"): vol.All([vol.All(str, vol.Length(max=255))], vol.Length(max=30)),
+        vol.Optional("targetWidgetId"): _ID,
+        vol.Optional("min"): vol.All(vol.Coerce(float), vol.Range(min=-1000000000, max=1000000000)),
+        vol.Optional("max"): vol.All(vol.Coerce(float), vol.Range(min=-1000000000, max=1000000000)),
+        vol.Optional("icon"): vol.All(str, vol.Length(max=100)),
+        vol.Optional("showTitle"): bool,
+        vol.Optional("cardConfig"): _card_config,
+    }
+)
+_PAGE = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Required("title"): _TITLE,
+        vol.Required("widgets"): vol.All([_WIDGET], vol.Length(max=80)),
+    }
+)
+_LAYOUT = vol.Schema(
+    {
+        vol.Required("version"): 1,
+        vol.Required("pages"): vol.All([_PAGE], vol.Length(min=1, max=20)),
+        vol.Required("startPageId"): _ID,
+        vol.Optional("displayLayout"): vol.In(["desktop", "tablet", "phone", "auto"]),
+        vol.Optional("kiosk"): bool,
+        vol.Optional("background"): vol.All(str, vol.Match(r"^#[0-9A-Fa-f]{6}$")),
+    }
+)
 
 
 def validate_layout(value):
@@ -162,13 +183,13 @@ def validate_layout(value):
 
 
 def _initial():
-    return {"version": 1,
+    return {
+        "version": 1,
         "startPageId": "home",
-        "pages": [{"id": "home",
-                "title": "Übersicht",
-                "widgets": []}],
+        "pages": [{"id": "home", "title": "Übersicht", "widgets": []}],
         "background": "#101827",
-        "displayLayout": "tablet"}
+        "displayLayout": "tablet",
+    }
 
 
 class DashboardStore:
@@ -191,26 +212,26 @@ def _store(hass):
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/dashboard/get"})
 @websocket_api.async_response
-async def ws_dashboard_get(hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str,
-        Any]) -> None:
+async def ws_dashboard_get(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
     store = _store(hass)
     async with store.lock:
         connection.send_result(msg["id"], await store.load())
 
 
-@websocket_api.websocket_command({
-    vol.Required("type"): f"{DOMAIN}/dashboard/save",
-    vol.Required("layout"): validate_layout,
-    vol.Required("base_revision"): vol.All(int, vol.Range(min=0)),
-})
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/dashboard/save",
+        vol.Required("layout"): validate_layout,
+        vol.Required("base_revision"): vol.All(int, vol.Range(min=0)),
+    }
+)
 @websocket_api.require_admin
 @websocket_api.async_response
-async def ws_dashboard_save(hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str,
-        Any]) -> None:
+async def ws_dashboard_save(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
     store = _store(hass)
     async with store.lock:
         current = await store.load()
