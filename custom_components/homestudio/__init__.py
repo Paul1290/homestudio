@@ -5,8 +5,8 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import logging
-import random
 from pathlib import Path
+import random
 
 from aiohttp import web
 from homeassistant.components import frontend, panel_custom, websocket_api
