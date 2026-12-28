@@ -10,7 +10,7 @@ export function animatedPower(power: number, minimum: unknown): number {
 export type DeviceAction = { action: "none" } | { action: "more-info"; entity?: string } | { action: "navigate"; navigation_path: string };
 export type DeviceActions = Record<string, { tap_action?: DeviceAction; hold_action?: DeviceAction }>;
 export function configuredAction(actions: DeviceActions | undefined, id: string, hold: boolean, readOnly: boolean): DeviceAction | undefined {
-  if (readOnly || !actions || !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(id) || !Object.hasOwn(actions, id)) return;
+  if (readOnly || !actions || !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(id) || !Object.prototype.hasOwnProperty.call(actions, id)) return;
   const a = actions[id]?.[hold ? "hold_action" : "tap_action"];
   if (!a || typeof a !== "object") return;
   if (a.action === "none") return a;

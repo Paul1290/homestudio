@@ -28,7 +28,8 @@ jobs:
       - name: Build and check budgets
         run: npm run build
       - name: Committed bundles are up to date
-        run: git diff --exit-code -- ../custom_components/homestudio/frontend
+        if: ${{ !cancelled() }}
+        run: diff -qr .build/frontend ../custom_components/homestudio/frontend
 
   python:
     runs-on: ubuntu-latest
