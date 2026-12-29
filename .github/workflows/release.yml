@@ -37,6 +37,7 @@ jobs:
         working-directory: frontend
         run: |
           node sync-dashboard-runtime.mjs --check
+          node sync-dashboard-support.mjs --check
           npm run build
           node test-built-chunks.mjs
           diff -qr .build/frontend ../custom_components/homestudio/frontend

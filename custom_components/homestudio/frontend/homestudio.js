@@ -7347,57 +7347,11 @@ renderEditor(e){return this._editorReady?f`<hs3d-editor
         height: auto;
         max-height: calc(62% - 62px);
       }
-    `]};if(!customElements.get("homestudio-card")){customElements.define("homestudio-card",qa);let o=window;o.customCards=o.customCards??[],o.customCards.push({type:"homestudio-card",name:P(void 0,"card_name"),description:P(void 0,"card_description"),preview:!1})}var em={ATTRIBUTE:1,CHILD:2,PROPERTY:3,BOOLEAN_ATTRIBUTE:4,EVENT:5,ELEMENT:6},tm=o=>(...e)=>({_$litDirective$:o,values:e}),ur=class{constructor(e){}get _$AU(){return this._$AM._$AU}_$AT(e,t,n){this._$Ct=e,this._$AM=t,this._$Ci=n}_$AS(e,t){return this.update(e,t)}update(e,t){return this.render(...t)}};var{I:D_}=Dl,nm=o=>o;var om=()=>document.createComment(""),Ln=(o,e,t)=>{let n=o._$AA.parentNode,i=e===void 0?o._$AB:e._$AA;if(t===void 0){let r=n.insertBefore(om(),i),s=n.insertBefore(om(),i);t=new D_(r,s,o,o.options)}else{let r=t._$AB.nextSibling,s=t._$AM,a=s!==o;if(a){let l;t._$AQ?.(o),t._$AM=o,t._$AP!==void 0&&(l=o._$AU)!==s._$AU&&t._$AP(l)}if(r!==i||a){let l=t._$AA;for(;l!==r;){let d=nm(l).nextSibling;nm(n).insertBefore(l,i),l=d}}}return t},Dt=(o,e,t=o)=>(o._$AI(e,t),o),O_={},im=(o,e=O_)=>o._$AH=e,rm=o=>o._$AH,pr=o=>{o._$AR(),o._$AA.remove()};var sm=(o,e,t)=>{let n=new Map;for(let i=e;i<=t;i++)n.set(o[i],i);return n},am=tm(class extends ur{constructor(o){if(super(o),o.type!==em.CHILD)throw Error("repeat() can only be used in text expressions")}dt(o,e,t){let n;t===void 0?t=e:e!==void 0&&(n=e);let i=[],r=[],s=0;for(let a of o)i[s]=n?n(a,s):s,r[s]=t(a,s),s++;return{values:r,keys:i}}render(o,e,t){return this.dt(o,e,t).values}update(o,[e,t,n]){let i=rm(o),{values:r,keys:s}=this.dt(e,t,n);if(!Array.isArray(i))return this.ut=s,r;let a=this.ut??=[],l=[],d,c,h=0,p=i.length-1,u=0,b=r.length-1;for(;h<=p&&u<=b;)if(i[h]===null)h++;else if(i[p]===null)p--;else if(a[h]===s[u])l[u]=Dt(i[h],r[u]),h++,u++;else if(a[p]===s[b])l[b]=Dt(i[p],r[b]),p--,b--;else if(a[h]===s[b])l[b]=Dt(i[h],r[b]),Ln(o,l[b+1],i[h]),h++,b--;else if(a[p]===s[u])l[u]=Dt(i[p],r[u]),Ln(o,i[h],i[p]),p--,u++;else if(d===void 0&&(d=sm(s,u,b),c=sm(a,h,p)),d.has(a[h]))if(d.has(a[p])){let _=c.get(s[u]),m=_!==void 0?i[_]:null;if(m===null){let v=Ln(o,i[h]);Dt(v,r[u]),l[u]=v}else l[u]=Dt(m,r[u]),Ln(o,i[h],m),i[_]=null;u++}else pr(i[p]),p--;else pr(i[h]),h++;for(;u<=b;){let _=Ln(o,l[b+1]);Dt(_,r[u]),l[u++]=_}for(;h<=p;){let _=i[h++];_!==null&&pr(_)}return this.ut=s,im(o,l),rt}});var W_={sunny:["weather-sunny","Sonnig"],"clear-night":["weather-night","Klare Nacht"],partlycloudy:["weather-partly-cloudy","Teilweise bew\xF6lkt"],cloudy:["weather-cloudy","Bew\xF6lkt"],rainy:["weather-rainy","Regen"],pouring:["weather-pouring","Starkregen"],snowy:["weather-snowy","Schnee"],"snowy-rainy":["weather-snowy-rainy","Schneeregen"],fog:["weather-fog","Nebel"],hail:["weather-hail","Hagel"],lightning:["weather-lightning","Gewitter"],"lightning-rainy":["weather-lightning-rainy","Gewitter mit Regen"],windy:["weather-windy","Windig"],"windy-variant":["weather-windy-variant","Windig"],exceptional:["alert-outline","Au\xDFergew\xF6hnlich"]};function lm(o,e){let t=o&&(e.entityId||Ne(o)),n=t&&o?.states[t],i=n&&n.attributes||{},[r,s]=W_[n&&n.state||""]??["weather-cloudy-alert","Keine Wetterdaten"],a=(l,d)=>typeof l=="number"?`${l.toLocaleString("de-DE",{maximumFractionDigits:1})} ${String(d??"")}`:"\u2013";return f`<div class="widget-content weather-card">
-    ${e.showTitle!==!1?f`<small>${e.title}</small>`:y}
-    <div class="weather-main"><ha-icon icon=${"mdi:"+r}></ha-icon><div><div class="widget-value">${a(i.temperature,i.temperature_unit??"\xB0C")}</div><span>${s}</span></div></div>
-    <div class="weather-meta">${typeof i.humidity=="number"?f`<span><ha-icon icon="mdi:water-percent"></ha-icon>${a(i.humidity,"%")}</span>`:y}${typeof i.wind_speed=="number"?f`<span><ha-icon icon="mdi:weather-windy"></ha-icon>${a(i.wind_speed,i.wind_speed_unit)}</span>`:y}</div>
-  </div>`}
-function hsStudioForecastRange(rows){const values=rows.flatMap(r=>[r.temperature,r.templow]).filter(Number.isFinite);const min=values.length?Math.min(...values):0,max=values.length?Math.max(...values):1;return {min,span:Math.max(1,max-min)}}
-function hsStudioWeatherIcon(condition){return W_[condition]?.[0]??"weather-cloudy-alert"}
-function hsStudioWeatherTone(condition){return /sunny|partlycloudy/.test(condition??"")?"sun":/rain|lightning|hail/.test(condition??"")?"rain":/snow/.test(condition??"")?"snow":"cloud"}
-
-// Dashboard palettes inherit through Lit shadow roots. model materials and alert semantics stay independent.
-const hs40Presets=[
- ["Ozean","#101827","#94e5d1"],
- ["Salbei","#15251e","#a7e9ba"],
- ["Graphit","#191a1d","#e6e8f0"],
- ["Terrakotta","#301d1a","#ffb08a"],
- ["Lavendel","#241d33","#d0afff"],
- ["Leinen","#efeae1","#874825"]
-];
-let hs40Icon;
-function hs40Color(value){return typeof value==="string"&&/^#[0-9a-f]{6}$/i.test(value)?value.toLowerCase():null}
-function hs40Palette(input){
- const seed=hs40Color(input)||hs40Presets[0][1];
- const preset=hs40Presets.find(p=>p[1]===seed);
- const rgb=c=>c.slice(1).match(/../g).map(n=>parseInt(n,16));
- const mix=(a,b,f)=>{const to=rgb(b);return "#"+rgb(a).map((n,k)=>Math.round(n+(to[k]-n)*f).toString(16).padStart(2,"0")).join("")};
- const [r,g,b]=rgb(seed).map(c=>Math.pow((c/255+.055)/1.055,2.4));
- const light=.2126*r+.7152*g+.0722*b>.28;
- const paper=light?"#ffffff":"#06070a",ink=light?"#1e2024":"#f6f8fa";
- const bg=preset?seed:mix(seed,paper,light?.58:.56);
- const accent=preset?.[2]||mix(seed,light?"#08080a":"#ffffff",light?.62:.65);
- const tone=f=>mix(bg,ink,f);
- const tokens={base:bg,canvas:mix(bg,paper,light?.18:.12),panel:light?mix(bg,paper,.61):tone(.046),raised:light?mix(bg,paper,.88):tone(.083),
- field:light?tone(.036):mix(bg,paper,.28),fg:ink,soft:tone(.70),label:tone(.81),
- accent,selected:mix(bg,accent,light?.13:.16),line:tone(.135),edge:tone(.22),glow:mix(tone(light?.06:.122),accent,light?.035:.105),
- chrome:light?mix(bg,paper,.70):tone(.028),hint:tone(.6),mark:light?"#ffffff":"#13211e",scheme:light?"light":"dark",
- gold:light?"#774407":"#f4d492",heat:light?"#954426":"#ffc4a1"};
- return Object.entries(tokens).map(([k,v])=>"--hs-"+k+":"+v).join(";")
-}
-
-class HsStudioWeather extends ne{
- static properties={hass:{attribute:false},widget:{attribute:false},_forecasts:{state:true}};
- constructor(){super();this._forecasts={};this._key="";this._generation=0;this._unsubs=[]}
- disconnectedCallback(){this.stopForecasts();super.disconnectedCallback()}
- stopForecasts(){this._generation++;for(const unsub of this._unsubs)Promise.resolve().then(()=>unsub()).catch(()=>{});this._unsubs=[];this._key=""}
- updated(){const id=this.widget?.entityId|| (this.hass&&Ne(this.hass)),conn=this.hass?.connection,state=id&&this.hass?.states?.[id];if(!id||!conn||!state)return;const features=Number(state.attributes?.supported_features??0);const key=id+":"+features;if(key===this._key&&conn===this._conn)return;this.stopForecasts();this._conn=conn;this._key=key;this._forecasts={};const generation=this._generation;for(const [kind,bit] of [["daily",1],["hourly",2]]){if(features&&!(features&bit))continue;Promise.resolve().then(()=>conn.subscribeMessage(event=>{if(generation===this._generation&&this.isConnected){const rows=event?.forecast??event?.event?.forecast;if(Array.isArray(rows))this._forecasts={...this._forecasts,[kind]:rows}}},{type:"weather/subscribe_forecast",entity_id:id,forecast_type:kind})).then(unsub=>{if(generation!==this._generation||!this.isConnected){return unsub()}this._unsubs.push(unsub)}).catch(()=>{})}}
- render(){const e=this.widget??{},id=e.entityId||(this.hass&&Ne(this.hass)),state=id&&this.hass?.states?.[id],a=state?.attributes??{},condition=state?.state??"",locale=this.hass?.language||"de",unit=a.temperature_unit??"°C",fmt=(n,suffix="°")=>Number.isFinite(n)?Math.round(n)+suffix:"–",icon=(c)=>customElements.get("ha-icon")?f`<ha-icon class=${"wx-icon "+hsStudioWeatherTone(c)} icon=${"mdi:"+hsStudioWeatherIcon(c)}></ha-icon>`:f`<span class="wx-icon symbol">${hs40Icon(/rain|pour|hail|lightning/.test(c)?"rain":c==="sunny"?"sun":"cloud")}</span>`,when=(d,options)=>{const date=new Date(d);return Number.isFinite(date.getTime())?date.toLocaleString(locale,options):"–"};const daily=(this._forecasts.daily??[]).slice(0,5),hourly=(this._forecasts.hourly??[]).slice(0,6),range=hsStudioForecastRange(daily),valid=Number.isFinite(a.temperature);
- return f`<section class="wx-card">${e.showTitle!==false?f`<header><span>WETTER</span><span class="live"><i></i> Live</span></header>`:y}<div class="current">${icon(condition)}<div class="reading"><strong>${valid?fmt(a.temperature):"–"}</strong><span>${W_[condition]?.[1]??"Keine Wetterdaten"} ${valid&&unit!=="°C"?unit:""}</span></div></div><div class="meta">${Number.isFinite(a.humidity)?f`<span><ha-icon icon="mdi:water-percent"></ha-icon>${Math.round(a.humidity)} %</span>`:y}${Number.isFinite(a.wind_speed)?f`<span><ha-icon icon="mdi:weather-windy"></ha-icon>${a.wind_speed} ${a.wind_speed_unit??""}</span>`:y}</div>
- ${hourly.length?f`<div class="forecast hourly"><div class="section-title">Nächste Stunden</div><div class="hours">${hourly.map(r=>f`<div><span>${when(r.datetime,{hour:"2-digit",minute:"2-digit"})}</span>${icon(r.condition)}<b>${fmt(r.temperature)}</b></div>`)}</div></div>`:y}
- ${daily.length?f`<div class="forecast daily"><div class="section-title">5-Tage-Trend</div>${daily.map(r=>{const hi=r.temperature,lo=r.templow,has=Number.isFinite(hi)&&Number.isFinite(lo),low=Math.min(lo,hi),high=Math.max(lo,hi),start=has?Math.max(0,Math.min(100,(low-range.min)/range.span*100)):0,width=has?Math.max(0,Math.min(100-start,(high-low)/range.span*100)):0;return f`<div class="day"><span>${when(r.datetime,{weekday:"short"})}</span>${icon(r.condition)}<b class="low">${fmt(lo)}</b><div class="track">${has?f`<i style=${"left:"+start+"%;width:"+width+"%"}></i>`:y}</div><b>${fmt(hi)}</b></div>`})}</div>`:y}</section>`
- }
- static styles=se`
+    `]};if(!customElements.get("homestudio-card")){customElements.define("homestudio-card",qa);let o=window;o.customCards=o.customCards??[],o.customCards.push({type:"homestudio-card",name:P(void 0,"card_name"),description:P(void 0,"card_description"),preview:!1})}var em={ATTRIBUTE:1,CHILD:2,PROPERTY:3,BOOLEAN_ATTRIBUTE:4,EVENT:5,ELEMENT:6},tm=o=>(...e)=>({_$litDirective$:o,values:e}),ur=class{constructor(e){}get _$AU(){return this._$AM._$AU}_$AT(e,t,n){this._$Ct=e,this._$AM=t,this._$Ci=n}_$AS(e,t){return this.update(e,t)}update(e,t){return this.render(...t)}};var{I:D_}=Dl,nm=o=>o;var om=()=>document.createComment(""),Ln=(o,e,t)=>{let n=o._$AA.parentNode,i=e===void 0?o._$AB:e._$AA;if(t===void 0){let r=n.insertBefore(om(),i),s=n.insertBefore(om(),i);t=new D_(r,s,o,o.options)}else{let r=t._$AB.nextSibling,s=t._$AM,a=s!==o;if(a){let l;t._$AQ?.(o),t._$AM=o,t._$AP!==void 0&&(l=o._$AU)!==s._$AU&&t._$AP(l)}if(r!==i||a){let l=t._$AA;for(;l!==r;){let d=nm(l).nextSibling;nm(n).insertBefore(l,i),l=d}}}return t},Dt=(o,e,t=o)=>(o._$AI(e,t),o),O_={},im=(o,e=O_)=>o._$AH=e,rm=o=>o._$AH,pr=o=>{o._$AR(),o._$AA.remove()};var sm=(o,e,t)=>{let n=new Map;for(let i=e;i<=t;i++)n.set(o[i],i);return n},am=tm(class extends ur{constructor(o){if(super(o),o.type!==em.CHILD)throw Error("repeat() can only be used in text expressions")}dt(o,e,t){let n;t===void 0?t=e:e!==void 0&&(n=e);let i=[],r=[],s=0;for(let a of o)i[s]=n?n(a,s):s,r[s]=t(a,s),s++;return{values:r,keys:i}}render(o,e,t){return this.dt(o,e,t).values}update(o,[e,t,n]){let i=rm(o),{values:r,keys:s}=this.dt(e,t,n);if(!Array.isArray(i))return this.ut=s,r;let a=this.ut??=[],l=[],d,c,h=0,p=i.length-1,u=0,b=r.length-1;for(;h<=p&&u<=b;)if(i[h]===null)h++;else if(i[p]===null)p--;else if(a[h]===s[u])l[u]=Dt(i[h],r[u]),h++,u++;else if(a[p]===s[b])l[b]=Dt(i[p],r[b]),p--,b--;else if(a[h]===s[b])l[b]=Dt(i[h],r[b]),Ln(o,l[b+1],i[h]),h++,b--;else if(a[p]===s[u])l[u]=Dt(i[p],r[u]),Ln(o,i[h],i[p]),p--,u++;else if(d===void 0&&(d=sm(s,u,b),c=sm(a,h,p)),d.has(a[h]))if(d.has(a[p])){let _=c.get(s[u]),m=_!==void 0?i[_]:null;if(m===null){let v=Ln(o,i[h]);Dt(v,r[u]),l[u]=v}else l[u]=Dt(m,r[u]),Ln(o,i[h],m),i[_]=null;u++}else pr(i[p]),p--;else pr(i[h]),h++;for(;u<=b;){let _=Ln(o,l[b+1]);Dt(_,r[u]),l[u++]=_}for(;h<=p;){let _=i[h++];_!==null&&pr(_)}return this.ut=s,im(o,l),rt}});/* HOMESTUDIO_DASHBOARD_SUPPORT_START */
+let hs40Icon;var hsDashboardSupport={};
+(()=>{function N({LitElement:p,html:n,css:x,nothing:d,weatherEntity:$,icon:q}){var b={sunny:["weather-sunny","Sonnig"],"clear-night":["weather-night","Klare Nacht"],partlycloudy:["weather-partly-cloudy","Teilweise bew\xF6lkt"],cloudy:["weather-cloudy","Bew\xF6lkt"],rainy:["weather-rainy","Regen"],pouring:["weather-pouring","Starkregen"],snowy:["weather-snowy","Schnee"],"snowy-rainy":["weather-snowy-rainy","Schneeregen"],fog:["weather-fog","Nebel"],hail:["weather-hail","Hagel"],lightning:["weather-lightning","Gewitter"],"lightning-rainy":["weather-lightning-rainy","Gewitter mit Regen"],windy:["weather-windy","Windig"],"windy-variant":["weather-windy-variant","Windig"],exceptional:["alert-outline","Au\xDFergew\xF6hnlich"]};function M(e){let t=e.flatMap(s=>[s.temperature,s.templow]).filter(Number.isFinite),i=t.length?Math.min(...t):0,r=t.length?Math.max(...t):1;return{min:i,span:Math.max(1,r-i)}}function D(e){return b[e]?.[0]??"weather-cloudy-alert"}function R(e){return/sunny|partlycloudy/.test(e??"")?"sun":/rain|lightning|hail/.test(e??"")?"rain":/snow/.test(e??"")?"snow":"cloud"}class T extends p{static properties={hass:{attribute:!1},widget:{attribute:!1},_forecasts:{state:!0}};constructor(){super(),this._forecasts={},this._key="",this._generation=0,this._unsubs=[]}connectedCallback(){super.connectedCallback(),this.requestUpdate()}disconnectedCallback(){this.stopForecasts(),super.disconnectedCallback()}stopForecasts(){this._generation++;for(let t of this._unsubs)Promise.resolve().then(()=>t()).catch(()=>{});this._unsubs=[],this._key=""}updated(){let t=this.widget?.entityId||this.hass&&$(this.hass),i=this.hass?.connection,r=t&&this.hass?.states?.[t];if(!t||!i||!r){this._key&&this.stopForecasts(),Object.keys(this._forecasts).length&&(this._forecasts={});return}let s=Number(r.attributes?.supported_features??0),u=t+":"+s;if(u===this._key&&i===this._conn)return;this.stopForecasts(),this._conn=i,this._key=u,this._forecasts={};let w=this._generation;for(let[m,l]of[["daily",1],["hourly",2]])s&&!(s&l)||Promise.resolve().then(()=>i.subscribeMessage(o=>{if(w===this._generation&&this.isConnected){let g=o?.forecast??o?.event?.forecast;Array.isArray(g)&&(this._forecasts={...this._forecasts,[m]:g})}},{type:"weather/subscribe_forecast",entity_id:t,forecast_type:m})).then(o=>{if(w!==this._generation||!this.isConnected)return o();this._unsubs.push(o)}).catch(()=>{})}render(){let t=this.widget??{},i=t.entityId||this.hass&&$(this.hass),r=i&&this.hass?.states?.[i],s=r?.attributes??{},u=r?.state??"",w=this.hass?.language||"de",m=s.temperature_unit??"\xB0C",l=(a,c="\xB0")=>Number.isFinite(a)?Math.round(a)+c:"\u2013",o=a=>customElements.get("ha-icon")?n`<ha-icon class=${"wx-icon "+R(a)} icon=${"mdi:"+D(a)}></ha-icon>`:n`<span class="wx-icon symbol">${q(/rain|pour|hail|lightning/.test(a)?"rain":a==="sunny"?"sun":"cloud")}</span>`,g=(a,c)=>{let h=new Date(a);return Number.isFinite(h.getTime())?h.toLocaleString(w,c):"\u2013"},v=(this._forecasts.daily??[]).slice(0,5),C=(this._forecasts.hourly??[]).slice(0,6),_=M(v),S=Number.isFinite(s.temperature);return n`<section class="wx-card">${t.showTitle!==!1?n`<header><span>WETTER</span><span class="live"><i></i> Live</span></header>`:d}<div class="current">${o(u)}<div class="reading"><strong>${S?l(s.temperature):"\u2013"}</strong><span>${b[u]?.[1]??"Keine Wetterdaten"} ${S&&m!=="\xB0C"?m:""}</span></div></div><div class="meta">${Number.isFinite(s.humidity)?n`<span><ha-icon icon="mdi:water-percent"></ha-icon>${Math.round(s.humidity)} %</span>`:d}${Number.isFinite(s.wind_speed)?n`<span><ha-icon icon="mdi:weather-windy"></ha-icon>${s.wind_speed} ${s.wind_speed_unit??""}</span>`:d}</div>
+ ${C.length?n`<div class="forecast hourly"><div class="section-title">Nächste Stunden</div><div class="hours">${C.map(a=>n`<div><span>${g(a.datetime,{hour:"2-digit",minute:"2-digit"})}</span>${o(a.condition)}<b>${l(a.temperature)}</b></div>`)}</div></div>`:d}
+ ${v.length?n`<div class="forecast daily"><div class="section-title">5-Tage-Trend</div>${v.map(a=>{let c=a.temperature,h=a.templow,k=Number.isFinite(c)&&Number.isFinite(h),z=Math.min(h,c),U=Math.max(h,c),F=k?Math.max(0,Math.min(100,(z-_.min)/_.span*100)):0,J=k?Math.max(0,Math.min(100-F,(U-z)/_.span*100)):0;return n`<div class="day"><span>${g(a.datetime,{weekday:"short"})}</span>${o(a.condition)}<b class="low">${l(h)}</b><div class="track">${k?n`<i style=${"left:"+F+"%;width:"+J+"%"}></i>`:d}</div><b>${l(c)}</b></div>`})}</div>`:d}</section>`}static styles=x`
  :host{display:block;width:100%;height:100%;min-width:0;container-type:size;color:inherit;font-family:inherit}
  *{box-sizing:border-box}.wx-card{height:100%;overflow:auto;scrollbar-width:thin;scrollbar-color:#ffffff20 transparent;padding:clamp(10px,4cqw,20px);display:flex;flex-direction:column;gap:10px;font-size:calc(12px * var(--studio-font,1));font-variant-numeric:tabular-nums}
  header{display:flex;justify-content:space-between;align-items:center;color:#b8c5d2;font-size:.86em;font-weight:650;letter-spacing:1.6px}.live{display:flex;align-items:center;gap:5px;font-size:.85em;letter-spacing:0;font-weight:500}.live i{width:5px;height:5px;border-radius:50%;background:#75cbbb}
@@ -7424,10 +7378,10 @@ class HsStudioWeather extends ne{
  @container(max-width:128px){:host([compact]) .wx-icon{display:none}}
 
 
- `;
-}
-customElements.get("homestudio-studio-weather")||customElements.define("homestudio-studio-weather",HsStudioWeather);
-var Za=class extends ne{static properties={hass:{attribute:!1},config:{attribute:!1},_error:{state:!0}};card;key="";generation=0;constructor(){super(),this._error=""}render(){return f`<div class="native-host"></div>${this._error?f`<p>${this._error}</p>`:y}`}updated(){this.card&&(this.card.hass=this.hass);let e=JSON.stringify(this.config);e!==this.key&&(this.key=e,this.build())}disconnectedCallback(){this.generation++,this.key="",this.card=void 0,super.disconnectedCallback()}async build(){let e=++this.generation;this._error="";let t=this.renderRoot.querySelector(".native-host");if(t){t.replaceChildren(),this.card=void 0;try{let n=window.loadCardHelpers;if(!n)throw new Error("Home Assistant Karten-Helfer nicht verf\xFCgbar. \xD6ffne einmal ein normales HA-Dashboard.");let r=await(await n()).createCardElement(this.config);if(e!==this.generation||!this.isConnected)return;this.card=r,r.hass=this.hass,t.append(r)}catch(n){e===this.generation&&(this._error=String(n.message??n))}}}static styles=se`:host{display:block;width:100%;height:100%;overflow:auto}.native-host{min-height:100%;--ha-card-border-width:0px;--ha-card-box-shadow:none;--ha-card-border-radius:16px;--ha-card-background:transparent;--card-background-color:transparent;--primary-text-color:var(--studio-fg,#e4eefb);--secondary-text-color:#aabaca;--divider-color:#ffffff16;--primary-color:#8ec9d9;--mdc-theme-primary:#8ec9d9;--input-fill-color:#ffffff08;--mdc-text-field-fill-color:#ffffff08}p{padding:10px;color:#ffadad}`};customElements.get("homestudio-studio-native")||customElements.define("homestudio-studio-native",Za);function dm(o,e,t){return t==="desktop"||t==="tablet"||t==="phone"?t:o==="auto"?e:o??"tablet"}function cm(o,e,t){return Number.isFinite(o)&&t>e?Math.max(0,Math.min(100,(o-e)/(t-e)*100)):0}function hm(o){let e=JSON.parse(o);if(!e||typeof e!="object"||Array.isArray(e)||typeof e.type!="string"||!e.type)throw new Error("Eine Karten-Konfiguration mit type ist erforderlich.");if(/dashboard-card|dashboard-panel/.test(String(e.type)))throw new Error("Dashboard kann sich nicht selbst enthalten.");return e}function mr(o,e){return o.responsive?.[e]??o.bounds}function fr(o){let e=Math.min(100,Math.max(1,o.width)),t=Math.min(100,Math.max(1,o.height));return{width:e,height:t,x:Math.max(0,Math.min(100-e,o.x)),y:Math.max(0,Math.min(100-t,o.y))}}var mm=[["building","3D-Geb\xE4ude"],["clock","Uhr"],["weather","Wetter"],["sensor","Messwert"],["text","Text"],["navigation","Navigation"],["entities","Entit\xE4ten"],["gauge","Anzeige / Gauge"],["chart","Verlauf"],["ha-card","Eigene HA-Karte"],["settings","3D-Steuerung"]],N_=[["weather","Animiertes Wetter",!0],["surroundings","Umgebung / Karte",!0],["explode","Etagen auseinanderziehen",!1],["room_names","Raum- und Etagennamen",!0],["floor_thumbs","Etagenbilder",!1],["controls","3D-Bedienelemente",!1],["room_panel","Raum-Detailpanel",!0],["roof_fade","Dach beim Zoomen ausblenden",!0],["angle_lock","Kamerawinkel sperren",!1],["view_only","Nur ansehen",!0],["energy","Energie anzeigen",!1],["flows","Energiefl\xFCsse",!1],["walk","Rundgang",!1],["marker_names","Ger\xE4tenamen",!1]],um={building:"home-city-outline",sidebar:"dock-left",clock:"clock-outline",weather:"weather-partly-cloudy",sensor:"thermometer",text:"format-text",navigation:"arrow-right-bold-box-outline",entities:"format-list-bulleted",gauge:"gauge",chart:"chart-line","ha-card":"card-outline",settings:"tune-variant"},pm=o=>mm.find(([e])=>e===o)?.[1]??o,Ya=()=>"w_"+Math.random().toString(36).slice(2,12),gr=o=>String(o?.message??o),B_=o=>o.callWS({type:"homestudio/dashboard/get"}),Qa=class extends ne{static properties={hass:{attribute:!1},widget:{attribute:!1},_height:{state:!0}};observer;key="";constructor(){super(),this._height=420}connectedCallback(){super.connectedCallback(),this.observer=new ResizeObserver(()=>{let e=Math.floor(this.clientHeight);e>100&&(this._height=e)}),this.observer.observe(this)}disconnectedCallback(){this.observer?.disconnect(),super.disconnectedCallback()}render(){return f`<homestudio-card .hass=${this.hass}></homestudio-card>`}updated(){let e=this.widget,t=this.renderRoot.querySelector("homestudio-card");if(!e||!t?.setConfig)return;let n={type:"custom:homestudio-card",plan:e.planId||"main",floor:e.floorId||void 0,rooms:e.roomIds?.length?e.roomIds:void 0,roof:e.showRoof!==!1,plain:e.showFurniture===!1,explode:!1,height:Math.max(101,this._height-2),controls:!1,central:!1,walk:!1,fullscreen_button:!1,household_card:!1,energy:!1,room_panel:!0,room_names:!0,floor_thumbs:!1,floor_navigation:!0,view_only:!0,roof_fade:!0,...e.view,idle_return:e.view?.idle_return??300,studio_start_floor:e.view?.start_floor??null,weather:e.view?.weather!==!1,studio_weather:!0},i=JSON.stringify(n);i!==this.key&&(t.setConfig(n),this.key=i)}static styles=se`:host{position:relative;display:block;width:100%;height:100%;overflow:hidden;--ha-card-border-width:0px;--ha-card-border-radius:0px;--ha-card-background:transparent}homestudio-card{display:block;height:100%}`};customElements.get("homestudio-studio-building")||customElements.define("homestudio-studio-building",Qa);/* HOMESTUDIO_DASHBOARD_RUNTIME_START */
+ `}customElements.get("homestudio-studio-weather")||customElements.define("homestudio-studio-weather",T);var W=class extends p{static properties={hass:{attribute:!1},config:{attribute:!1},_error:{state:!0}};card;key="";generation=0;constructor(){super(),this._error=""}render(){return n`<div class="native-host"></div>${this._error?n`<p>${this._error}</p>`:d}`}updated(){this.card&&(this.card.hass=this.hass);let e=JSON.stringify(this.config);e!==this.key&&(this.key=e,this.build())}connectedCallback(){super.connectedCallback(),this.requestUpdate()}disconnectedCallback(){this.generation++,this.key="",this.card=void 0,this.renderRoot.querySelector(".native-host")?.replaceChildren(),super.disconnectedCallback()}async build(){let e=++this.generation;this._error="";let t=this.renderRoot.querySelector(".native-host");if(t){t.replaceChildren(),this.card=void 0;try{let i=window.loadCardHelpers;if(!i)throw new Error("Home Assistant Karten-Helfer nicht verf\xFCgbar. \xD6ffne einmal ein normales HA-Dashboard.");let r=await(await i()).createCardElement(this.config);if(e!==this.generation||!this.isConnected)return;this.card=r,r.hass=this.hass,t.append(r)}catch(i){e===this.generation&&(this._error=String(i.message??i))}}}static styles=x`:host{display:block;width:100%;height:100%;overflow:auto}.native-host{min-height:100%;--ha-card-border-width:0px;--ha-card-box-shadow:none;--ha-card-border-radius:16px;--ha-card-background:transparent;--card-background-color:transparent;--primary-text-color:var(--studio-fg,#e4eefb);--secondary-text-color:#aabaca;--divider-color:#ffffff16;--primary-color:#8ec9d9;--mdc-theme-primary:#8ec9d9;--input-fill-color:#ffffff08;--mdc-text-field-fill-color:#ffffff08}p{padding:10px;color:#ffadad}`};customElements.get("homestudio-studio-native")||customElements.define("homestudio-studio-native",W);function A(e,t,i){return i==="desktop"||i==="tablet"||i==="phone"?i:e==="auto"?t:e??"tablet"}function I(e,t,i){return Number.isFinite(e)&&i>t?Math.max(0,Math.min(100,(e-t)/(i-t)*100)):0}function K(e){let t=JSON.parse(e);if(!t||typeof t!="object"||Array.isArray(t)||typeof t.type!="string"||!t.type)throw new Error("Eine Karten-Konfiguration mit type ist erforderlich.");if(/dashboard-card|dashboard-panel/.test(String(t.type)))throw new Error("Dashboard kann sich nicht selbst enthalten.");return t}var E=[["building","3D-Geb\xE4ude"],["clock","Uhr"],["weather","Wetter"],["sensor","Messwert"],["text","Text"],["navigation","Navigation"],["entities","Entit\xE4ten"],["gauge","Anzeige / Gauge"],["chart","Verlauf"],["ha-card","Eigene HA-Karte"],["settings","3D-Steuerung"]],H=[["weather","Animiertes Wetter",!0],["surroundings","Umgebung / Karte",!0],["explode","Etagen auseinanderziehen",!1],["room_names","Raum- und Etagennamen",!0],["floor_thumbs","Etagenbilder",!1],["controls","3D-Bedienelemente",!1],["room_panel","Raum-Detailpanel",!0],["roof_fade","Dach beim Zoomen ausblenden",!0],["angle_lock","Kamerawinkel sperren",!1],["view_only","Nur ansehen",!0],["energy","Energie anzeigen",!1],["flows","Energiefl\xFCsse",!1],["walk","Rundgang",!1],["marker_names","Ger\xE4tenamen",!1]],j={building:"home-city-outline",sidebar:"dock-left",clock:"clock-outline",weather:"weather-partly-cloudy",sensor:"thermometer",text:"format-text",navigation:"arrow-right-bold-box-outline",entities:"format-list-bulleted",gauge:"gauge",chart:"chart-line","ha-card":"card-outline",settings:"tune-variant"},B=e=>E.find(([t])=>t===e)?.[1]??e,O=()=>"w_"+Math.random().toString(36).slice(2,12),G=e=>String(e?.message??e),L=e=>e.callWS({type:"homestudio/dashboard/get"}),P=class extends p{static properties={hass:{attribute:!1},widget:{attribute:!1},_height:{state:!0}};observer;key="";constructor(){super(),this._height=420}connectedCallback(){super.connectedCallback(),this.observer=new ResizeObserver(()=>{let e=Math.floor(this.clientHeight);e>100&&(this._height=e)}),this.observer.observe(this)}disconnectedCallback(){this.observer?.disconnect(),super.disconnectedCallback()}render(){return n`<homestudio-card .hass=${this.hass}></homestudio-card>`}updated(){let e=this.widget,t=this.renderRoot.querySelector("homestudio-card");if(!e||!t?.setConfig)return;let i={type:"custom:homestudio-card",plan:e.planId||"main",floor:e.floorId||void 0,rooms:e.roomIds?.length?e.roomIds:void 0,roof:e.showRoof!==!1,plain:e.showFurniture===!1,explode:!1,height:Math.max(101,this._height-2),controls:!1,central:!1,walk:!1,fullscreen_button:!1,household_card:!1,energy:!1,room_panel:!0,room_names:!0,floor_thumbs:!1,floor_navigation:!0,view_only:!0,roof_fade:!0,...e.view,idle_return:e.view?.idle_return??300,studio_start_floor:e.view?.start_floor??null,weather:e.view?.weather!==!1,studio_weather:!0},r=JSON.stringify(i);r!==this.key&&(t.setConfig(i),this.key=r)}static styles=x`:host{position:relative;display:block;width:100%;height:100%;overflow:hidden;--ha-card-border-width:0px;--ha-card-border-radius:0px;--ha-card-background:transparent}homestudio-card{display:block;height:100%}`};return customElements.get("homestudio-studio-building")||customElements.define("homestudio-studio-building",P),{weatherNames:b,loadLayout:L,errorText:G,resolveProfile:A,gaugePercent:I,parseCardConfig:K,widgetId:O,widgetTitle:B,widgetKinds:E,widgetIcons:j,viewFlags:H}}Object.assign(hsDashboardSupport,N({LitElement:ne,html:f,css:se,nothing:y,weatherEntity:Ne,icon:(...p)=>hs40Icon(...p)}));})();
+var {weatherNames:W_,loadLayout:B_,errorText:gr,resolveProfile:dm,gaugePercent:cm,parseCardConfig:hm,widgetId:Ya,widgetTitle:pm,widgetKinds:mm,widgetIcons:um,viewFlags:N_}=hsDashboardSupport;
+/* HOMESTUDIO_DASHBOARD_SUPPORT_END */
+/* HOMESTUDIO_DASHBOARD_RUNTIME_START */
 (()=>{var M=[["Ozean","#101827","#94e5d1"],["Salbei","#15251e","#a7e9ba"],["Graphit","#191a1d","#e6e8f0"],["Terrakotta","#301d1a","#ffb08a"],["Lavendel","#241d33","#d0afff"],["Leinen","#efeae1","#874825"]];function R(d){return typeof d=="string"&&/^#[0-9a-f]{6}$/i.test(d)?d.toLowerCase():null}function G(d){return[1,3,5].map(a=>parseInt(d.slice(a,a+2),16))}function E(d,a,x){let p=G(a);return"#"+G(d).map((k,O)=>Math.round(k+(p[O]-k)*x).toString(16).padStart(2,"0")).join("")}function X(d){let a=R(d)??M[0][1],x=M.find(z=>z[1]===a),[p,k,O]=G(a).map(z=>Math.pow((z/255+.055)/1.055,2.4)),w=.2126*p+.7152*k+.0722*O>.28,A=w?"#ffffff":"#06070a",D=w?"#1e2024":"#f6f8fa",S=x?a:E(a,A,w?.58:.56),H=x?.[2]??E(a,w?"#08080a":"#ffffff",w?.62:.65),I=z=>E(S,D,z),W={base:S,canvas:E(S,A,w?.18:.12),panel:w?E(S,A,.61):I(.046),raised:w?E(S,A,.88):I(.083),field:w?I(.036):E(S,A,.28),fg:D,soft:I(.7),label:I(.81),accent:H,selected:E(S,H,w?.13:.16),line:I(.135),edge:I(.22),glow:E(I(w?.06:.122),H,w?.035:.105),chrome:w?E(S,A,.7):I(.028),hint:I(.6),mark:w?"#ffffff":"#13211e",scheme:w?"light":"dark",gold:w?"#774407":"#f4d492",heat:w?"#954426":"#ffc4a1"};return Object.entries(W).map(([z,q])=>"--hs-"+z+":"+q).join(";")}var C=(d,a)=>Number.isFinite(d)?d:a,N=(d,a,x)=>Math.max(a,Math.min(x,d)),L=d=>Math.round(d*1e4)/1e4;function K(d,a){return{...d.responsive?.[a]??d.bounds}}function T(d,a){return Number.isFinite(a)&&a>0?Math.round(d/a)*a:d}function F(d,a=0){let x=L(N(T(C(d.width,10),a),1,100)),p=L(N(T(C(d.height,10),a),1,100));return{x:L(N(T(C(d.x,0),a),0,100-x)),y:L(N(T(C(d.y,0),a),0,100-p)),width:x,height:p}}function Q(d,a,x,p=0){let k=F(d);return{...k,x:L(N(T(k.x+C(a,0),p),0,100-k.width)),y:L(N(T(k.y+C(x,0),p),0,100-k.height))}}function Y(d,a,x,p=0){let k=F(d);return{...k,width:L(N(T(k.width+C(a,0),p),1,100-k.x)),height:L(N(T(k.height+C(x,0),p),1,100-k.y))}}function ee(d,a,x){let p=F(x);return a==="base"?{...d,bounds:p}:{...d,responsive:{...d.responsive,[a]:p}}}function U(d,a){return!d||typeof d!="object"||!("kind"in d)?!1:d.kind==="page"?"pageId"in d&&typeof d.pageId=="string"&&a.has(d.pageId):d.kind==="more-info"||d.kind==="toggle"||d.kind==="scene"?!("entityId"in d)||typeof d.entityId!="string"||d.entityId.length>255||/\s/.test(d.entityId)||!/^[a-z0-9_]+\.[a-z0-9_]+$/.test(d.entityId)?!1:d.kind==="toggle"?/^(?:light|switch|fan|input_boolean)\./.test(d.entityId):d.kind==="scene"?d.entityId.startsWith("scene."):!0:d.kind==="navigate"?"path"in d&&typeof d.path=="string"&&d.path.length<=512&&d.path.startsWith("/")&&!d.path.startsWith("//")&&!/[\\\x00-\x20]/.test(d.path):!1}function te(d,a={}){return d.widgets.filter(p=>p.kind==="building").length!==1?"free":a.session?a.session:d.presentation==="free"||d.presentation==="overview"?d.presentation:d.widgets.every(p=>["building","clock","weather","settings"].includes(p.kind))&&new Set(d.widgets.map(p=>p.kind)).size===d.widgets.length&&!a.embedded?"overview":"free"}function ie(d){return d.navigation?d.navigation:{position:"bottom",items:d.pages.length>1?d.pages.map(a=>({id:a.id,title:a.title,action:{kind:"page",pageId:a.id}})):[]}}function ae({LitElement:d,html:a,css:x,nothing:p,repeat:k,loadLayout:O,loadPlans:w,loadBuilding:A,errorText:D,resolveProfile:S,gaugePercent:H,parseCardConfig:I,widgetId:W,widgetTitle:z,widgetKinds:q,widgetIcons:Z,viewFlags:oe,looks:re,translate:de,icon:B}){class j extends d{static properties={hass:{attribute:!1},editing:{type:Boolean},_layout:{state:!0},_page:{state:!0},_selected:{state:!0},_device:{state:!0},_actual:{state:!0},_preview:{state:!0},_dirty:{state:!0},_busy:{state:!0},_error:{state:!0},_plans:{state:!0},_catalog:{state:!0},_time:{state:!0},_overrides:{state:!0},_inspectorTab:{state:!0},_snap:{state:!0},_grid:{state:!0},_sideWidth:{state:!0},_historyVersion:{state:!0},_cameraWidget:{state:!0},_frameScale:{state:!0}};_cameraWidget="";_frameScale=.5;frameObserver;observedWorkspace;get frameSize(){return{desktop:{width:1440,height:810},tablet:{width:1280,height:800},phone:{width:390,height:844}}[this.device]}updateFrameScale(){let e=this.observedWorkspace;if(!e||!this.editing)return;let{width:t,height:s}=this.frameSize,n=Math.max(1,e.clientWidth-28),r=Math.max(1,e.clientHeight-28);this._frameScale=Math.min(1,n/t,r/s)}observeFrame(){if(!this.editing)return;let e=this.renderRoot.querySelector(".workspace");e!==this.observedWorkspace&&(this.frameObserver?.disconnect(),this.observedWorkspace=e,e&&(this.frameObserver=new ResizeObserver(()=>this.updateFrameScale()),this.frameObserver.observe(e))),this.updateFrameScale()}past=[];future=[];revision=0;loading=!1;observer;timer;drag=null;constructor(){super(),this.editing=!1,this._layout=null,this._page="",this._selected="",this._device="tablet",this._actual="tablet",this._preview=!1,this._dirty=!1,this._busy=!1,this._error="",this._plans=[],this._catalog={},this._time=Date.now(),this._overrides={},this._inspectorTab="cards",this._snap=!0,this._grid=!0,this._sideWidth=350,this._historyVersion=0}refreshDisplay=()=>{this.editing||(this.lastRefresh=Date.now(),this.load())};connectedCallback(){super.connectedCallback(),this.observer=new ResizeObserver(()=>{let e=this.clientWidth;e>0&&(this._actual=e<650?"phone":e<1200?"tablet":"desktop")}),this.observer.observe(this),this.timer=window.setInterval(()=>{this._time=Date.now(),!document.hidden&&Date.now()-(this.lastRefresh??0)>=3e4&&this.refreshDisplay()},5e3),window.addEventListener("focus",this.refreshDisplay),window.addEventListener("homestudio-dashboard-saved",this.refreshDisplay),this.hass&&this.refreshDisplay()}disconnectedCallback(){this.frameObserver?.disconnect(),this.observedWorkspace=null,this.observer?.disconnect(),window.clearInterval(this.timer),window.removeEventListener("focus",this.refreshDisplay),window.removeEventListener("homestudio-dashboard-saved",this.refreshDisplay),super.disconnectedCallback()}updated(e){if(this.editing&&this.observeFrame(),e.has("hass")&&this.hass&&!this._layout&&!this.loading&&!this._error&&this.load(),this.editing&&(e.has("_selected")||e.has("_layout")||e.has("_page")||e.has("hass")))for(let t of this.page?.widgets??[])t.kind==="building"&&this.catalog(!t.planId||t.planId==="site"?"main":t.planId)}async load(e=!1){if(!(!this.hass||this.loading||this._busy||!e&&this._dirty)){this.loading=!0;try{let t=await O(this.hass);if(!this.isConnected||this._dirty&&!e)return;this._layout===null&&this.editing&&["desktop","tablet","phone"].includes(t.layout.displayLayout)&&(this._device=t.layout.displayLayout),(this._layout===null||t.revision!==this.revision||e)&&(this._layout=t.layout,this.revision=t.revision,this.hsModes={},this._overrides={},t.layout.pages.some(s=>s.id===this._page)||(this._page=t.layout.startPageId),this._selected="",this._dirty=!1),this._error="",this.editing&&!this._plans.length&&(this._plans=(await w(this.hass)).plans)}catch(t){this._error=D(t)}finally{this.loading=!1}}}async catalog(e){if(this._catalog[e]||!this.hass)return;let t=this.pending;if(!t.has(e)){t.add(e);try{let s=await A(this.hass,e);this._catalog={...this._catalog,[e]:s.building}}catch(s){this._error=D(s)}finally{t.delete(e)}}}pending=new Set;async save(){if(!(!this.hass?.user?.is_admin||!this._layout||this._busy)){this._busy=!0,this._error="";try{let e=await this.hass.callWS({type:"homestudio/dashboard/save",layout:this._layout,base_revision:this.revision});this.revision=e.revision,this._layout=e.layout,this._dirty=!1,window.dispatchEvent(new Event("homestudio-dashboard-saved"))}catch(e){this._error=D(e)}finally{this._busy=!1}}}get hasUnsavedChanges(){return this._dirty||this._busy}get page(){return this._layout?.pages.find(e=>e.id===this._page)??this._layout?.pages[0]}get widget(){return this.page?.widgets.find(e=>e.id===this._selected)}get canEdit(){return this.editing&&!!this.hass?.user?.is_admin&&!this._preview}get device(){if(this.editing)return this._device;let e=new URLSearchParams(location.search).get("layout");return S(this._layout?.displayLayout,this._actual,e)}edit(e){if(!this.canEdit||this._busy||!this._layout)return;this.drag||(this.past.push(this._layout),this.past.length>60&&this.past.shift(),this.future=[],this._historyVersion++);let t=JSON.parse(JSON.stringify(this._layout));e(t),this._layout=t,this._dirty=!0}history(e){if(!this._layout||this._busy)return;let t=e?this.past:this.future,s=e?this.future:this.past,n=t.pop();n&&(s.push(this._layout),this._layout=n,this._dirty=!0,this._historyVersion++,n.pages.some(r=>r.id===this._page)||(this._page=n.startPageId),this._selected="")}resizeSide(e){e.preventDefault();let t=e.currentTarget,s=e.clientX,n=this._sideWidth;t.setPointerCapture(e.pointerId);let r=o=>this._sideWidth=Math.max(280,Math.min(560,n+s-o.clientX)),l=()=>{t.removeEventListener("pointermove",r),t.removeEventListener("pointerup",l),t.removeEventListener("pointercancel",l)};t.addEventListener("pointermove",r),t.addEventListener("pointerup",l),t.addEventListener("pointercancel",l)}editWidget(e,t){let s=this.page?.id;this.edit(n=>{let r=n.pages.find(l=>l.id===s);r&&(r.widgets=r.widgets.map(l=>l.id===e?{...l,...t}:l))})}position(e,t){let s=this.page?.id;this.edit(n=>{let r=n.pages.find(h=>h.id===s),l=r?.widgets.find(h=>h.id===e);if(!l)return;let o=this.device==="desktop"&&!l.responsive?.desktop?"base":this.device;r.widgets=r.widgets.map(h=>h.id===e?ee(h,o,t):h),r.presentation="free",this.hsModes&&delete this.hsModes[s]})}add(e){if(!this.page||this.page.widgets.length>=80)return;let t=W(),s=this.page.id,n=e==="building"?{x:22,y:3,width:75,height:82}:e==="navigation"?{x:25,y:87,width:25,height:10}:{x:3,y:3+this.page.widgets.length*13%70,width:18,height:12},r={id:t,kind:e,title:z(e),bounds:n,transparent:e==="building",...e==="building"?{planId:"main",showRoof:!0,showFurniture:!0,view:this.atelierView()}:{},...e==="text"?{text:"Eigener Text"}:{},...e==="navigation"?{targetPageId:this._layout.startPageId}:{}};this.edit(l=>{let o=l.pages.find(h=>h.id===s);o?.widgets.push(r),o&&o.presentation!=="overview"&&(o.presentation="free")}),this._selected=t,this._inspectorTab="element"}atelierView(){return{theme:"studio_atelier",studio_transparent:!0,explode:!1,surroundings:!1,floor_thumbs:!1,controls:!1,weather:!1,markers:"important",quality:"auto",floor_stack:"stacked"}}starter(){if(!this.page||this.page.widgets.length)return;let e=this.page.id,t=W(),s=(l,o,h,g)=>({x:l,y:o,width:h,height:g}),n=(l,o,h,g,c={})=>({id:W(),kind:l,title:o,bounds:h,responsive:{phone:g},...c}),r=[n("building","Haus",s(28,0,72,100),s(0,15,100,67),{id:t,planId:"main",transparent:!0,showRoof:!0,showFurniture:!0,view:this.atelierView()}),n("clock","Uhr",s(0,0,28,30),s(0,0,50,15)),n("weather","Wetter",s(0,30,28,35),s(50,0,50,15)),n("settings","Haussteuerung",s(0,65,28,35),s(0,82,100,18),{targetWidgetId:t})];this.edit(l=>{let o=l.pages.find(h=>h.id===e);o.presentation="free",o.widgets=r}),this._selected=t,this._inspectorTab="element"}pageAdd(){if(!this._layout||this._layout.pages.length>=20)return;let e=W();this.edit(t=>t.pages.push({id:e,title:"Neue Seite",presentation:"free",widgets:[]})),this._page=e,this._selected=""}pageDelete(){if(!this.page||!this._layout||this._layout.pages.length<=1)return;let e=this.page.id;this.edit(t=>{t.pages=t.pages.filter(s=>s.id!==e),t.startPageId===e&&(t.startPageId=t.pages[0].id);for(let s of t.pages)for(let n of s.widgets)n.targetPageId===e&&(n.targetPageId=t.startPageId),n.action?.kind==="page"&&n.action.pageId===e&&(n.action={kind:"page",pageId:t.startPageId});t.navigation&&(t.navigation.items=t.navigation.items.filter(s=>s.action.kind!=="page"||s.action.pageId!==e))}),this._page=this._layout.startPageId,this._selected=""}begin(e,t,s){if(!this.canEdit||e.button!==0||this._busy)return;e.stopPropagation(),e.preventDefault();let n=this.renderRoot.querySelector(".canvas");n&&(this._selected=t.id,this._inspectorTab="element",this._layout&&(this.past.push(this._layout),this.past.length>60&&this.past.shift(),this.future=[],this._historyVersion++),this.drag={id:t.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,rect:n.getBoundingClientRect(),bounds:{...K(t,this.device)},resize:s},e.currentTarget.setPointerCapture(e.pointerId))}move=e=>{let t=this.drag;if(!t||t.pointer!==e.pointerId||!t.rect.width||!t.rect.height)return;let s=(e.clientX-t.x)/t.rect.width*100,n=(e.clientY-t.y)/t.rect.height*100,r=this._snap?2:0;this.position(t.id,t.resize?Y(t.bounds,s,n,r):Q(t.bounds,s,n,r))};end=e=>{this.drag?.pointer===e.pointerId&&(this.drag=null)};hsOverviewKey(e){return"homestudio.overview."+this.localName+"."+e.id}get hsColor(){return R(this._layout?.background)||"#101827"}hsSetColor(e){let t=R(e);this.canEdit&&this.localName==="homestudio-dashboard-editor"&&t&&t!==this.hsColor&&this.edit(s=>s.background=t)}hsChooseColor(){if(!this.canEdit||this.localName!=="homestudio-dashboard-editor")return p;let e=this.hsColor;return a`<section class="hs-schemes"><h3>Dashboard-Farben</h3><p>Für alle Seiten und Geräte. Mit „Speichern“ übernehmen.</p><div class="hs-choices">${M.map(([t,s,n])=>a`<button class="hs-sample" aria-pressed=${e===s} @click=${()=>this.hsSetColor(s)}><span class="hs-paint" style=${"background:"+s+";color:"+n}><i></i></span>${t}</button>`)}</div>
       <label class="hs-custom">Eigene Farbe <span>${e.toUpperCase()}</span><input aria-label="Eigene Farbe" type="color" .value=${e} @change=${t=>this.hsSetColor(t.target.value)}></label></section>`}hsFreeHeader(e){return a`<header class="hs-top"><div class="hs-title"><strong>${e.title||"\xDCbersicht"}</strong></div>
         ${e.widgets.filter(t=>t.kind==="building").length===1?a`<button class="hs-open-overview" aria-label="Interaktive Hausansicht" title="Interaktive Hausansicht" ?disabled=${this.canEdit} @click=${()=>this.hsToggleOverview(e,!0)}>${B("building")}<span>Hausansicht</span></button>`:p}
@@ -7780,39 +7734,8 @@ function hsHeatEditorClass(){return class extends ne{
 customElements.get('homestudio-heat-site')||customElements.define('homestudio-heat-site',hsHeatEditorClass());
 
 // HomeStudio dashboard – the overview uses the same plan controller and renderer as the free canvas.
-(function installStudioOverview({ LitElement, html, css, nothing, indexBuilding, weatherEntity, weatherNames }) {
-  if (customElements.get("homestudio-overview")) return;
-  const paths = {
-    home: "M3 10 12 3l9 7v10H3z M9 20v-7h6v7",
-    building: "M3 21h18M5 21V4l10-2v19M15 9h4v12M9 7h2m-2 4h2m-2 4h2",
-    floor: "m2 8 10-5 10 5-10 5z M2 12l10 5 10-5M2 16l10 5 10-5",
-    room: "M3 21V3h18v18h-6M3 21h6M11 3v8H3M16 11h5",
-    device: "M8 15a7 7 0 1 1 8 0l-1 2H9zM9 20h6M11 22h2",
-    heat: "M12 2c3 5-1 6 3 9l3-4c7 10-1 15-6 15S1 16 6 10c0 2 1 3 2 3C7 8 12 7 12 2z",
-    search: "M17 10A7 7 0 1 1 3 10a7 7 0 0 1 14 0Zm-2 5 6 6",
-    back: "m14 5-7 7 7 7",
-    next: "m9 5 7 7-7 7",
-    close: "m6 6 12 12M6 18 18 6",
-    expand: "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",
-    shrink: "M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5",
-    fit: "M2 12h5m10 0h5M12 2v5m0 10v5M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 12h.01",
-    plus: "M5 12h14M12 5v14",
-    minus: "M5 12h14",
-    top: "M3 5h18v14H3zM12 9v6M9 12h6",
-    roof: "M2 14 12 4l10 10M5 12v7h14v-7M9 15h6",
-    furniture: "M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 17v-5a2 2 0 1 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3zM5 17v2m14-2v2",
-    settings:
-      "M3 7h4m5 0h9M3 17h10m5 0h3M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z",
-    grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-    reset: "M3 4v6h6M3 10a9 9 0 1 1 2 8",
-    cloud: "M6 17a4 4 0 0 1 0-8 6 6 0 0 1 12 1 3.5 3.5 0 0 1 0 7z",
-    sun: "M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
-    rain: "M6 16a4 4 0 0 1 0-8 6 6 0 0 1 12 1 3.5 3.5 0 0 1 0 7M9 15l-2 5m6-5-2 6m6-6-2 5",
-    menu: "M3 6h18M3 12h18M3 18h18",
-    mark: "M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0Zm-5 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
-  };
-  const icon = (id) =>
-    html`<svg
+/* HOMESTUDIO_DASHBOARD_OVERVIEW_START */
+(()=>{function H({LitElement:E,html:c,css:T,nothing:v,indexBuilding:G,weatherEntity:A,weatherNames:L,hsHeatCatalog:F,hsPipeAt:N}){if(customElements.get("homestudio-overview"))return;let W={home:"M3 10 12 3l9 7v10H3z M9 20v-7h6v7",building:"M3 21h18M5 21V4l10-2v19M15 9h4v12M9 7h2m-2 4h2m-2 4h2",floor:"m2 8 10-5 10 5-10 5z M2 12l10 5 10-5M2 16l10 5 10-5",room:"M3 21V3h18v18h-6M3 21h6M11 3v8H3M16 11h5",device:"M8 15a7 7 0 1 1 8 0l-1 2H9zM9 20h6M11 22h2",heat:"M12 2c3 5-1 6 3 9l3-4c7 10-1 15-6 15S1 16 6 10c0 2 1 3 2 3C7 8 12 7 12 2z",search:"M17 10A7 7 0 1 1 3 10a7 7 0 0 1 14 0Zm-2 5 6 6",back:"m14 5-7 7 7 7",next:"m9 5 7 7-7 7",close:"m6 6 12 12M6 18 18 6",expand:"M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",shrink:"M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5",fit:"M2 12h5m10 0h5M12 2v5m0 10v5M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 12h.01",plus:"M5 12h14M12 5v14",minus:"M5 12h14",top:"M3 5h18v14H3zM12 9v6M9 12h6",roof:"M2 14 12 4l10 10M5 12v7h14v-7M9 15h6",furniture:"M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 17v-5a2 2 0 1 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3zM5 17v2m14-2v2",settings:"M3 7h4m5 0h9M3 17h10m5 0h3M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z",grid:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",reset:"M3 4v6h6M3 10a9 9 0 1 1 2 8",cloud:"M6 17a4 4 0 0 1 0-8 6 6 0 0 1 12 1 3.5 3.5 0 0 1 0 7z",sun:"M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",rain:"M6 16a4 4 0 0 1 0-8 6 6 0 0 1 12 1 3.5 3.5 0 0 1 0 7M9 15l-2 5m6-5-2 6m6-6-2 5",menu:"M3 6h18M3 12h18M3 18h18",mark:"M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0Zm-5 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z"},b=l=>c`<svg
       viewBox="0 0 24 24"
       aria-hidden="true"
       fill="none"
@@ -7821,802 +7744,150 @@ customElements.get('homestudio-heat-site')||customElements.define('homestudio-he
       stroke-linecap="round"
       stroke-linejoin="round"
     >
-      <path d=${paths[id]}></path>
-    </svg>`;
-  const clean = (v) =>
-    String(v ?? "")
-      .normalize("NFD")
-      .replace(/\p{M}/gu, "")
-      .toLowerCase()
-      .replace(/ß/g, "ss")
-      .replace(/ae/g, "a")
-      .replace(/oe/g, "o")
-      .replace(/ue/g, "u");
-  const readable = (h, id) => {
-    const state = id && h?.states?.[id];
-    if (!state) return "";
-    try {
-      if (h.formatEntityState) return h.formatEntityState(state);
-    } catch {}
-    return (
-      { on: "Ein", off: "Aus", unknown: "Unbekannt", unavailable: "Offline", open: "Offen", closed: "Zu" }[
-        state.state
-      ] ?? [state.state, state.attributes?.unit_of_measurement].filter(Boolean).join(" ")
-    );
-  };
-  const center = (floor, site) => {
-    let xMin = Infinity,
-      xMax = -Infinity,
-      zMin = Infinity,
-      zMax = -Infinity;
-    for (const room of floor.rooms)
-      for (const [x, z] of room.points) {
-        xMin = Math.min(xMin, x);
-        xMax = Math.max(xMax, x);
-        zMin = Math.min(zMin, z);
-        zMax = Math.max(zMax, z);
-      }
-    if (!Number.isFinite(xMin)) return null;
-    const x = (xMin + xMax) / 2,
-      z = (zMin + zMax) / 2,
-      angle = ((site?.rot ?? 0) * Math.PI) / 180;
-    return {
-      x: x * Math.cos(angle) - z * Math.sin(angle) + (site?.x ?? 0),
-      z: x * Math.sin(angle) + z * Math.cos(angle) + (site?.y ?? 0),
-      y: floor.elevation + floor.height + 1,
-    };
-  };
-  function heatItems(pipe, points, base) {
-    const valid = points.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z));
-    if (!valid.length) return [];
-    const at = (fraction) => hsPipeAt(valid, fraction);
-    const name = pipe.name || { supply: "Vorlauf", return: "Rücklauf" }[pipe.role] || "Leitung";
-    return [
-      { ...base, ...at(0.5), name, entity: pipe.entity },
-      ...(pipe.attachments ?? []).map((part) => ({
-        ...base,
-        ...at(Number.isFinite(part.position) ? part.position : 0.5),
-        entity: part.entity,
-        name: part.name || part.kind || "Sensor",
-        where: [name, base.where].join(" · "),
-      })),
-    ];
-  }
-  function catalogue(card, hass) {
-    if (!card?.data.building) return [];
-    const { data, watch } = card,
-      all = watch.all(data),
-      items = [];
-    const locked = card.roomsLocked || !!card._config.floor;
-    const site = card.isSite && !locked;
-    const entries = site
-      ? data.plans.filter((p) => p.id === "main" || p.site?.on)
-      : [data.plans.find((p) => p.id === data.planId) ?? { id: data.planId }];
-    for (const entry of entries) {
-      const model = site ? all.get(entry.id) : card.hsShownPlan();
-      if (!model) continue;
-      const floors = model.floors.filter(
-        (f) =>
-          (!card._config.floor || f.id === card._config.floor) &&
-          f.rooms.some((r) => card.allowed(r.id) && r.points.length >= 3),
-      );
-      if (!floors.length) continue;
-      const planId = site ? entry.id : null,
-        planName = card.isSite && locked ? "Grundstück" : entry.name || "Mein Zuhause";
-      const base = { planId, planName };
-      const children = indexBuilding(hass, { ...model, floors }).filter(
-        (a) => !card.roomsLocked || (a.roomId && card.allowed(a.roomId)),
-      );
-      const rooms = children.filter((i) => i.kind === "room");
-      const count = (n) => (n === 1 ? "1 Raum" : n + " Räume");
-      const first = floors.find((f) => f.elevation >= 0) ?? floors[0];
-      items.push({
-        ...base,
-        kind: "building",
-        name: planName,
-        where: (floors.length === 1 ? "1 Etage" : floors.length + " Etagen") + " · " + count(rooms.length),
-        anchor: center(first, entry.id === "main" ? null : entry.site),
-      });
-      for (const floor of floors) {
-        const where = [planName, floor.name].filter(Boolean).join(" · "),
-          floorId = floor.id;
-        items.push({
-          ...base,
-          floorId,
-          kind: "floor",
-          name: floor.name || "Etage",
-          where: planName + " · " + count(rooms.filter((r) => r.floorId === floorId).length),
-        });
-        if (card.roomsLocked) continue;
-        const heat = { ...base, floorId, kind: "heat", where };
-        const ports = new Map(
-          hsHeatCatalog({ floors: [floor] }, []).ports.map((p) => [
-            p.ref.tank + ":" + p.ref.port,
-            { ...p.point, y: p.localHeight },
-          ]),
-        );
-        for (const tank of floor.thermal?.tanks ?? []) {
-          items.push({
-            ...heat,
-            name: tank.name || "Speicher",
-            x: tank.x,
-            z: tank.z,
-            y: (tank.y ?? 0) + (tank.height ?? 1.6) / 2,
-            entity: tank.top || tank.middle || tank.bottom,
-            refs: [tank.top, tank.middle, tank.bottom].filter(Boolean),
-          });
-        }
-        for (const pipe of floor.thermal?.pipes ?? [])
-          items.push(
-            ...heatItems(
-              pipe,
-              (pipe.points ?? []).map((p) => ports.get(p.port) ?? p),
-              heat,
-            ),
-          );
-      }
-      for (const a of children) items.push({ ...base, ...a, where: [planName, a.where].filter(Boolean).join(" · ") });
-    }
-    if (site)
-      for (const pipe of watch.site(data)?.siteThermalPipes ?? [])
-        items.push(...heatItems(pipe, pipe.points, { kind: "heat", where: "Grundstück", world: true, planId: null }));
-    return items;
-  }
-  const groups = { building: "Gebäude", room: "Räume", device: "Geräte", heat: "Wärme" };
-  hs40Icon=icon;
-  class HomeOverview extends LitElement {
-    static properties = {
-      hostPanel: { attribute: false },
-      pageData: { attribute: false },
-      hass: { attribute: false },
-      tick: { attribute: false },
-      overrides: { attribute: false },
-      kiosk: { attribute: false },
-      query: { state: true },
-      group: { state: true },
-      popup: { state: true },
-      drawer: { state: true },
-      selection: { state: true },
-      targets: { state: true },
-      notice: { state: true },
-    };
-    constructor() {
-      super();
-      this.query = "";
-      this.group = "building";
-      this.popup = "";
-      this.drawer = false;
-      this.selection = null;
-      this.targets = [];
-      this.notice = "";
-      this.seq = 0;
-    }
-    get widget() {
-      return this.pageData.widgets.find((w) => w.kind === "building");
-    }
-    get effective() {
-      return this.hostPanel.effectiveWidget(this.widget);
-    }
-    get card() {
-      return this.renderRoot.querySelector("homestudio-studio-building")?.shadowRoot?.querySelector("homestudio-card");
-    }
-    connectedCallback() {
-      super.connectedCallback();
-      window.addEventListener("keydown", this.quickSearch);
-    }
-    disconnectedCallback() {
-      window.removeEventListener("keydown", this.quickSearch);
-      super.disconnectedCallback();
-      this.release();
-    }
-    quickSearch = (e) => {
-      if (
-        e.defaultPrevented ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey ||
-        e.key !== "/" ||
-        !this.offsetWidth ||
-        this.hostPanel?.editing ||
-        this.hostPanel?.localName !== "homestudio-dashboard-panel"
-      )
-        return;
-      if (e.composedPath().some((el) => el.isContentEditable || ["textarea", "select", "input"].includes(el.localName)))
-        return;
-      e.preventDefault();
-      this.openSearch();
-    };
-    release() {
-      this.tapCard?.removeEventListener("room-tap", this.tapRoom, true);
-      this.tapCard = null;
-      this.seq++;
-      clearTimeout(this.retry);
-      if (this.viewer?.studioProject === this.project) this.viewer.studioProject = null;
-      this.frameObserver?.disconnect();
-      clearTimeout(this.resizeTimer);
-      this.viewer = null;
-      this.modelKey = null;
-    }
-    willUpdate(changed) {
-      if (changed.has("pageData")) {
-        const key = JSON.stringify([
-          this.pageData.id,
-          this.widget.id,
-          this.widget.planId,
-          this.widget.floorId,
-          this.widget.roomIds,
-        ]);
-        if (this.pageKey !== key) {
-          this.pageKey = key;
-          this.release();
-          this.query = "";
-          this.popup = "";
-          this.drawer = false;
-          this.selection = null;
-          this.targets = [];
-          this.group = "building";
-          this.notice = "";
-        }
-      }
-    }
-    sync = (event) => {
-      const card = event.detail;
-      if (card !== this.card || !card._config?.studio_overview) return;
-      if (this.tapCard !== card) {
-        this.tapCard?.removeEventListener("room-tap", this.tapRoom, true);
-        this.tapCard = card;
-        card.addEventListener("room-tap", this.tapRoom, true);
-      }
-      const key = [
-        card,
-        card.data.building,
-        card.data.plans,
-        card.watch.others,
-        card._config.floor,
-        card._config.rooms,
-        this.hass?.entities,
-      ];
-      if (!this.modelKey || key.some((v, i) => v !== this.modelKey[i])) {
-        this.modelKey = key;
-        this.targets = catalogue(card, this.hass);
-        if (this.selection)
-          this.selection =
-            this.targets.find(
-              (a) =>
-                a.planId === this.selection.planId &&
-                a.kind === this.selection.kind &&
-                a.floorId === this.selection.floorId &&
-                a.name === this.selection.name &&
-                a.entity === this.selection.entity,
-            ) ?? null;
-        if (card.hsPlan && !this.targets.some((i) => i.planId === card.hsPlan)) {
-          card.returnHome();
-          return;
-        }
-      }
-      const scope = [card.hsPlan, card.currentFloor(), card._roomId].join("|");
-      if (scope !== this.scope) {
-        this.scope = scope;
-        if (
-          this.selection &&
-          ((card._roomId && card._roomId !== this.selection.roomId) ||
-            (this.selection.floorId && this.selection.floorId !== card.currentFloor()) ||
-            (this.selection.kind === "room" && this.selection.roomId !== card._roomId))
-        )
-          this.selection = null;
-        this.requestUpdate();
-      }
-      this.attach();
-    };
-    attach = (tries = 0) => {
-      if (!this.isConnected) return;
-      const v = this.card?.view3d()?.viewer;
-      clearTimeout(this.retry);
-      if (!v) {
-        if (tries < 60) this.retry = setTimeout(() => this.attach(tries + 1), 120);
-        return;
-      }
-      if (this.viewer === v) return;
-      if (this.viewer) this.viewer.studioProject = null;
-      this.viewer = v;
-      v.studioProject = this.project;
-      this.frameObserver?.disconnect();
-      let oldRatio=0;
-      this.frameObserver=new ResizeObserver(([entry])=>{
-        const {width,height}=entry.contentRect;
-        if(!width||!height)return;
-        const ratio=width/height;
-        if(oldRatio&&Math.abs(ratio/oldRatio-1)>.18){
-          clearTimeout(this.resizeTimer);
-          this.resizeTimer=setTimeout(()=>{
-            if(this.viewer===v&&!this.selection&&!this.card?._roomId&&!this.card?._floorId&&!this.card?._config?.start_view)v.fit(0,true);
-          },160)
-        }
-        oldRatio=ratio
-      });
-      this.frameObserver.observe(this.renderRoot.querySelector(".stage"));
-      if (!this.selection && this.card.isSite && !this.card._config.start_view) v.fit(0, true);
-      v.placeGround();
-      v.invalidate();
-      this.requestUpdate();
-    };
-    get autoCutaway(){return !!(this.roofAuto&&this.selection&&this.selection.kind!=="building"&&!this.selection.world)}
-    updated() {
-      if(this.hasAttribute("embedded")&&this.lastCutaway!==this.autoCutaway){this.lastCutaway=this.autoCutaway;this.hostPanel.requestUpdate()}
-      this.project();
-    }
-    project = () => {
-      const v = this.viewer,
-        layer = this.renderRoot.querySelector(".pins");
-      if (!v || !layer || !this.anchors?.length) return;
-      const width = layer.clientWidth,
-        height = layer.clientHeight,
-        placed = [];
-      const vector = v.controls.view.target.clone();
-      for (const [index, button] of Array.from(layer.children).entries()) {
-        const a = this.anchors[index]?.anchor;
-        if (!a) {
-          button.hidden = true;
-          continue;
-        }
-        const p = vector.set(a.x, a.y, a.z).project(v.camera),
-          x = ((p.x + 1) * width) / 2,
-          y = ((1 - p.y) * height) / 2;
-        const w = button.offsetWidth || Number(button.dataset.width) || 112;
-        const hide =
-          p.z > 1 ||
-          p.z < -1 ||
-          x < w / 2 ||
-          x > width - w / 2 ||
-          y < (height < 330 ? 95 : 120) ||
-          y > height - 75 ||
-          placed.some((b) => Math.abs(x - b.x) < (w + b.w) / 2 + 8 && Math.abs(y - b.y) < 48);
-        if (!button.hidden && button.dataset.width !== String(w)) button.dataset.width = String(w);
-        if (button.hidden !== hide) button.hidden = hide;
-        if (!hide) {
-          placed.push({ x, y, w });
-          const pos = "translate(" + Math.round(x) + "px," + Math.round(y) + "px) translate(-50%,-100%)";
-          if (button.style.transform !== pos) button.style.transform = pos;
-        }
-      }
-    };
-    reset = () => {
-      this.seq++;
-      this.selection = null;
-      this.group = "building";
-      this.query = "";
-      this.popup = "";
-      this.drawer = false;
-      this.notice = "";
-    };
-    home() {
-      this.reset();
-      this.card?.returnHome();
-    }
-    change(patch) {
-      this.hostPanel.updateView(this.widget, patch);
-    }
-    tapRoom = (event) => {
-      const detail = event.detail;
-      if (
-        !detail?.roomId ||
-        this.card?.roomsLocked ||
-        this.card?._config?.floor ||
-        this.card?._roomId === detail.roomId
-      )
-        return;
-      const item = this.targets.find(
-        (a) =>
-          a.kind === "room" &&
-          (this.card.isSite && !this.card.hsPlan
-            ? (a.planId === "main" ? a.roomId : a.planId + ":" + a.roomId) === detail.roomId
-            : a.planId === (this.card.hsPlan ?? null) &&
-              a.roomId === detail.roomId &&
-              (!detail.floorId || a.floorId === detail.floorId)),
-      );
-      if (item) {
-        event.stopPropagation();
-        this.go(item);
-      }
-    };
-    async go(item) {
-      if (!item || !this.card) return;
-      const card = this.card,
-        ticket = ++this.seq;
-      this.roofAuto = true;
-      this.selection = item;
-      this.popup = "";
-      this.drawer = false;
-      this.query = "";
-      this.notice = "";
-      this.group = item.kind === "building" || item.kind === "floor" ? "room" : item.kind;
-      const list = this.renderRoot.querySelector(".results");
-      if (list) list.scrollTop = 0;
-      if (item.kind === "heat" && this.effective.view?.thermal_mode === "off")
-        this.change({ view: { thermal_mode: "normal" } });
-      card.touch();
-      card.hsPlan = item.planId ?? null;
-      card._floorId = item.floorId ?? card._config.floor ?? null;
-      card._roomId = item.kind === "room" ? item.roomId : null;
-      card.roomApplied = true;
-      card.requestUpdate();
-      await this.hostPanel.updateComplete;
-      await this.updateComplete;
-      await this.renderRoot.querySelector("homestudio-studio-building")?.updateComplete;
-      await card.updateComplete;
-      const view = card.view3d();
-      await view?.updateComplete;
-      for (let i = 0; i < 65 && this.isConnected && this.seq === ticket; i++) {
-        const viewer = view?.viewer;
-        if (viewer && (!item.floorId || viewer.floorMap.has(item.floorId))) {
-          if (item.world) {
-            const target = viewer.controls.view.target.clone().set(item.x, item.y, item.z);
-            viewer.controls.flyTo({ target, radius: 10, phi: 0.58 }, 650);
-            viewer.invalidate();
-          } else if (item.kind === "device" || item.kind === "heat") {
-            viewer.focus(item.floorId, item.x, item.z, item.y ?? 0, item.entity || null, {
-              radius: item.kind === "heat" ? 5 : 4.4,
-              phi: 0.68,
-            });
-          } else if (item.kind === "room") {
-            const room = viewer.floorMap.get(item.floorId)?.floor.rooms.find((r) => r.id === item.roomId);
-            const span = room ? Math.max(...room.points.map(([x, z]) => Math.hypot(x - item.x, z - item.z))) : 3;
-            viewer.focus(item.floorId, item.x, item.z, 0.35, null, { radius: Math.max(4.6, span * 2.1), phi: 0.4 });
-          } else viewer.fit(650, true);
-          return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 80));
-      }
-      if (this.seq === ticket) this.notice = "Die 3D-Ansicht ist noch nicht bereit. Bitte erneut auswählen.";
-    }
-    camera(action) {
-      const v = this.viewer;
-      if (!v) return;
-      this.card.touch();
-      const cur = v.controls.view;
-      if (action === "fit") {
-        v.fit(550, true);
-        return;
-      }
-      if (action === "top") v.controls.flyTo({ phi: cur.phi < 0.2 ? 0.88 : 0.06 }, 450, true);
-      else
-        v.controls.flyTo(
-          { radius: Math.min(v.controls.maxRadius, Math.max(1, cur.radius * (action === "plus" ? 0.75 : 1.33))) },
-          300,
-          true,
-        );
-      v.invalidate();
-    }
-
-    button(id, label, fn, active = null, show = false) {
-      return html`<button
-        class=${show ? "named" : "tool"}
-        aria-label=${label}
-        title=${label}
-        aria-pressed=${active === null ? nothing : String(active)}
-        @click=${fn}
+      <path d=${W[l]}></path>
+    </svg>`,S=l=>String(l??"").normalize("NFD").replace(new RegExp("\\p{M}","gu"),"").toLowerCase().replace(/ß/g,"ss").replace(/ae/g,"a").replace(/oe/g,"o").replace(/ue/g,"u"),_=(l,t)=>{let e=t&&l?.states?.[t];if(!e)return"";try{if(l.formatEntityState)return l.formatEntityState(e)}catch{}return{on:"Ein",off:"Aus",unknown:"Unbekannt",unavailable:"Offline",open:"Offen",closed:"Zu"}[e.state]??[e.state,e.attributes?.unit_of_measurement].filter(Boolean).join(" ")},K=(l,t)=>{let e=1/0,i=-1/0,r=1/0,o=-1/0;for(let h of l.rooms)for(let[m,p]of h.points)e=Math.min(e,m),i=Math.max(i,m),r=Math.min(r,p),o=Math.max(o,p);if(!Number.isFinite(e))return null;let a=(e+i)/2,n=(r+o)/2,d=(t?.rot??0)*Math.PI/180;return{x:a*Math.cos(d)-n*Math.sin(d)+(t?.x??0),z:a*Math.sin(d)+n*Math.cos(d)+(t?.y??0),y:l.elevation+l.height+1}};function R(l,t,e){let i=t.filter(a=>a&&Number.isFinite(a.x)&&Number.isFinite(a.z));if(!i.length)return[];let r=a=>N(i,a),o=l.name||{supply:"Vorlauf",return:"R\xFCcklauf"}[l.role]||"Leitung";return[{...e,...r(.5),name:o,entity:l.entity},...(l.attachments??[]).map(a=>({...e,...r(Number.isFinite(a.position)?a.position:.5),entity:a.entity,name:a.name||a.kind||"Sensor",where:[o,e.where].join(" \xB7 ")}))]}function O(l,t){if(!l?.data.building)return[];let{data:e,watch:i}=l,r=i.all(e),o=[],a=l.roomsLocked||!!l._config.floor,n=l.isSite&&!a,d=n?e.plans.filter(h=>h.id==="main"||h.site?.on):[e.plans.find(h=>h.id===e.planId)??{id:e.planId}];for(let h of d){let m=n?r.get(h.id):l.hsShownPlan();if(!m)continue;let p=m.floors.filter(u=>(!l._config.floor||u.id===l._config.floor)&&u.rooms.some(g=>l.allowed(g.id)&&g.points.length>=3));if(!p.length)continue;let s=n?h.id:null,w=l.isSite&&a?"Grundst\xFCck":h.name||"Mein Zuhause",k={planId:s,planName:w},$=G(t,{...m,floors:p}).filter(u=>!l.roomsLocked||u.roomId&&l.allowed(u.roomId)),M=$.filter(u=>u.kind==="room"),z=u=>u===1?"1 Raum":u+" R\xE4ume",I=p.find(u=>u.elevation>=0)??p[0];o.push({...k,kind:"building",name:w,where:(p.length===1?"1 Etage":p.length+" Etagen")+" \xB7 "+z(M.length),anchor:K(I,h.id==="main"?null:h.site)});for(let u of p){let g=[w,u.name].filter(Boolean).join(" \xB7 "),P=u.id;if(o.push({...k,floorId:P,kind:"floor",name:u.name||"Etage",where:w+" \xB7 "+z(M.filter(x=>x.floorId===P).length)}),l.roomsLocked)continue;let j={...k,floorId:P,kind:"heat",where:g},Z=new Map(F({floors:[u]},[]).ports.map(x=>[x.ref.tank+":"+x.ref.port,{...x.point,y:x.localHeight}]));for(let x of u.thermal?.tanks??[])o.push({...j,name:x.name||"Speicher",x:x.x,z:x.z,y:(x.y??0)+(x.height??1.6)/2,entity:x.top||x.middle||x.bottom,refs:[x.top,x.middle,x.bottom].filter(Boolean)});for(let x of u.thermal?.pipes??[])o.push(...R(x,(x.points??[]).map(C=>Z.get(C.port)??C),j))}for(let u of $)o.push({...k,...u,where:[w,u.where].filter(Boolean).join(" \xB7 ")})}if(n)for(let h of i.site(e)?.siteThermalPipes??[])o.push(...R(h,h.points,{kind:"heat",where:"Grundst\xFCck",world:!0,planId:null}));return o}let q={building:"Geb\xE4ude",room:"R\xE4ume",device:"Ger\xE4te",heat:"W\xE4rme"};class D extends E{static properties={hostPanel:{attribute:!1},pageData:{attribute:!1},hass:{attribute:!1},tick:{attribute:!1},overrides:{attribute:!1},kiosk:{attribute:!1},query:{state:!0},group:{state:!0},popup:{state:!0},drawer:{state:!0},selection:{state:!0},targets:{state:!0},notice:{state:!0}};constructor(){super(),this.query="",this.group="building",this.popup="",this.drawer=!1,this.selection=null,this.targets=[],this.notice="",this.seq=0}get widget(){return this.pageData.widgets.find(t=>t.kind==="building")}get effective(){return this.hostPanel.effectiveWidget(this.widget)}get card(){return this.renderRoot.querySelector("homestudio-studio-building")?.shadowRoot?.querySelector("homestudio-card")}connectedCallback(){super.connectedCallback(),window.addEventListener("keydown",this.quickSearch)}disconnectedCallback(){window.removeEventListener("keydown",this.quickSearch),super.disconnectedCallback(),this.release()}quickSearch=t=>{t.defaultPrevented||t.ctrlKey||t.altKey||t.metaKey||t.key!=="/"||!this.offsetWidth||this.hostPanel?.editing||this.hostPanel?.localName!=="homestudio-dashboard-panel"||t.composedPath().some(e=>e.isContentEditable||["textarea","select","input"].includes(e.localName))||(t.preventDefault(),this.openSearch())};release(){this.tapCard?.removeEventListener("room-tap",this.tapRoom,!0),this.tapCard=null,this.seq++,clearTimeout(this.retry),this.viewer?.studioProject===this.project&&(this.viewer.studioProject=null),this.frameObserver?.disconnect(),clearTimeout(this.resizeTimer),this.viewer=null,this.modelKey=null}willUpdate(t){if(t.has("pageData")){let e=JSON.stringify([this.pageData.id,this.widget.id,this.widget.planId,this.widget.floorId,this.widget.roomIds]);this.pageKey!==e&&(this.pageKey=e,this.release(),this.query="",this.popup="",this.drawer=!1,this.selection=null,this.targets=[],this.group="building",this.notice="")}}sync=t=>{let e=t.detail;if(e!==this.card||!e._config?.studio_overview)return;this.tapCard!==e&&(this.tapCard?.removeEventListener("room-tap",this.tapRoom,!0),this.tapCard=e,e.addEventListener("room-tap",this.tapRoom,!0));let i=[e,e.data.building,e.data.plans,e.watch.others,e._config.floor,e._config.rooms,this.hass?.entities];if((!this.modelKey||i.some((o,a)=>o!==this.modelKey[a]))&&(this.modelKey=i,this.targets=O(e,this.hass),this.selection&&(this.selection=this.targets.find(o=>o.planId===this.selection.planId&&o.kind===this.selection.kind&&o.floorId===this.selection.floorId&&o.name===this.selection.name&&o.entity===this.selection.entity)??null),e.hsPlan&&!this.targets.some(o=>o.planId===e.hsPlan))){e.returnHome();return}let r=[e.hsPlan,e.currentFloor(),e._roomId].join("|");r!==this.scope&&(this.scope=r,this.selection&&(e._roomId&&e._roomId!==this.selection.roomId||this.selection.floorId&&this.selection.floorId!==e.currentFloor()||this.selection.kind==="room"&&this.selection.roomId!==e._roomId)&&(this.selection=null),this.requestUpdate()),this.attach()};attach=(t=0)=>{if(!this.isConnected)return;let e=this.card?.view3d()?.viewer;if(clearTimeout(this.retry),!e){t<60&&(this.retry=setTimeout(()=>this.attach(t+1),120));return}if(this.viewer===e)return;this.viewer&&(this.viewer.studioProject=null),this.viewer=e,e.studioProject=this.project,this.frameObserver?.disconnect();let i=0;this.frameObserver=new ResizeObserver(([r])=>{let{width:o,height:a}=r.contentRect;if(!o||!a)return;let n=o/a;i&&Math.abs(n/i-1)>.18&&(clearTimeout(this.resizeTimer),this.resizeTimer=setTimeout(()=>{this.viewer===e&&!this.selection&&!this.card?._roomId&&!this.card?._floorId&&!this.card?._config?.start_view&&e.fit(0,!0)},160)),i=n}),this.frameObserver.observe(this.renderRoot.querySelector(".stage")),!this.selection&&this.card.isSite&&!this.card._config.start_view&&e.fit(0,!0),e.placeGround(),e.invalidate(),this.requestUpdate()};get autoCutaway(){return!!(this.roofAuto&&this.selection&&this.selection.kind!=="building"&&!this.selection.world)}updated(){this.hasAttribute("embedded")&&this.lastCutaway!==this.autoCutaway&&(this.lastCutaway=this.autoCutaway,this.hostPanel.requestUpdate()),this.project()}project=()=>{let t=this.viewer,e=this.renderRoot.querySelector(".pins");if(!t||!e||!this.anchors?.length)return;let i=e.clientWidth,r=e.clientHeight,o=[],a=t.controls.view.target.clone();for(let[n,d]of Array.from(e.children).entries()){let h=this.anchors[n]?.anchor;if(!h){d.hidden=!0;continue}let m=a.set(h.x,h.y,h.z).project(t.camera),p=(m.x+1)*i/2,s=(1-m.y)*r/2,w=d.offsetWidth||Number(d.dataset.width)||112,k=m.z>1||m.z<-1||p<w/2||p>i-w/2||s<(r<330?95:120)||s>r-75||o.some($=>Math.abs(p-$.x)<(w+$.w)/2+8&&Math.abs(s-$.y)<48);if(!d.hidden&&d.dataset.width!==String(w)&&(d.dataset.width=String(w)),d.hidden!==k&&(d.hidden=k),!k){o.push({x:p,y:s,w});let $="translate("+Math.round(p)+"px,"+Math.round(s)+"px) translate(-50%,-100%)";d.style.transform!==$&&(d.style.transform=$)}}};reset=()=>{this.seq++,this.selection=null,this.group="building",this.query="",this.popup="",this.drawer=!1,this.notice=""};home(){this.reset(),this.card?.returnHome()}change(t){this.hostPanel.updateView(this.widget,t)}tapRoom=t=>{let e=t.detail;if(!e?.roomId||this.card?.roomsLocked||this.card?._config?.floor||this.card?._roomId===e.roomId)return;let i=this.targets.find(r=>r.kind==="room"&&(this.card.isSite&&!this.card.hsPlan?(r.planId==="main"?r.roomId:r.planId+":"+r.roomId)===e.roomId:r.planId===(this.card.hsPlan??null)&&r.roomId===e.roomId&&(!e.floorId||r.floorId===e.floorId)));i&&(t.stopPropagation(),this.go(i))};async go(t){if(!t||!this.card)return;let e=this.card,i=++this.seq;this.roofAuto=!0,this.selection=t,this.popup="",this.drawer=!1,this.query="",this.notice="",this.group=t.kind==="building"||t.kind==="floor"?"room":t.kind;let r=this.renderRoot.querySelector(".results");r&&(r.scrollTop=0),t.kind==="heat"&&this.effective.view?.thermal_mode==="off"&&this.change({view:{thermal_mode:"normal"}}),e.touch(),e.hsPlan=t.planId??null,e._floorId=t.floorId??e._config.floor??null,e._roomId=t.kind==="room"?t.roomId:null,e.roomApplied=!0,e.requestUpdate(),await this.hostPanel.updateComplete,await this.updateComplete,await this.renderRoot.querySelector("homestudio-studio-building")?.updateComplete,await e.updateComplete;let o=e.view3d();await o?.updateComplete;for(let a=0;a<65&&this.isConnected&&this.seq===i;a++){let n=o?.viewer;if(n&&(!t.floorId||n.floorMap.has(t.floorId))){if(t.world){let d=n.controls.view.target.clone().set(t.x,t.y,t.z);n.controls.flyTo({target:d,radius:10,phi:.58},650),n.invalidate()}else if(t.kind==="device"||t.kind==="heat")n.focus(t.floorId,t.x,t.z,t.y??0,t.entity||null,{radius:t.kind==="heat"?5:4.4,phi:.68});else if(t.kind==="room"){let d=n.floorMap.get(t.floorId)?.floor.rooms.find(m=>m.id===t.roomId),h=d?Math.max(...d.points.map(([m,p])=>Math.hypot(m-t.x,p-t.z))):3;n.focus(t.floorId,t.x,t.z,.35,null,{radius:Math.max(4.6,h*2.1),phi:.4})}else n.fit(650,!0);return}await new Promise(d=>setTimeout(d,80))}this.seq===i&&(this.notice="Die 3D-Ansicht ist noch nicht bereit. Bitte erneut ausw\xE4hlen.")}camera(t){let e=this.viewer;if(!e)return;this.card.touch();let i=e.controls.view;if(t==="fit"){e.fit(550,!0);return}t==="top"?e.controls.flyTo({phi:i.phi<.2?.88:.06},450,!0):e.controls.flyTo({radius:Math.min(e.controls.maxRadius,Math.max(1,i.radius*(t==="plus"?.75:1.33)))},300,!0),e.invalidate()}button(t,e,i,r=null,o=!1){return c`<button
+        class=${o?"named":"tool"}
+        aria-label=${e}
+        title=${e}
+        aria-pressed=${r===null?v:String(r)}
+        @click=${i}
       >
-        ${icon(id)}${show ? html`<span>${label}</span>` : nothing}
-      </button>`;
-    }
-    weather() {
-      const widget = this.pageData.widgets.find((w) => w.kind === "weather");
-      if (!widget) return nothing;
-      const state = this.hass?.states?.[widget.entityId || weatherEntity(this.hass)];
-      const value = state?.attributes?.temperature,
-        condition = state?.state;
-      const symbol = /rain|pour|hail|lightning/.test(condition) ? "rain" : condition === "sunny" ? "sun" : "cloud";
-      return html`<button
+        ${b(t)}${o?c`<span>${e}</span>`:v}
+      </button>`}weather(){let t=this.pageData.widgets.find(a=>a.kind==="weather");if(!t)return v;let e=this.hass?.states?.[t.entityId||A(this.hass)],i=e?.attributes?.temperature,r=e?.state,o=/rain|pour|hail|lightning/.test(r)?"rain":r==="sunny"?"sun":"cloud";return c`<button
         class="weather"
         aria-label="Wettervorhersage"
-        aria-expanded=${this.popup === "weather"}
-        @click=${() => this.toggle("weather")}
+        aria-expanded=${this.popup==="weather"}
+        @click=${()=>this.toggle("weather")}
       >
-        ${icon(symbol)}<b
-          >${Number.isFinite(value) ? Math.round(value) + (state.attributes.temperature_unit || "°") : "–"}</b
-        ><span>${weatherNames[condition]?.[1] ?? "Wetter"}</span>
-      </button>`;
-    }
-    toggle(kind) {
-      this.drawer = false;
-      this.popup = this.popup === kind ? "" : kind;
-    }
-    filters() {
-      const plan = this.card?.hsPlan;
-      const scope = this.targets.filter((a) => !plan || a.planId === plan);
-      const words = clean(this.query).trim().split(/\s+/).filter(Boolean);
-      if (words.length) {
-        return this.targets
-          .filter((a) => {
-            const ids = a.refs ?? [a.entity];
-            const text = clean(
-              [
-                a.name,
-                ...ids,
-                ...ids.map((id) => this.hass?.states?.[id]?.attributes?.friendly_name),
-                a.where,
-                groups[a.kind],
-              ].join(" "),
-            );
-            return words.every((w) => text.includes(w));
-          })
-          .sort((a, b) => Number(clean(b.name).startsWith(words[0])) - Number(clean(a.name).startsWith(words[0])));
-      }
-      if (this.group === "building") return this.targets.filter((i) => i.kind === "building");
-      const level = this.card?.currentFloor();
-      if (level && this.floors.length > 1 && this.group === "room")
-        return scope.filter((i) => i.kind === this.group && i.floorId === level);
-      return scope.filter((i) => i.kind === this.group);
-    }
-    row(item) {
-      const value = readable(this.hass, item.entity),
-        on = this.selection === item;
-      return html`<button
+        ${b(o)}<b
+          >${Number.isFinite(i)?Math.round(i)+(e.attributes.temperature_unit||"\xB0"):"\u2013"}</b
+        ><span>${L[r]?.[1]??"Wetter"}</span>
+      </button>`}toggle(t){this.drawer=!1,this.popup=this.popup===t?"":t}filters(){let t=this.card?.hsPlan,e=this.targets.filter(o=>!t||o.planId===t),i=S(this.query).trim().split(/\s+/).filter(Boolean);if(i.length)return this.targets.filter(o=>{let a=o.refs??[o.entity],n=S([o.name,...a,...a.map(d=>this.hass?.states?.[d]?.attributes?.friendly_name),o.where,q[o.kind]].join(" "));return i.every(d=>n.includes(d))}).sort((o,a)=>Number(S(a.name).startsWith(i[0]))-Number(S(o.name).startsWith(i[0])));if(this.group==="building")return this.targets.filter(o=>o.kind==="building");let r=this.card?.currentFloor();return r&&this.floors.length>1&&this.group==="room"?e.filter(o=>o.kind===this.group&&o.floorId===r):e.filter(o=>o.kind===this.group)}row(t){let e=_(this.hass,t.entity),i=this.selection===t;return c`<button
         class="result"
-        data-kind=${item.kind}
-        aria-current=${on ? "true" : nothing}
-        @click=${() => this.go(item)}
+        data-kind=${t.kind}
+        aria-current=${i?"true":v}
+        @click=${()=>this.go(t)}
       >
-        <span class="glyph">${icon(item.kind)}</span
-        ><span class="info"><b>${item.name}</b><small>${item.where}</small></span>
-        ${value ? html`<span class="value">${value}</span>` : icon("next")}
-      </button>`;
-    }
-    get activePlan() {
-      return this.targets.find((a) => a.kind === "building" && a.planId === (this.card?.hsPlan ?? null));
-    }
-    get floors() {
-      return this.targets.filter((a) => a.kind === "floor" && a.planId === (this.card?.hsPlan ?? null));
-    }
-    selectGroup(group) {
-      this.query = "";
-      this.group = group;
-      const list = this.renderRoot.querySelector(".results");
-      if (list) list.scrollTop = 0;
-    }
-    sidebar() {
-      const results = this.filters(),
-        search = !!this.query.trim(),
-        floors = this.floors;
-      const buildings = this.targets.filter((i) => i.kind === "building");
-      const level = floors.find((f) => f.floorId === this.card?.currentFloor());
-      const allRooms = this.targets.filter((i) => i.kind === "room");
-      const choices = Object.keys(groups).filter(
-        (k) => k === "building" || k === "room" || this.targets.some((i) => i.kind === k),
-      );
-      const summary = this.targets.filter((i) => i.kind === "heat" && readable(this.hass, i.entity));
-      const recent = this.targets.filter((i) => i.kind === "device" && this.hass?.states?.[i.entity]?.state === "on");
-      const quick = summary.length ? summary : recent;
-      const heading = search
-        ? "Treffer"
-        : this.group === "building"
-          ? "Gebäude"
-          : (this.activePlan?.name ?? "Alle Gebäude");
-      return html`<aside class=${this.drawer ? "open" : ""} aria-label="Ziele">
+        <span class="glyph">${b(t.kind)}</span
+        ><span class="info"><b>${t.name}</b><small>${t.where}</small></span>
+        ${e?c`<span class="value">${e}</span>`:b("next")}
+      </button>`}get activePlan(){return this.targets.find(t=>t.kind==="building"&&t.planId===(this.card?.hsPlan??null))}get floors(){return this.targets.filter(t=>t.kind==="floor"&&t.planId===(this.card?.hsPlan??null))}selectGroup(t){this.query="",this.group=t;let e=this.renderRoot.querySelector(".results");e&&(e.scrollTop=0)}sidebar(){let t=this.filters(),e=!!this.query.trim(),i=this.floors,r=this.targets.filter(s=>s.kind==="building"),o=i.find(s=>s.floorId===this.card?.currentFloor()),a=this.targets.filter(s=>s.kind==="room"),n=Object.keys(q).filter(s=>s==="building"||s==="room"||this.targets.some(w=>w.kind===s)),d=this.targets.filter(s=>s.kind==="heat"&&_(this.hass,s.entity)),h=this.targets.filter(s=>s.kind==="device"&&this.hass?.states?.[s.entity]?.state==="on"),m=d.length?d:h,p=e?"Treffer":this.group==="building"?"Geb\xE4ude":this.activePlan?.name??"Alle Geb\xE4ude";return c`<aside class=${this.drawer?"open":""} aria-label="Ziele">
         <div class="mobileHead">
-          <b>Direkt zum Ziel</b>${this.button("close", "Suche schließen", () => (this.drawer = false))}
+          <b>Direkt zum Ziel</b>${this.button("close","Suche schlie\xDFen",()=>this.drawer=!1)}
         </div>
         <label class="search"
-          >${icon("search")}<input
+          >${b("search")}<input
             type="search"
             aria-label="Gebäude, Räume oder Geräte suchen"
             placeholder="Raum, Gerät oder Speicher"
             .value=${this.query}
-            @input=${(e) => {
-              this.query = e.target.value;
-              this.renderRoot.querySelector(".results").scrollTop = 0;
-            }}
-            @keydown=${(e) => {
-              if (e.key === "Enter" && this.query.trim()) this.go(this.filters()[0]);
-            }}
+            @input=${s=>{this.query=s.target.value,this.renderRoot.querySelector(".results").scrollTop=0}}
+            @keydown=${s=>{s.key==="Enter"&&this.query.trim()&&this.go(this.filters()[0])}}
           />
-          ${this.query ? this.button("close", "Suche leeren", () => (this.query = "")) : html`<kbd>/</kbd>`}</label
+          ${this.query?this.button("close","Suche leeren",()=>this.query=""):c`<kbd>/</kbd>`}</label
         >
         <div class="groups">
-          ${choices.map((k) => html`<button data-group=${k} aria-pressed=${!search && this.group === k} @click=${() => this.selectGroup(k)}>${icon(k)}${groups[k]}</button>`)}
+          ${n.map(s=>c`<button data-group=${s} aria-pressed=${!e&&this.group===s} @click=${()=>this.selectGroup(s)}>${b(s)}${q[s]}</button>`)}
         </div>
         <section class="results">
-          ${!search && this.group === "room" && floors.length > 1 ? html`<div class="floors">${floors.map((f) => html`<button aria-pressed=${level === f} @click=${() => (level === f ? this.go(this.activePlan) : this.go(f))}>${icon("floor")}${f.name}</button>`)}</div>` : nothing}
-          <h3 aria-live="polite">${heading} <span>${results.length}</span></h3>
-          ${results.length ? results.map((i) => this.row(i)) : html`<p>${this.card?.data?.error || (!this.card?.data?.building ? "Plan wird geladen …" : search ? "Kein Treffer. Versuche einen Raum- oder Gerätenamen." : "Keine passenden Objekte in dieser Ansicht.")}</p>`}
-          ${
-            !search && this.group === "building" && buildings.length === 1 && floors.length > 1
-              ? html`<h3>Etagen</h3>
-                  ${floors.map((f) => this.row(f))}`
-              : nothing
-          }
-          ${
-            !search && this.group === "building" && quick.length
-              ? html`<h3>
-                    ${summary.length ? "Wärme" : "Gerade aktiv"}
-                    <button @click=${() => this.selectGroup(summary.length ? "heat" : "device")}>Alle anzeigen</button>
+          ${!e&&this.group==="room"&&i.length>1?c`<div class="floors">${i.map(s=>c`<button aria-pressed=${o===s} @click=${()=>o===s?this.go(this.activePlan):this.go(s)}>${b("floor")}${s.name}</button>`)}</div>`:v}
+          <h3 aria-live="polite">${p} <span>${t.length}</span></h3>
+          ${t.length?t.map(s=>this.row(s)):c`<p>${this.card?.data?.error||(this.card?.data?.building?e?"Kein Treffer. Versuche einen Raum- oder Ger\xE4tenamen.":"Keine passenden Objekte in dieser Ansicht.":"Plan wird geladen \u2026")}</p>`}
+          ${!e&&this.group==="building"&&r.length===1&&i.length>1?c`<h3>Etagen</h3>
+                  ${i.map(s=>this.row(s))}`:v}
+          ${!e&&this.group==="building"&&m.length?c`<h3>
+                    ${d.length?"W\xE4rme":"Gerade aktiv"}
+                    <button @click=${()=>this.selectGroup(d.length?"heat":"device")}>Alle anzeigen</button>
                   </h3>
-                  ${quick.slice(0, 3).map((a) => this.row(a))}`
-              : nothing
-          }
-          ${
-            !search && this.group === "building" && !quick.length && allRooms.length
-              ? html`<h3>Räume <button @click=${() => this.selectGroup("room")}>Alle anzeigen</button></h3>
-                  ${allRooms.slice(0, 3).map((a) => this.row(a))}`
-              : nothing
-          }
+                  ${m.slice(0,3).map(s=>this.row(s))}`:v}
+          ${!e&&this.group==="building"&&!m.length&&a.length?c`<h3>Räume <button @click=${()=>this.selectGroup("room")}>Alle anzeigen</button></h3>
+                  ${a.slice(0,3).map(s=>this.row(s))}`:v}
         </section>
-        <button class="free" @click=${() => this.hostPanel.hsToggleOverview(this.pageData, false)}>
-          ${icon("grid")}Freies Layout${icon("next")}
+        <button class="free" @click=${()=>this.hostPanel.hsToggleOverview(this.pageData,!1)}>
+          ${b("grid")}Freies Layout${b("next")}
         </button>
-      </aside>`;
-    }
-    inspector() {
-      const settings = this.popup === "settings",
-        current = this.effective,
-        opts = current.view ?? {};
-      const showNames=this.card?._config?.room_names??true;
-      const prefs = [
-        ["room_names", "Raumnamen", showNames],
-        ["weather", "Wetter im Modell", true],
-        ["surroundings", "Umgebung", false],
-        ["explode", "Etagen auseinanderziehen", false],
-      ];
-      const close = () => (this.popup = "");
-      return html`<div class="shade" @click=${close}></div>
-        <section class=${"panel " + this.popup} role="dialog" aria-label=${settings ? "Ansicht" : "Wettervorhersage"}>
+      </aside>`}inspector(){let t=this.popup==="settings",e=this.effective,i=e.view??{},r=this.card?._config?.room_names??!0,o=[["room_names","Raumnamen",r],["weather","Wetter im Modell",!0],["surroundings","Umgebung",!1],["explode","Etagen auseinanderziehen",!1]],a=()=>this.popup="";return c`<div class="shade" @click=${a}></div>
+        <section class=${"panel "+this.popup} role="dialog" aria-label=${t?"Ansicht":"Wettervorhersage"}>
           <div class="panelHead">
-            <strong>${settings ? "Ansicht" : "Wettervorhersage"}</strong>${this.button("close", "Schließen", close)}
+            <strong>${t?"Ansicht":"Wettervorhersage"}</strong>${this.button("close","Schlie\xDFen",a)}
           </div>
-          ${
-            settings
-              ? html`<div class="prefs">
-                    ${prefs.map(([k, label, def]) => html`<button role="switch" aria-checked=${k==="room_names"?showNames:opts[k]??def} @click=${() => this.change({ view: { [k]: !(k==="room_names"?showNames:opts[k]??def) } })}>${label}<i></i></button>`)}
+          ${t?c`<div class="prefs">
+                    ${o.map(([n,d,h])=>c`<button role="switch" aria-checked=${n==="room_names"?r:i[n]??h} @click=${()=>this.change({view:{[n]:!(n==="room_names"?r:i[n]??h)}})}>${d}<i></i></button>`)}
                     <button
                       role="switch"
-                      aria-checked=${opts.thermal_mode !== "off"}
-                      @click=${() => this.change({ view: { thermal_mode: opts.thermal_mode === "off" ? "normal" : "off" } })}
+                      aria-checked=${i.thermal_mode!=="off"}
+                      @click=${()=>this.change({view:{thermal_mode:i.thermal_mode==="off"?"normal":"off"}})}
                     >
                       Wärme sichtbar<i></i>
                     </button>
                   </div>
                   <button
                     class="free"
-                    @click=${() => {
-                      const o = { ...this.hostPanel._overrides };
-                      delete o[this.widget.id];
-                      this.hostPanel._overrides = o;
-                      this.home();
-                    }}
+                    @click=${()=>{let n={...this.hostPanel._overrides};delete n[this.widget.id],this.hostPanel._overrides=n,this.home()}}
                   >
-                    ${icon("reset")}Standard wiederherstellen
-                  </button>`
-              : html`<homestudio-studio-weather
+                    ${b("reset")}Standard wiederherstellen
+                  </button>`:c`<homestudio-studio-weather
                   .hass=${this.hass}
-                  .widget=${this.pageData.widgets.find((w) => w.kind === "weather")}
-                ></homestudio-studio-weather>`
-          }
-        </section>`;
-    }
-    openSearch() {
-      this.drawer = true;
-      this.popup = "";
-      if (matchMedia("(pointer:coarse)").matches) return;
-      this.updateComplete.then(() => this.renderRoot.querySelector("input")?.focus());
-    }
-    key(e) {
-      if (e.key === "Escape" && (this.drawer || this.popup || this.query)) {
-        e.stopPropagation();
-        if (this.popup) this.popup = "";
-        else if (this.query) this.query = "";
-        else this.drawer = false;
-      }
-    }
-    render() {
-      const active = this.effective,
-        opts = active.view ?? {},
-        item = this.selection;
-      const inRoom = this.card?._roomId && opts.room_panel !== false;
-      const interior = this.autoCutaway;
-      const wholeSite = active.planId==="site"&&!this.card?.hsPlan&&!this.card?._floorId&&!this.card?._roomId&&!this.card?.roomsLocked&&(this.targets.filter(a=>a.kind==="building").length>1);
-
-      const model = {
-        ...active,
-        showRoof: interior ? false : active.showRoof,
-        view: { studio_transparent: true, surroundings: false, ...opts, studio_overview: true,
-          room_names:wholeSite?this.overrides?.[active.id]?.view?.room_names===true:opts.room_names!==false,
-          markers: wholeSite&&opts.markers==null?"none":opts.markers??"important" },
-      };
-      const time = new Date(this.tick),
-        clock = this.pageData.widgets.some((w) => w.kind === "clock"),
-        site = active.planId === "site";
-      const plan = this.activePlan,
-        level = this.floors.find((f) => f.floorId === this.card?.currentFloor());
-      const title = site ? "Grundstück" : plan?.name || "Mein Zuhause";
-      const building = site && plan?.planId ? plan : null;
-      const focused = item && (item.kind === "device" || item.kind === "heat");
-      const heat = opts.thermal_mode === "focus";
-      const places = this.targets.filter((t) => t.kind === "building" && t.planId && t.anchor);
-      this.anchors =
-        site && !building && !this.card?._roomId && !this.card?._floorId && !focused && places.length > 1 ? places : [];
-      const pin = focused && !item.world && this.viewer?.floorMap.get(item.floorId);
-      if (pin)
-        this.anchors = [
-          { ...item, anchor: { x: item.x, y: item.y + pin.floor.elevation + pin.ty + 0.35, z: item.z }, focus: true },
-        ];
-      const queryLabel = this.query.trim() || "Raum oder Gerät suchen";
-      return html`<div class="shell ${inRoom?"room-open":""}" tabindex="-1" @keydown=${this.key}>
+                  .widget=${this.pageData.widgets.find(n=>n.kind==="weather")}
+                ></homestudio-studio-weather>`}
+        </section>`}openSearch(){this.drawer=!0,this.popup="",!matchMedia("(pointer:coarse)").matches&&this.updateComplete.then(()=>this.renderRoot.querySelector("input")?.focus())}key(t){t.key==="Escape"&&(this.drawer||this.popup||this.query)&&(t.stopPropagation(),this.popup?this.popup="":this.query?this.query="":this.drawer=!1)}render(){let t=this.effective,e=t.view??{},i=this.selection,r=this.card?._roomId&&e.room_panel!==!1,o=this.autoCutaway,a=t.planId==="site"&&!this.card?.hsPlan&&!this.card?._floorId&&!this.card?._roomId&&!this.card?.roomsLocked&&this.targets.filter(g=>g.kind==="building").length>1,n={...t,showRoof:o?!1:t.showRoof,view:{studio_transparent:!0,surroundings:!1,...e,studio_overview:!0,room_names:a?this.overrides?.[t.id]?.view?.room_names===!0:e.room_names!==!1,markers:a&&e.markers==null?"none":e.markers??"important"}},d=new Date(this.tick),h=this.pageData.widgets.some(g=>g.kind==="clock"),m=t.planId==="site",p=this.activePlan,s=this.floors.find(g=>g.floorId===this.card?.currentFloor()),w=m?"Grundst\xFCck":p?.name||"Mein Zuhause",k=m&&p?.planId?p:null,$=i&&(i.kind==="device"||i.kind==="heat"),M=e.thermal_mode==="focus",z=this.targets.filter(g=>g.kind==="building"&&g.planId&&g.anchor);this.anchors=m&&!k&&!this.card?._roomId&&!this.card?._floorId&&!$&&z.length>1?z:[];let I=$&&!i.world&&this.viewer?.floorMap.get(i.floorId);I&&(this.anchors=[{...i,anchor:{x:i.x,y:i.y+I.floor.elevation+I.ty+.35,z:i.z},focus:!0}]);let u=this.query.trim()||"Raum oder Ger\xE4t suchen";return c`<div class="shell ${r?"room-open":""}" tabindex="-1" @keydown=${this.key}>
         <header>
           <div class="identity">
-            <span class="logo">${icon("home")}</span>
-            <div><small>HomeStudio</small><strong>${this.pageData.title || "Übersicht"}</strong></div>
+            <span class="logo">${b("home")}</span>
+            <div><small>HomeStudio</small><strong>${this.pageData.title||"\xDCbersicht"}</strong></div>
           </div>
           <div class="context">
             ${this.weather()}
-            ${clock ? html`<div class="clock"><b>${time.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</b><span>${time.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" })}</span></div>` : nothing}
-            ${this.hostPanel.setKiosk ? this.button(this.kiosk ? "shrink" : "expand", this.kiosk ? "Kiosk beenden" : "Kioskmodus", () => this.hostPanel.setKiosk(!this.kiosk)) : nothing}
+            ${h?c`<div class="clock"><b>${d.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}</b><span>${d.toLocaleDateString("de-DE",{weekday:"short",day:"numeric",month:"short"})}</span></div>`:v}
+            ${this.hostPanel.setKiosk?this.button(this.kiosk?"shrink":"expand",this.kiosk?"Kiosk beenden":"Kioskmodus",()=>this.hostPanel.setKiosk(!this.kiosk)):v}
           </div>
         </header>
-        <button class="mobileSearch" aria-label="Raum oder Gerät suchen" @click=${() => this.openSearch()}>
-          ${icon("search")}<span>${queryLabel}</span>${icon("menu")}
+        <button class="mobileSearch" aria-label="Raum oder Gerät suchen" @click=${()=>this.openSearch()}>
+          ${b("search")}<span>${u}</span>${b("menu")}
         </button>
-        ${this.drawer ? html`<div class="scrim" @click=${() => (this.drawer = false)}></div>` : nothing}
+        ${this.drawer?c`<div class="scrim" @click=${()=>this.drawer=!1}></div>`:v}
         ${this.sidebar()}
         <main>
           <div class="stage">
-            <div class="crumbs" ?hidden=${!!inRoom}>
-              <button @click=${this.home} title="Zur Gesamtansicht">${icon("home")}${title}</button>
-              ${building ? html`${icon("next")}<button @click=${() => this.go(building)}>${building.name}</button>` : nothing}
-              ${level && this.floors.length > 1 ? html`${icon("next")}<button @click=${() => this.go(level)}>${level.name}</button>` : nothing}
+            <div class="crumbs" ?hidden=${!!r}>
+              <button @click=${this.home} title="Zur Gesamtansicht">${b("home")}${w}</button>
+              ${k?c`${b("next")}<button @click=${()=>this.go(k)}>${k.name}</button>`:v}
+              ${s&&this.floors.length>1?c`${b("next")}<button @click=${()=>this.go(s)}>${s.name}</button>`:v}
             </div>
             <homestudio-studio-building
               .hass=${this.hass}
-              .widget=${model}
+              .widget=${n}
               @studio-model=${this.sync}
               @studio-home=${this.reset}
             ></homestudio-studio-building>
             <div class="pins">
-              ${this.anchors.map((a) => html`<button class=${a.focus ? "pin selected" : "pin"} @click=${() => this.go(a)}>${icon(a.focus ? "mark" : "building")}<span>${a.name}</span></button>`)}
+              ${this.anchors.map(g=>c`<button class=${g.focus?"pin selected":"pin"} @click=${()=>this.go(g)}>${b(g.focus?"mark":"building")}<span>${g.name}</span></button>`)}
             </div>
-            <div class="camera" ?hidden=${!!inRoom}>
-              ${this.button("plus", "Vergrößern", () => this.camera("plus"))}${this.button("minus", "Verkleinern", () => this.camera("minus"))}
-              ${this.button("top", "Draufsicht wechseln", () => this.camera("top"))}${this.button("fit", "Ansicht einpassen", () => this.camera("fit"))}
+            <div class="camera" ?hidden=${!!r}>
+              ${this.button("plus","Vergr\xF6\xDFern",()=>this.camera("plus"))}${this.button("minus","Verkleinern",()=>this.camera("minus"))}
+              ${this.button("top","Draufsicht wechseln",()=>this.camera("top"))}${this.button("fit","Ansicht einpassen",()=>this.camera("fit"))}
             </div>
-            ${this.notice ? html`<span class="notice" role="status">${this.notice}</span>` : nothing}
-            ${
-              focused
-                ? html`<div class="focusDetail" role="status">
-                    ${icon(item.kind)}
-                    <div class="info"><b>${item.name}</b><small>${item.where}</small></div>
+            ${this.notice?c`<span class="notice" role="status">${this.notice}</span>`:v}
+            ${$?c`<div class="focusDetail" role="status">
+                    ${b(i.kind)}
+                    <div class="info"><b>${i.name}</b><small>${i.where}</small></div>
                     <span class="reading"
-                      >${(item.refs?.length ? item.refs : [item.entity])
-                        .map((id) => readable(this.hass, id))
-                        .filter(Boolean)
-                        .join(" · ")}</span
-                    >${this.button("close", "Fokus schließen", () => (level ? this.go(level) : this.home()))}
-                  </div>`
-                : nothing
-            }
+                      >${(i.refs?.length?i.refs:[i.entity]).map(g=>_(this.hass,g)).filter(Boolean).join(" \xB7 ")}</span
+                    >${this.button("close","Fokus schlie\xDFen",()=>s?this.go(s):this.home())}
+                  </div>`:v}
           </div>
           <footer>
-            ${this.button("reset", "Übersicht", this.home, null, true)}
+            ${this.button("reset","\xDCbersicht",this.home,null,!0)}
             <div class="dock">
-              ${this.button(
-                "roof",
-                "Dach",
-                () => {
-                  this.roofAuto = false;
-                  this.change({ showRoof: model.showRoof === false });
-                },
-                model.showRoof !== false,
-                true,
-              )}
-              ${this.button("furniture", "Möbel", () => this.change({ showFurniture: active.showFurniture === false }), active.showFurniture !== false, true)}
-              ${this.button("heat", "Wärme", () => this.change({ view: { thermal_mode: heat ? "normal" : "focus" } }), heat, true)}
+              ${this.button("roof","Dach",()=>{this.roofAuto=!1,this.change({showRoof:n.showRoof===!1})},n.showRoof!==!1,!0)}
+              ${this.button("furniture","M\xF6bel",()=>this.change({showFurniture:t.showFurniture===!1}),t.showFurniture!==!1,!0)}
+              ${this.button("heat","W\xE4rme",()=>this.change({view:{thermal_mode:M?"normal":"focus"}}),M,!0)}
             </div>
-            ${this.button("settings", "Ansicht", () => this.toggle("settings"), this.popup === "settings", true)}
+            ${this.button("settings","Ansicht",()=>this.toggle("settings"),this.popup==="settings",!0)}
           </footer>
         </main>
-        ${this.popup ? this.inspector() : nothing}
-      </div>`;
-    }
-
-    static styles = css`
+        ${this.popup?this.inspector():v}
+      </div>`}static styles=T`
       :host {
         display: block;
         height: 100%;
@@ -9545,13 +8816,5 @@ customElements.get('homestudio-heat-site')||customElements.define('homestudio-he
           transition: none;
         }
       }
-    `;
-  }
-  customElements.define("homestudio-overview", HomeOverview);
-  customElements.define("homestudio-map", class extends HomeOverview {
-    updated(){
-      super.updated();
-      this.toggleAttribute("separate",this.pageData.widgets.some(w=>w.kind==="settings"))
-    }
-  });
-})({ LitElement: ne, html: f, css: se, nothing: y, indexBuilding: Ji, weatherEntity: Ne, weatherNames: W_ });
+    `}return customElements.define("homestudio-overview",D),customElements.define("homestudio-map",class extends D{updated(){super.updated(),this.toggleAttribute("separate",this.pageData.widgets.some(l=>l.kind==="settings"))}}),b}hs40Icon=H({LitElement:ne,html:f,css:se,nothing:y,indexBuilding:Ji,weatherEntity:Ne,weatherNames:W_,hsHeatCatalog,hsPipeAt});})();
+/* HOMESTUDIO_DASHBOARD_OVERVIEW_END */

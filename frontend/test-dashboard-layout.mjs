@@ -196,6 +196,54 @@ try {
   assert.equal(await page.evaluate(()=>ed.page.widgets.find(w=>w.kind==="building").view.explode),false);
   assert.equal(await page.evaluate(()=>ed._layout.pages.find(p=>p.id==="home").widgets.length),2);
   if(process.env.HS_DASHBOARD_SHOT) await page.screenshot({path:process.env.HS_DASHBOARD_SHOT});
+  // Forecast subscriptions must be retired when an entity is removed or the
+  // widget is disconnected. Late messages from the retired entity are ignored.
+  await page.evaluate(()=>{
+    ed.remove();
+    window.weatherSubs=[];
+    window.weatherConnection={subscribeMessage:async (cb,msg)=>{
+      const item={cb,msg,unsubscribed:false};
+      weatherSubs.push(item);
+      return ()=>{item.unsubscribed=true;};
+    }};
+    window.weatherHass={...mockHass,connection:weatherConnection,states:{
+      "weather.test":{entity_id:"weather.test",state:"sunny",attributes:{temperature:12,supported_features:3}},
+    }};
+    window.wx=document.createElement("homestudio-studio-weather");
+    wx.hass=weatherHass;wx.widget={entityId:"weather.test"};document.body.append(wx);
+  });
+  await page.waitForFunction(()=>weatherSubs.length===2);
+  await page.evaluate(()=>weatherSubs[0].cb({forecast:[{temperature:14,templow:7,datetime:"2026-12-30T12:00:00Z",condition:"sunny"}]}));
+  await page.waitForFunction(()=>wx._forecasts.daily?.length===1);
+  await page.evaluate(()=>{wx.hass={...weatherHass,states:{}}});
+  await page.waitForFunction(()=>weatherSubs.every(s=>s.unsubscribed)&&Object.keys(wx._forecasts).length===0);
+  await page.evaluate(()=>weatherSubs[0].cb({forecast:[{temperature:99}]}));
+  assert.equal(await page.evaluate(()=>Object.keys(wx._forecasts).length),0);
+  await page.evaluate(()=>{wx.hass=weatherHass});
+  await page.waitForFunction(()=>weatherSubs.length===4);
+  await page.evaluate(()=>{wx.remove()});
+  await page.waitForFunction(()=>weatherSubs.every(s=>s.unsubscribed));
+  await page.evaluate(()=>document.body.append(wx));
+  await page.waitForFunction(()=>weatherSubs.length===6);
+  await page.evaluate(()=>wx.remove());
+  // Native HA cards must also recreate themselves on re-attachment without
+  // retaining stale DOM or accepting a response from an outdated configuration.
+  await page.evaluate(()=>{
+    window.nativeBuilds=[];
+    window.loadCardHelpers=async ()=>({createCardElement:async config=>{
+      const card=document.createElement("div");card.textContent=config.title;
+      nativeBuilds.push(card);return card;
+    }});
+    window.native=document.createElement("homestudio-studio-native");
+    native.config={type:"entities",title:"Testkarte"};native.hass=mockHass;
+    document.body.append(native);
+  });
+  await page.waitForFunction(()=>native.shadowRoot.querySelector(".native-host")?.textContent==="Testkarte");
+  await page.evaluate(()=>{native.remove();document.body.append(native)});
+  await page.waitForFunction(()=>nativeBuilds.length===2&&native.shadowRoot.querySelector(".native-host")?.children.length===1);
+  assert.equal(await page.evaluate(()=>nativeBuilds[0].isConnected),false);
+  await page.evaluate(()=>native.remove());
+  console.log("Weather subscription lifecycle and native card reconnection passed.");
   assert.deepEqual(errors,[]);
   console.log("Dashboard layout browser regression passed: positions, editor/preview parity, profiles, navigation actions, save/reopen.");
 } finally { await browser.close(); server.close(); }

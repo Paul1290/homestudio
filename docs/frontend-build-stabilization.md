@@ -3,7 +3,7 @@
 ## Release safety
 
 The 0.3.40 release bundles are the installable baseline. The TypeScript sources
-still contain upstream namespaces and lack historic HomeStudio changes that
+now use HomeStudio namespaces but still lack historic HomeStudio changes that
 were introduced directly into the bundles. **A complete source rebuild is not
 yet a replacement for the shipped implementation.**
 
@@ -80,10 +80,29 @@ branch is not published to HACS until the remaining gates pass.
   need to rewrite the preview at serving time. The Pages workflow copies
   frontend files from the correct integration directory.
 
+### Dashboard support migration
+
+- The weather forecast, embedded native HA card, building widget and
+  interactive overview/map are now maintained in `dashboard-support.js` and
+  `dashboard-overview.js`. `sync-dashboard-support.mjs --check` verifies both
+  generated blocks in CI and the release workflow; the unrelated main
+  bundle remains untouched.
+- Weather widgets release forecast subscriptions when an entity disappears,
+  ignore late callbacks after switching entities, and resubscribe when
+  reattached. Native cards now release stale DOM and rebuild on reconnection.
+  Browser tests cover these lifecycles plus the existing dashboard editor,
+  overview and responsive layout.
+- These source modules are still connected through a temporary bridge in the
+  committed main bundle. They are not yet loaded by the standalone source
+  build: card methods, projection and thermal rendering dependencies must
+  be migrated first. The future dashboard chunk should load on demand,
+  preserving the normal viewer's startup budget.
+
 ## Still outstanding
 
-- Complete migration of the remaining legacy dashboard support components,
-  overview, editor and 3D changes into maintained source.
+- Migrate the dashboard card and viewer dependency methods, lazy-load the
+  maintained dashboard modules in the source build, and migrate the remaining
+  thermal, editor and 3D changes.
 - Prove the full rebuilt main/editor/viewer bundles can replace the committed
   bundles using the browser and Home Assistant integration tests. **Do not
   publish a HACS release before this succeeds.**

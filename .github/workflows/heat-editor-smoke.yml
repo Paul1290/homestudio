@@ -5,6 +5,10 @@ on:
       - frontend/test-heat-editor.mjs
       - frontend/test-dashboard-layout.mjs
       - frontend/src/dashboard-runtime.js
+      - frontend/src/dashboard-support.js
+      - frontend/src/dashboard-overview.js
+      - frontend/sync-dashboard-support.mjs
+      - frontend/test-overview.mjs
       - frontend/src/dashboard-layout.ts
       - frontend/sync-dashboard-runtime.mjs
       - custom_components/homestudio/frontend/homestudio*.js
@@ -26,4 +30,6 @@ jobs:
       - run: node test-heat-editor.mjs
         working-directory: frontend
       - run: node test-dashboard-layout.mjs
+        working-directory: frontend
+      - run: node test-overview.mjs
         working-directory: frontend
