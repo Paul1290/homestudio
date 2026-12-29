@@ -14,10 +14,10 @@ import { fitText, type HintKey } from "../fit-hints.ts";
 const RECENT_MAX = 10;
 const PAGE = 24;
 const THUMB_PX = 96;
-const STORE_OPEN = "neonplan3d.lib.open";
-const STORE_FAV = "neonplan3d.lib.fav";
-const STORE_RECENT = "neonplan3d.lib.recent";
-const STORE_LOCKED = "neonplan3d.lib.locked";
+const STORE_OPEN = "homestudio.lib.open";
+const STORE_FAV = "homestudio.lib.fav";
+const STORE_RECENT = "homestudio.lib.recent";
+const STORE_LOCKED = "homestudio.lib.locked";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -165,7 +165,7 @@ export class FurnitureLibrary extends LitElement {
     );
     const byKey = this.byKey;
     const bottom = window.innerHeight + 200;
-    for (const el of this.renderRoot.querySelectorAll<HTMLElement>(".fp3d-lc-pic[data-key]")) {
+    for (const el of this.renderRoot.querySelectorAll<HTMLElement>(".hs3d-lc-pic[data-key]")) {
       if (!this.observed.has(el)) {
         this.observed.add(el);
         this.observer.observe(el);
@@ -279,7 +279,7 @@ export class FurnitureLibrary extends LitElement {
     const firstOpen = sections.length && !sections.some((s) => this._open.has(s.kind)) ? sections[0].kind : null;
     const anyLocked = this.entries.some((e) => e.locked);
     return html`${this.renderDetail()}<input
-        class="fp3d-search"
+        class="hs3d-search"
         type="search"
         placeholder=${t("furniture_search")}
         .value=${this._query}
@@ -288,20 +288,20 @@ export class FurnitureLibrary extends LitElement {
           if (e.key === "Escape") this._query = "";
         }}
       />
-      <div class="fp3d-lib-rooms" role="group">
-        <button class="fp3d-chip ${this._room === null ? "on" : ""}" @click=${() => this.setRoom(null)}>${t("lib_room_all")}</button>
-        ${ROOMS.map((r) => html`<button class="fp3d-chip ${this._room === r ? "on" : ""}" @click=${() => this.setRoom(r)}>${t(`lib_room_${r}`)}</button>`)}
+      <div class="hs3d-lib-rooms" role="group">
+        <button class="hs3d-chip ${this._room === null ? "on" : ""}" @click=${() => this.setRoom(null)}>${t("lib_room_all")}</button>
+        ${ROOMS.map((r) => html`<button class="hs3d-chip ${this._room === r ? "on" : ""}" @click=${() => this.setRoom(r)}>${t(`lib_room_${r}`)}</button>`)}
       </div>
-      <div class="fp3d-lib-chips">
-        <button class="fp3d-chip fp3d-chip-f ${this._electric ? "on" : ""}" @click=${() => (this._electric = !this._electric)}>⚡ ${t("lib_chip_electric")}</button>
-        <button class="fp3d-chip fp3d-chip-f ${this._light ? "on" : ""}" @click=${() => (this._light = !this._light)}>💡 ${t("lib_chip_light")}</button>
-        <button class="fp3d-chip fp3d-chip-f ${this._outdoor ? "on" : ""}" @click=${() => (this._outdoor = !this._outdoor)}>🌳 ${t("lib_chip_outdoor")}</button>
+      <div class="hs3d-lib-chips">
+        <button class="hs3d-chip hs3d-chip-f ${this._electric ? "on" : ""}" @click=${() => (this._electric = !this._electric)}>⚡ ${t("lib_chip_electric")}</button>
+        <button class="hs3d-chip hs3d-chip-f ${this._light ? "on" : ""}" @click=${() => (this._light = !this._light)}>💡 ${t("lib_chip_light")}</button>
+        <button class="hs3d-chip hs3d-chip-f ${this._outdoor ? "on" : ""}" @click=${() => (this._outdoor = !this._outdoor)}>🌳 ${t("lib_chip_outdoor")}</button>
         ${this.entries.some((e) => e.live)
-          ? html`<button class="fp3d-chip fp3d-chip-f ${this._live ? "on" : ""}" title=${this.x("lib_live_hint")} @click=${() => (this._live = !this._live)}>✨ ${this.x("lib_live")}</button>`
+          ? html`<button class="hs3d-chip hs3d-chip-f ${this._live ? "on" : ""}" title=${this.x("lib_live_hint")} @click=${() => (this._live = !this._live)}>✨ ${this.x("lib_live")}</button>`
           : nothing}
         ${anyLocked
           ? html`<button
-              class="fp3d-chip fp3d-chip-f ${this._locked ? "on" : ""}"
+              class="hs3d-chip hs3d-chip-f ${this._locked ? "on" : ""}"
               title=${this.x("lib_locked_hint")}
               @click=${() => {
                 this._locked = !this._locked;
@@ -310,8 +310,8 @@ export class FurnitureLibrary extends LitElement {
             >🔒 ${this.x("lib_locked")}</button>`
           : nothing}
       </div>
-      ${this.roomHint && this._room === this.roomHint && !this.roomTouched ? html`<p class="fp3d-lib-hint">${t("lib_hint_room")}</p>` : nothing}
-      ${!hits.length ? html`<p class="fp3d-lib-hint">${t("furniture_search_none")}</p>` : nothing}
+      ${this.roomHint && this._room === this.roomHint && !this.roomTouched ? html`<p class="hs3d-lib-hint">${t("lib_hint_room")}</p>` : nothing}
+      ${!hits.length ? html`<p class="hs3d-lib-hint">${t("furniture_search_none")}</p>` : nothing}
       ${recent.length ? this.section("recent", `🕘 ${t("lib_recent")}`, recent.map(single), searching, true) : nothing}
       ${favs.length ? this.section("fav", `★ ${t("lib_favorites")}`, favs.map(single), searching, true) : nothing}
       ${sections.map((s) => this.section(s.kind, t(`lib_kind_${s.kind}`), s.cards, searching || s.kind === firstOpen, false))}`;
@@ -322,13 +322,13 @@ export class FurnitureLibrary extends LitElement {
     const limit = this._limits.get(key) ?? PAGE;
     const shown = cards.slice(0, limit);
     const count = cards.reduce((n, c) => n + c.entries.length, 0);
-    return html`<button class="fp3d-lib-head fp3d-lib-toggle" aria-expanded=${open} @click=${() => (special ? undefined : this.toggleOpen(key))}>
-        <span class="fp3d-lib-caret">${special ? "" : open ? "▾" : "▸"}</span>${title} <span class="fp3d-lib-count">${count}</span>
+    return html`<button class="hs3d-lib-head hs3d-lib-toggle" aria-expanded=${open} @click=${() => (special ? undefined : this.toggleOpen(key))}>
+        <span class="hs3d-lib-caret">${special ? "" : open ? "▾" : "▸"}</span>${title} <span class="hs3d-lib-count">${count}</span>
       </button>
       ${open
-        ? html`<div class="fp3d-lib-grid">${repeat(shown, (c) => c.key, (c) => this.card(c))}</div>
+        ? html`<div class="hs3d-lib-grid">${repeat(shown, (c) => c.key, (c) => this.card(c))}</div>
             ${cards.length > limit
-              ? html`<button class="fp3d-lib-more" @click=${() => {
+              ? html`<button class="hs3d-lib-more" @click=${() => {
                   const next = new Map(this._limits);
                   next.set(key, limit + PAGE * 2);
                   this._limits = next;
@@ -348,9 +348,9 @@ export class FurnitureLibrary extends LitElement {
     const locked = first.locked;
     const pic = locked ? (shown.locked?.pic ?? locked.pic) : (this._thumbs.get(shown.type) ?? this._thumbs.get(first.type));
     const badge = `${c.entries.some((e) => e.live) ? "✨" : ""}${first.light ? "💡" : first.electric ? "⚡" : ""}`;
-    return html`<div class="fp3d-lc ${family ? "fp3d-lc-family" : ""} ${locked ? "fp3d-lc-locked" : ""}" title=${shown.label} @mouseleave=${() => family && this.showVariant(first.key, null, null)}>
+    return html`<div class="hs3d-lc ${family ? "hs3d-lc-family" : ""} ${locked ? "hs3d-lc-locked" : ""}" title=${shown.label} @mouseleave=${() => family && this.showVariant(first.key, null, null)}>
       <button
-        class="fp3d-lc-main"
+        class="hs3d-lc-main"
         ?disabled=${!this.admin && !locked}
         @click=${() => this.pick(locked ? shown : first)}
         @mouseenter=${(e: Event) => this.preview(first.type, e.currentTarget as HTMLElement)}
@@ -358,17 +358,17 @@ export class FurnitureLibrary extends LitElement {
         @mouseleave=${() => this.preview(null, null)}
         @blur=${() => this.preview(null, null)}
       >
-        ${this.lite && !locked ? nothing : html`<span class="fp3d-lc-pic" data-key=${first.key}>${pic ? html`<img src=${pic} alt="" loading="lazy" referrerpolicy="no-referrer" @error=${(e: Event) => ((e.target as HTMLElement).style.visibility = "hidden")} class=${(this._thumbs.has(shown.type) ? shown : first).mirror ? "fp3d-lc-mirrored" : ""} />` : html`<span class="fp3d-lc-wait"></span>`}</span>`}
-        <span class="fp3d-lc-label">${c.label}${badge ? html` <span class="fp3d-lc-badge">${badge}</span>` : nothing}</span>
-        <span class="fp3d-lc-sub">${locked ? html`🔒 ${first.packLabel}${locked.free ? "" : locked.price ? ` · ${locked.price}` : ""}` : html`${family ? t("lib_sizes", { n: c.entries.length }) : sizeText(first.size, this.language)}${first.packLabel ? html` · ${first.packLabel}` : html` · ${t("lib_basic")}`}`}</span>
+        ${this.lite && !locked ? nothing : html`<span class="hs3d-lc-pic" data-key=${first.key}>${pic ? html`<img src=${pic} alt="" loading="lazy" referrerpolicy="no-referrer" @error=${(e: Event) => ((e.target as HTMLElement).style.visibility = "hidden")} class=${(this._thumbs.has(shown.type) ? shown : first).mirror ? "hs3d-lc-mirrored" : ""} />` : html`<span class="hs3d-lc-wait"></span>`}</span>`}
+        <span class="hs3d-lc-label">${c.label}${badge ? html` <span class="hs3d-lc-badge">${badge}</span>` : nothing}</span>
+        <span class="hs3d-lc-sub">${locked ? html`🔒 ${first.packLabel}${locked.free ? "" : locked.price ? ` · ${locked.price}` : ""}` : html`${family ? t("lib_sizes", { n: c.entries.length }) : sizeText(first.size, this.language)}${first.packLabel ? html` · ${first.packLabel}` : html` · ${t("lib_basic")}`}`}</span>
       </button>
       ${family
-        ? html`<div class="fp3d-lc-chips">
+        ? html`<div class="hs3d-lc-chips">
             ${c.entries.map(
               (e) => html`<button
                 title="${e.label} · ${sizeText(e.size, this.language)}"
                 ?disabled=${!this.admin && !locked}
-                class="fp3d-lc-chip ${shown.key === e.key && family && shownKey ? "on" : ""}"
+                class="hs3d-lc-chip ${shown.key === e.key && family && shownKey ? "on" : ""}"
                 @click=${() => this.pick(e)}
                 @mouseenter=${(ev: Event) => this.showVariant(first.key, e, ev.currentTarget as HTMLElement)}
                 @focus=${(ev: Event) => this.showVariant(first.key, e, ev.currentTarget as HTMLElement)}
@@ -378,7 +378,7 @@ export class FurnitureLibrary extends LitElement {
             )}
           </div>`
         : nothing}
-      ${locked ? html`<span class="fp3d-lc-lock" aria-hidden="true">🔒</span>` : html`<button class="fp3d-lc-fav ${fav ? "on" : ""}" title=${fav ? t("lib_fav_remove") : t("lib_fav_add")} aria-label=${fav ? t("lib_fav_remove") : t("lib_fav_add")} @click=${() => this.toggleFav(first.key)}>${fav ? "★" : "☆"}</button>`}
+      ${locked ? html`<span class="hs3d-lc-lock" aria-hidden="true">🔒</span>` : html`<button class="hs3d-lc-fav ${fav ? "on" : ""}" title=${fav ? t("lib_fav_remove") : t("lib_fav_add")} aria-label=${fav ? t("lib_fav_remove") : t("lib_fav_add")} @click=${() => this.toggleFav(first.key)}>${fav ? "★" : "☆"}</button>`}
     </div>`;
   }
 
@@ -389,17 +389,17 @@ export class FurnitureLibrary extends LitElement {
     if (!e || !lock) return nothing;
     const close = () => (this._detail = null);
     const b = this.bundle;
-    return html`<div class="fp3d-lib-detail-back" @click=${close}>
-      <div class="fp3d-lib-detail" role="dialog" aria-label=${e.label} @click=${(ev: Event) => ev.stopPropagation()}>
+    return html`<div class="hs3d-lib-detail-back" @click=${close}>
+      <div class="hs3d-lib-detail" role="dialog" aria-label=${e.label} @click=${(ev: Event) => ev.stopPropagation()}>
         ${lock.pic ? html`<img src=${lock.pic} alt="" referrerpolicy="no-referrer" />` : nothing}
         <b>${e.label}</b>
-        <span class="fp3d-lib-detail-sub">${sizeText(e.size, this.language)} · ${this.x("lib_locked_in", { pack: e.packLabel ?? "" })}${lock.free ? ` · ${this.x("lib_locked_free")}` : lock.price ? ` · ${lock.price}` : ""}</span>
-        <span class="fp3d-lib-detail-note">${this.x("lib_locked_note")}</span>
-        <div class="fp3d-lib-detail-actions">
-          ${lock.url ? html`<a class="fp3d-lib-detail-shop" href=${lock.url} target="_blank" rel="noopener">${this.x("lib_locked_shop")}</a>` : nothing}
-          <button class="fp3d-lib-detail-close" @click=${close}>${this.x("lib_locked_close")}</button>
+        <span class="hs3d-lib-detail-sub">${sizeText(e.size, this.language)} · ${this.x("lib_locked_in", { pack: e.packLabel ?? "" })}${lock.free ? ` · ${this.x("lib_locked_free")}` : lock.price ? ` · ${lock.price}` : ""}</span>
+        <span class="hs3d-lib-detail-note">${this.x("lib_locked_note")}</span>
+        <div class="hs3d-lib-detail-actions">
+          ${lock.url ? html`<a class="hs3d-lib-detail-shop" href=${lock.url} target="_blank" rel="noopener">${this.x("lib_locked_shop")}</a>` : nothing}
+          <button class="hs3d-lib-detail-close" @click=${close}>${this.x("lib_locked_close")}</button>
         </div>
-        ${b && !lock.free && lock.bundle ? html`<a class="fp3d-lib-detail-bundle" href=${b.url} target="_blank" rel="noopener">${this.x("lib_locked_bundle", { name: b.name, price: b.price })}</a>` : nothing}
+        ${b && !lock.free && lock.bundle ? html`<a class="hs3d-lib-detail-bundle" href=${b.url} target="_blank" rel="noopener">${this.x("lib_locked_bundle", { name: b.name, price: b.price })}</a>` : nothing}
       </div>
     </div>`;
   }
@@ -410,7 +410,7 @@ export class FurnitureLibrary extends LitElement {
       :host {
         display: block;
       }
-      .fp3d-search {
+      .hs3d-search {
         position: sticky;
         top: 0;
         z-index: 2;
@@ -418,46 +418,46 @@ export class FurnitureLibrary extends LitElement {
         box-sizing: border-box;
         font: inherit;
         font-size: 14px;
-        color: var(--fp3d-text);
-        background: var(--fp3d-panel, #0d1424);
-        border: 1px solid var(--fp3d-line);
+        color: var(--hs3d-text);
+        background: var(--hs3d-panel, #0d1424);
+        border: 1px solid var(--hs3d-line);
         border-radius: 8px;
         padding: 8px 10px;
         margin: 6px 0 8px;
       }
-      .fp3d-lib-rooms,
-      .fp3d-lib-chips {
+      .hs3d-lib-rooms,
+      .hs3d-lib-chips {
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
         margin-bottom: 6px;
       }
-      .fp3d-chip {
+      .hs3d-chip {
         font: inherit;
         font-size: 12px;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: rgba(255, 255, 255, 0.05);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 999px;
         padding: 3px 9px;
         cursor: pointer;
         white-space: nowrap;
       }
-      .fp3d-chip.on {
-        background: var(--fp3d-accent);
+      .hs3d-chip.on {
+        background: var(--hs3d-accent);
         color: #041018;
-        border-color: var(--fp3d-accent);
+        border-color: var(--hs3d-accent);
         font-weight: 600;
       }
-      .fp3d-chip-f {
+      .hs3d-chip-f {
         font-size: 11px;
       }
-      .fp3d-lib-hint {
+      .hs3d-lib-hint {
         margin: 2px 0 8px;
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-lib-head {
+      .hs3d-lib-head {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -467,120 +467,120 @@ export class FurnitureLibrary extends LitElement {
         font: inherit;
         font-size: 13px;
         font-weight: 600;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: none;
         border: 0;
-        border-bottom: 1px solid var(--fp3d-line);
+        border-bottom: 1px solid var(--hs3d-line);
         text-align: left;
         cursor: pointer;
       }
-      .fp3d-lib-caret {
+      .hs3d-lib-caret {
         width: 10px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-lib-count {
+      .hs3d-lib-count {
         margin-left: auto;
         font-weight: 400;
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-lib-grid {
+      .hs3d-lib-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
         gap: 6px;
       }
-      .fp3d-lc {
+      .hs3d-lc {
         position: relative;
         display: flex;
         flex-direction: column;
         background: rgba(255, 255, 255, 0.04);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
         overflow: hidden;
       }
-      .fp3d-lc:hover {
-        border-color: var(--fp3d-accent);
+      .hs3d-lc:hover {
+        border-color: var(--hs3d-accent);
       }
-      .fp3d-lc-main {
+      .hs3d-lc-main {
         display: flex;
         flex-direction: column;
         align-items: stretch;
         gap: 2px;
         padding: 6px 6px 5px;
         font: inherit;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: none;
         border: 0;
         text-align: left;
         cursor: pointer;
       }
-      .fp3d-lc-main:disabled {
+      .hs3d-lc-main:disabled {
         cursor: default;
         opacity: 0.6;
       }
-      .fp3d-lc-pic {
+      .hs3d-lc-pic {
         display: block;
         height: 64px;
         border-radius: 6px;
         background: radial-gradient(ellipse at 50% 70%, rgba(80, 200, 255, 0.12), transparent 70%);
       }
-      .fp3d-lc-pic img {
+      .hs3d-lc-pic img {
         display: block;
         width: 100%;
         height: 100%;
         object-fit: contain;
       }
-      .fp3d-lc-pic img.fp3d-lc-mirrored {
+      .hs3d-lc-pic img.hs3d-lc-mirrored {
         transform: scaleX(-1);
       }
-      .fp3d-lc-wait {
+      .hs3d-lc-wait {
         display: block;
         width: 100%;
         height: 100%;
         border-radius: 6px;
         background: rgba(255, 255, 255, 0.03);
       }
-      .fp3d-lc-label {
+      .hs3d-lc-label {
         font-size: 12px;
         font-weight: 500;
         line-height: 1.25;
         padding-right: 16px;
       }
-      .fp3d-lc-badge {
+      .hs3d-lc-badge {
         font-size: 10px;
       }
-      .fp3d-lc-sub {
+      .hs3d-lc-sub {
         font-size: 10.5px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         line-height: 1.2;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      .fp3d-lc-chips {
+      .hs3d-lc-chips {
         display: flex;
         flex-wrap: wrap;
         gap: 3px;
         padding: 0 6px 6px;
       }
-      .fp3d-lc-chip {
+      .hs3d-lc-chip {
         font: inherit;
         font-size: 11px;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: rgba(255, 255, 255, 0.07);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 6px;
         padding: 2px 6px;
         cursor: pointer;
         white-space: nowrap;
       }
-      .fp3d-lc-chip:hover,
-      .fp3d-lc-chip.on {
-        border-color: var(--fp3d-accent);
-        color: var(--fp3d-accent);
+      .hs3d-lc-chip:hover,
+      .hs3d-lc-chip.on {
+        border-color: var(--hs3d-accent);
+        color: var(--hs3d-accent);
       }
-      .fp3d-lc-fav {
+      .hs3d-lc-fav {
         position: absolute;
         top: 4px;
         right: 4px;
@@ -589,24 +589,24 @@ export class FurnitureLibrary extends LitElement {
         padding: 0;
         font-size: 14px;
         line-height: 22px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         background: rgba(4, 16, 24, 0.55);
         border: 0;
         border-radius: 50%;
         cursor: pointer;
       }
-      .fp3d-lc-fav.on,
-      .fp3d-lc-fav:hover {
+      .hs3d-lc-fav.on,
+      .hs3d-lc-fav:hover {
         color: #ffd166;
       }
-      .fp3d-lc-locked .fp3d-lc-pic img {
+      .hs3d-lc-locked .hs3d-lc-pic img {
         opacity: 0.8;
         filter: saturate(0.85);
       }
-      .fp3d-lc-locked .fp3d-lc-label {
-        color: var(--fp3d-muted);
+      .hs3d-lc-locked .hs3d-lc-label {
+        color: var(--hs3d-muted);
       }
-      .fp3d-lc-lock {
+      .hs3d-lc-lock {
         position: absolute;
         top: 4px;
         right: 4px;
@@ -617,7 +617,7 @@ export class FurnitureLibrary extends LitElement {
         background: rgba(4, 16, 24, 0.55);
         border-radius: 50%;
       }
-      .fp3d-lib-detail-back {
+      .hs3d-lib-detail-back {
         position: fixed;
         inset: 0;
         z-index: 50;
@@ -627,37 +627,37 @@ export class FurnitureLibrary extends LitElement {
         padding: 16px;
         background: rgba(2, 6, 14, 0.6);
       }
-      .fp3d-lib-detail {
+      .hs3d-lib-detail {
         display: flex;
         flex-direction: column;
         gap: 6px;
         width: min(380px, 100%);
         padding: 14px;
-        color: var(--fp3d-text);
-        background: var(--fp3d-panel, #0d1424);
-        border: 1px solid var(--fp3d-accent);
+        color: var(--hs3d-text);
+        background: var(--hs3d-panel, #0d1424);
+        border: 1px solid var(--hs3d-accent);
         border-radius: 14px;
         box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
       }
-      .fp3d-lib-detail img {
+      .hs3d-lib-detail img {
         width: 100%;
         aspect-ratio: 4 / 3;
         object-fit: contain;
         border-radius: 10px;
         background: radial-gradient(ellipse at 50% 70%, rgba(80, 200, 255, 0.14), transparent 70%);
       }
-      .fp3d-lib-detail-sub,
-      .fp3d-lib-detail-note {
+      .hs3d-lib-detail-sub,
+      .hs3d-lib-detail-note {
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-lib-detail-actions {
+      .hs3d-lib-detail-actions {
         display: flex;
         gap: 8px;
         margin-top: 4px;
       }
-      .fp3d-lib-detail-shop,
-      .fp3d-lib-detail-close {
+      .hs3d-lib-detail-shop,
+      .hs3d-lib-detail-close {
         flex: 1;
         font: inherit;
         font-size: 13px;
@@ -667,31 +667,31 @@ export class FurnitureLibrary extends LitElement {
         text-decoration: none;
         cursor: pointer;
       }
-      .fp3d-lib-detail-shop {
+      .hs3d-lib-detail-shop {
         color: #041018;
-        background: var(--fp3d-accent);
-        border: 1px solid var(--fp3d-accent);
+        background: var(--hs3d-accent);
+        border: 1px solid var(--hs3d-accent);
         font-weight: 600;
       }
-      .fp3d-lib-detail-close {
-        color: var(--fp3d-text);
+      .hs3d-lib-detail-close {
+        color: var(--hs3d-text);
         background: none;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
       }
-      .fp3d-lib-detail-bundle {
+      .hs3d-lib-detail-bundle {
         font-size: 12px;
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
       }
-      .fp3d-lib-more {
+      .hs3d-lib-more {
         display: block;
         width: 100%;
         margin: 6px 0 2px;
         padding: 6px;
         font: inherit;
         font-size: 12px;
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
         background: none;
-        border: 1px dashed var(--fp3d-line);
+        border: 1px dashed var(--hs3d-line);
         border-radius: 8px;
         cursor: pointer;
       }
@@ -699,4 +699,4 @@ export class FurnitureLibrary extends LitElement {
   ];
 }
 
-if (!customElements.get("fp3d-library")) customElements.define("fp3d-library", FurnitureLibrary);
+if (!customElements.get("hs3d-library")) customElements.define("hs3d-library", FurnitureLibrary);

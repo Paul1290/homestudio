@@ -77,39 +77,39 @@ export class Fp3dPlanPicker extends LitElement {
     // warnings elsewhere show on the button, so they are seen without opening the list
     const elsewhere = [...(this.alerts ?? new Map())].filter(([id, n]) => id !== this.current && n > 0).reduce((s, [, n]) => s + n, 0);
     return html`<button
-        class="fp3d-pp-btn"
+        class="hs3d-pp-btn"
         aria-haspopup="listbox"
         aria-expanded=${this._open}
         title=${this.t("plan_pick")}
         @click=${() => (this._open = !this._open)}
       >
-        <span class="fp3d-pp-icon">${this.site ? "🏘" : planIcon(cur)}</span>
-        <span class="fp3d-pp-name">${this.site ? this.t("plan_site") : planLabel(this.hass, this.plans, this.current)}</span>
-        ${elsewhere ? html`<span class="fp3d-pp-alert" title=${this.t("plan_alerts_elsewhere", { n: elsewhere })}>${elsewhere}</span>` : nothing}
-        <span class="fp3d-pp-caret">▾</span>
+        <span class="hs3d-pp-icon">${this.site ? "🏘" : planIcon(cur)}</span>
+        <span class="hs3d-pp-name">${this.site ? this.t("plan_site") : planLabel(this.hass, this.plans, this.current)}</span>
+        ${elsewhere ? html`<span class="hs3d-pp-alert" title=${this.t("plan_alerts_elsewhere", { n: elsewhere })}>${elsewhere}</span>` : nothing}
+        <span class="hs3d-pp-caret">▾</span>
       </button>
       ${this._open
-        ? html`<div class="fp3d-pp-menu" role="listbox">
+        ? html`<div class="hs3d-pp-menu" role="listbox">
             ${this.plans.map(
               (p) => html`<button role="option" aria-selected=${!this.site && p.id === this.current} @click=${() => this.fire("plan-pick", { plan: p.id })}>
-                <span class="fp3d-pp-icon">${planIcon(p)}</span>
-                <span class="fp3d-pp-name">${planLabel(this.hass, this.plans, p.id)}</span>
-                ${this.alerts?.get(p.id) ? html`<span class="fp3d-pp-alert">${this.alerts.get(p.id)}</span>` : nothing}
-                <span class="fp3d-pp-size">${this.t(p.rooms === 1 ? "floor_rooms_one" : "floor_rooms", { n: p.rooms })}</span>
+                <span class="hs3d-pp-icon">${planIcon(p)}</span>
+                <span class="hs3d-pp-name">${planLabel(this.hass, this.plans, p.id)}</span>
+                ${this.alerts?.get(p.id) ? html`<span class="hs3d-pp-alert">${this.alerts.get(p.id)}</span>` : nothing}
+                <span class="hs3d-pp-size">${this.t(p.rooms === 1 ? "floor_rooms_one" : "floor_rooms", { n: p.rooms })}</span>
               </button>`,
             )}
             ${this.hasSite
               ? html`<button role="option" aria-selected=${this.site} @click=${() => this.fire("plan-site")}>
-                  <span class="fp3d-pp-icon">🏘</span><span class="fp3d-pp-name">${this.t("plan_site")}</span>
+                  <span class="hs3d-pp-icon">🏘</span><span class="hs3d-pp-name">${this.t("plan_site")}</span>
                 </button>`
               : nothing}
             ${this.plans.length > 1
-              ? html`<button class="fp3d-pp-extra" @click=${() => this.fire("plan-overview")}>▦ ${this.t("plan_all")}</button>`
+              ? html`<button class="hs3d-pp-extra" @click=${() => this.fire("plan-overview")}>▦ ${this.t("plan_all")}</button>`
               : nothing}
             ${this.admin
               ? html`<hr />
-                  <button class="fp3d-pp-extra" @click=${() => this.fire("plan-new")}>＋ ${this.t("plan_new")}</button>
-                  <button class="fp3d-pp-extra" @click=${() => this.fire("plan-manage")}>⚙ ${this.t("plan_manage")}</button>`
+                  <button class="hs3d-pp-extra" @click=${() => this.fire("plan-new")}>＋ ${this.t("plan_new")}</button>
+                  <button class="hs3d-pp-extra" @click=${() => this.fire("plan-manage")}>⚙ ${this.t("plan_manage")}</button>`
               : nothing}
           </div>`
         : nothing}`;
@@ -124,46 +124,46 @@ export class Fp3dPlanPicker extends LitElement {
         display: inline-block;
         min-width: 0;
       }
-      .fp3d-pp-btn {
+      .hs3d-pp-btn {
         display: inline-flex;
         align-items: center;
         gap: 6px;
         max-width: 260px;
         min-height: 36px;
         padding: 4px 10px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
         background: transparent;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font: inherit;
         font-weight: 600;
         cursor: pointer;
       }
-      .fp3d-pp-btn:hover,
-      .fp3d-pp-btn[aria-expanded="true"] {
-        border-color: var(--fp3d-accent);
+      .hs3d-pp-btn:hover,
+      .hs3d-pp-btn[aria-expanded="true"] {
+        border-color: var(--hs3d-accent);
       }
-      .fp3d-pp-name {
+      .hs3d-pp-name {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .fp3d-pp-caret {
-        color: var(--fp3d-muted);
+      .hs3d-pp-caret {
+        color: var(--hs3d-muted);
         font-size: 11px;
       }
-      .fp3d-pp-alert {
+      .hs3d-pp-alert {
         min-width: 18px;
         padding: 0 5px;
         border-radius: 9px;
-        background: var(--fp3d-alert, #ff4d6d);
+        background: var(--hs3d-alert, #ff4d6d);
         color: #fff;
         font-size: 11.5px;
         font-weight: 700;
         line-height: 18px;
         text-align: center;
       }
-      .fp3d-pp-menu {
+      .hs3d-pp-menu {
         position: absolute;
         z-index: 20;
         top: calc(100% + 6px);
@@ -174,12 +174,12 @@ export class Fp3dPlanPicker extends LitElement {
         max-height: 60vh;
         overflow: auto;
         padding: 6px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 12px;
-        background: var(--fp3d-chrome-solid);
+        background: var(--hs3d-chrome-solid);
         box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
       }
-      .fp3d-pp-menu button {
+      .hs3d-pp-menu button {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -188,34 +188,34 @@ export class Fp3dPlanPicker extends LitElement {
         border: 0;
         border-radius: 8px;
         background: transparent;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font: inherit;
         text-align: left;
         cursor: pointer;
       }
-      .fp3d-pp-menu button:hover,
-      .fp3d-pp-menu button[aria-selected="true"] {
-        background: color-mix(in srgb, var(--fp3d-accent) 16%, transparent);
+      .hs3d-pp-menu button:hover,
+      .hs3d-pp-menu button[aria-selected="true"] {
+        background: color-mix(in srgb, var(--hs3d-accent) 16%, transparent);
       }
-      .fp3d-pp-menu .fp3d-pp-name {
+      .hs3d-pp-menu .hs3d-pp-name {
         flex: 1;
       }
-      .fp3d-pp-size {
-        color: var(--fp3d-muted);
+      .hs3d-pp-size {
+        color: var(--hs3d-muted);
         font-size: 12px;
         white-space: nowrap;
       }
-      .fp3d-pp-extra {
-        color: var(--fp3d-muted) !important;
+      .hs3d-pp-extra {
+        color: var(--hs3d-muted) !important;
       }
       hr {
         width: 100%;
         margin: 4px 0;
         border: 0;
-        border-top: 1px solid var(--fp3d-line);
+        border-top: 1px solid var(--hs3d-line);
       }
     `,
   ];
 }
 
-if (!customElements.get("fp3d-plan-picker")) customElements.define("fp3d-plan-picker", Fp3dPlanPicker);
+if (!customElements.get("hs3d-plan-picker")) customElements.define("hs3d-plan-picker", Fp3dPlanPicker);

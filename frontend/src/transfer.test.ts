@@ -32,6 +32,8 @@ test("a shareable export has no entities, areas or images", () => {
 
 test("import reads export files and plain buildings, and rejects anything else", () => {
   const full = exportFile(building(), false);
+  assert.equal(full.format, "homestudio");
+  assert.equal(parseExport(JSON.stringify({...full, format:"neonplan3d"})).floors.length, 1);
   const back = parseExport(JSON.stringify(full));
   assert.equal(back.floors[0].furniture[0].entity, "light.decke");
   assert.equal(back.floors[0].background, null, "images are not imported");

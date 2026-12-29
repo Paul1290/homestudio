@@ -9,7 +9,7 @@ function fakeHass(fail: string[] = []) {
   const hass = {
     callWS: async (msg: Record<string, unknown>) => {
       sent.push(msg);
-      if (msg.type === "neonplan3d/backup/import") return { revision: 2, building: msg.building, packs: (msg.packs as unknown[]).length, skipped: [] };
+      if (msg.type === "homestudio/backup/import") return { revision: 2, building: msg.building, packs: (msg.packs as unknown[]).length, skipped: [] };
       const id = (JSON.parse(msg.pack as string) as { payload: { id: string } }).payload.id;
       if (fail.includes(id)) throw { code: "wrong_instance" };
       return { id };
@@ -31,7 +31,7 @@ test("a backup too large for one message sends the plan first and every pack on 
   const { hass, sent } = fakeHass(["b"]);
   const big = Math.ceil(RESTORE_WHOLE_MAX / 2);
   const res = await restoreBackup(hass, { building: emptyBuilding(), packs: [pack("a", big), pack("b", big), pack("c", big), { id: "bare", name: "bare" } as never] });
-  assert.deepEqual(sent.map((m) => m.type), ["neonplan3d/backup/import", "neonplan3d/packs/import", "neonplan3d/packs/import", "neonplan3d/packs/import"]);
+  assert.deepEqual(sent.map((m) => m.type), ["homestudio/backup/import", "homestudio/packs/import", "homestudio/packs/import", "homestudio/packs/import"]);
   assert.deepEqual(sent[0].packs, []);
   assert.ok(sent.every((m) => JSON.stringify(m).length <= RESTORE_WHOLE_MAX));
   assert.equal(res.packs, 2);
@@ -47,14 +47,14 @@ test("a plan too large for one message is saved in pieces of its text; an older 
   const hass = {
     callWS: async (msg: Record<string, unknown>) => {
       sent.push(msg);
-      if (msg.type === "neonplan3d/building/save") return { revision: 5 };
+      if (msg.type === "homestudio/building/save") return { revision: 5 };
       if (!knows.parts) throw { code: "unknown_command" };
       return msg.index === (msg.total as number) - 1 ? { revision: 7 } : { received: (msg.index as number) + 1 };
     },
   } as unknown as HomeAssistant;
 
   assert.equal(await saveBuilding(hass, building, undefined, 3), 7);
-  assert.ok(sent.length > 1 && sent.every((m) => m.type === "neonplan3d/building/save_part" && m.base_revision === 3 && m.total === sent.length));
+  assert.ok(sent.length > 1 && sent.every((m) => m.type === "homestudio/building/save_part" && m.base_revision === 3 && m.total === sent.length));
   assert.equal(sent.map((m) => m.chunk).join(""), text);
   // every message stays far below 4 MiB in bytes, escaped quotes and umlauts counted
   assert.ok(sent.every((m) => new TextEncoder().encode(JSON.stringify(m)).length < 3_000_000));
@@ -62,13 +62,13 @@ test("a plan too large for one message is saved in pieces of its text; an older 
   // a small plan goes in one message as always
   sent.length = 0;
   assert.equal(await saveBuilding(hass, emptyBuilding(), undefined, 3), 5);
-  assert.deepEqual(sent.map((m) => m.type), ["neonplan3d/building/save"]);
+  assert.deepEqual(sent.map((m) => m.type), ["homestudio/building/save"]);
 
   // a backend from before the pieces: one try, then the whole plan
   sent.length = 0;
   knows.parts = false;
   assert.equal(await saveBuilding(hass, building), 5);
-  assert.deepEqual(sent.map((m) => m.type), ["neonplan3d/building/save_part", "neonplan3d/building/save"]);
+  assert.deepEqual(sent.map((m) => m.type), ["homestudio/building/save_part", "homestudio/building/save"]);
 });
 
 /** A plan whose text is longer than one message takes. */
@@ -84,8 +84,8 @@ test("a backup whose plan alone is too large is restored in pieces, its packs on
   const hass = {
     callWS: async (msg: Record<string, unknown>) => {
       sent.push(msg);
-      if (msg.type === "neonplan3d/backup/import") return { revision: 2, building: msg.building, packs: 0, skipped: [] };
-      if (msg.type === "neonplan3d/backup/import_part") {
+      if (msg.type === "homestudio/backup/import") return { revision: 2, building: msg.building, packs: 0, skipped: [] };
+      if (msg.type === "homestudio/backup/import_part") {
         if (!knows.parts) throw { code: "unknown_command" };
         return msg.index === (msg.total as number) - 1 ? { revision: 3, building: emptyBuilding(), packs: 0, skipped: [] } : { received: 1 };
       }
@@ -94,24 +94,24 @@ test("a backup whose plan alone is too large is restored in pieces, its packs on
   } as unknown as HomeAssistant;
   const building = largeBuilding();
   const res = await restoreBackup(hass, { building, packs: [pack("a", 100)] });
-  const parts = sent.filter((m) => m.type === "neonplan3d/backup/import_part");
+  const parts = sent.filter((m) => m.type === "homestudio/backup/import_part");
   assert.ok(parts.length > 1 && parts.every((m) => m.total === parts.length));
   assert.deepEqual(JSON.parse(parts.map((m) => m.chunk).join("")), { building, packs: [] });
   assert.ok(sent.every((m) => new TextEncoder().encode(JSON.stringify(m)).length < 3_000_000));
-  assert.equal(sent.filter((m) => m.type === "neonplan3d/backup/import").length, 0);
-  assert.equal(sent.at(-1)?.type, "neonplan3d/packs/import");
+  assert.equal(sent.filter((m) => m.type === "homestudio/backup/import").length, 0);
+  assert.equal(sent.at(-1)?.type, "homestudio/packs/import");
   assert.deepEqual([res.revision, res.packs], [3, 1]);
 
   // without packs too (it went whole before and the connection dropped)
   sent.length = 0;
   await restoreBackup(hass, { building });
-  assert.ok(sent.length > 1 && sent.every((m) => m.type === "neonplan3d/backup/import_part"));
+  assert.ok(sent.length > 1 && sent.every((m) => m.type === "homestudio/backup/import_part"));
 
   // a backend from before the pieces: one try, then the plans whole as before
   sent.length = 0;
   knows.parts = false;
   await restoreBackup(hass, { building });
-  assert.deepEqual(sent.map((m) => m.type), ["neonplan3d/backup/import_part", "neonplan3d/backup/import"]);
+  assert.deepEqual(sent.map((m) => m.type), ["homestudio/backup/import_part", "homestudio/backup/import"]);
 });
 
 test("a plan from a large file is made empty and then saved in pieces; a failed save takes the empty plan away (#1482)", async () => {
@@ -120,8 +120,8 @@ test("a plan from a large file is made empty and then saved in pieces; a failed 
   const hass = {
     callWS: async (msg: Record<string, unknown>) => {
       sent.push(msg);
-      if (msg.type === "neonplan3d/plans/create") return { plan: "p1" };
-      if (msg.type === "neonplan3d/building/save_part") {
+      if (msg.type === "homestudio/plans/create") return { plan: "p1" };
+      if (msg.type === "homestudio/building/save_part") {
         if (state.fail) throw { code: "invalid_format" };
         return msg.index === (msg.total as number) - 1 ? { revision: 1 } : { received: 1 };
       }
@@ -130,19 +130,19 @@ test("a plan from a large file is made empty and then saved in pieces; a failed 
   } as unknown as HomeAssistant;
   const building = largeBuilding();
   assert.equal(await createPlan(hass, "Big", { building }), "p1");
-  assert.equal(sent[0].type, "neonplan3d/plans/create");
+  assert.equal(sent[0].type, "homestudio/plans/create");
   assert.ok(!("building" in sent[0]));
-  assert.ok(sent.slice(1).every((m) => m.type === "neonplan3d/building/save_part" && m.plan === "p1"));
+  assert.ok(sent.slice(1).every((m) => m.type === "homestudio/building/save_part" && m.plan === "p1"));
   assert.deepEqual(JSON.parse(sent.slice(1).map((m) => m.chunk).join("")), building);
 
   // a small one goes with the create, as always
   sent.length = 0;
   await createPlan(hass, "Small", { building: emptyBuilding() });
-  assert.deepEqual(sent.map((m) => m.type), ["neonplan3d/plans/create"]);
+  assert.deepEqual(sent.map((m) => m.type), ["homestudio/plans/create"]);
   assert.ok("building" in sent[0]);
 
   sent.length = 0;
   state.fail = true;
   await assert.rejects(createPlan(hass, "Big", { building }));
-  assert.equal(sent.at(-1)?.type, "neonplan3d/plans/delete");
+  assert.equal(sent.at(-1)?.type, "homestudio/plans/delete");
 });

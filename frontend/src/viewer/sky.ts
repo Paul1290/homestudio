@@ -108,7 +108,7 @@ export class SkyLayer {
     this.still = still;
     this.ground = ground;
     this.canvas = document.createElement("canvas");
-    this.canvas.className = "fp3d-sky";
+    this.canvas.className = "hs3d-sky";
     this.canvas.setAttribute("aria-hidden", "true");
     this.ctx = this.canvas.getContext("2d");
   }

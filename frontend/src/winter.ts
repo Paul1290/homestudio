@@ -39,7 +39,7 @@ export function roofLightsOn(hass: HomeAssistant, b: Building, now = new Date())
 // ------------------------------------------------------------------ snow
 
 const SNOWING = new Set(["snowy", "snowy-rainy"]);
-const LAST_SNOW = "neonplan3d.winter_last_snow";
+const LAST_SNOW = "homestudio.winter_last_snow";
 
 /** The outside temperature in °C from a weather entity, null without one. */
 function outsideC(hass: HomeAssistant, id: string | null): number | null {
@@ -154,8 +154,8 @@ export function lawnSnow(b: Building, level: number): { floorId: string; points:
 /** The firework flies from a minute before midnight on New Year's Eve until ten past (local time). */
 export function fireworkNow(b: Building, now = new Date()): boolean {
   if (!hasFeature("fun_winter") || winterOf(b).firework === false) return false;
-  // to try it before New Year's Eve: "?fp3d_firework" in the address
-  if (typeof location !== "undefined" && new URLSearchParams(location.search).has("fp3d_firework")) return true;
+  // to try it before New Year's Eve: "?hs3d_firework" in the address
+  if (typeof location !== "undefined" && new URLSearchParams(location.search).has("hs3d_firework")) return true;
   const m = now.getMonth();
   const d = now.getDate();
   const min = now.getHours() * 60 + now.getMinutes();

@@ -205,12 +205,12 @@ private onUp(e: PointerEvent,cancel=false): void {
   protected render() {
     const shown = this.plans.filter((p) => this.siteOf(p).on);
     const box = this.currentBox();
-    return html`<p class="fp3d-hint">${this.t("site_intro")}</p>
-<div class="fp3d-site-tools">
-      <button type="button" class="fp3d-btn" title="Herauszoomen" aria-label="Herauszoomen" @click=${()=>this.zoom(1.3)}>−</button>
-      <button type="button" class="fp3d-btn" title="Hineinzoomen" aria-label="Hineinzoomen" @click=${()=>this.zoom(1/1.3)}>+</button>
-      <button type="button" class="fp3d-btn" @click=${()=>{this._camera=null}}>Alles anzeigen</button>
-      <label class="fp3d-site-on"><input type="checkbox" .checked=${this._snap} @change=${(e: Event)=>this._snap=(e.target as HTMLInputElement).checked}> Wände einrasten</label>
+    return html`<p class="hs3d-hint">${this.t("site_intro")}</p>
+<div class="hs3d-site-tools">
+      <button type="button" class="hs3d-btn" title="Herauszoomen" aria-label="Herauszoomen" @click=${()=>this.zoom(1.3)}>−</button>
+      <button type="button" class="hs3d-btn" title="Hineinzoomen" aria-label="Hineinzoomen" @click=${()=>this.zoom(1/1.3)}>+</button>
+      <button type="button" class="hs3d-btn" @click=${()=>{this._camera=null}}>Alles anzeigen</button>
+      <label class="hs3d-site-on"><input type="checkbox" .checked=${this._snap} @change=${(e: Event)=>this._snap=(e.target as HTMLInputElement).checked}> Wände einrasten</label>
       <small>Freie Fläche ziehen · Mausrad: Zoom · Alt: frei platzieren</small>
     </div>
       <svg viewBox=${box.join(" ")} @wheel=${(e: WheelEvent)=>this.onWheel(e)} @pointerdown=${(e: PointerEvent)=>this.panDown(e)} @pointermove=${(e: PointerEvent)=>this.onMove(e)} @pointerup=${(e: PointerEvent)=>this.onUp(e)} @pointercancel=${(e: PointerEvent)=>this.onUp(e,true)} @lostpointercapture=${(e: PointerEvent)=>this.onUp(e,true)}>
@@ -226,13 +226,13 @@ private onUp(e: PointerEvent,cancel=false): void {
         })}
 ${this._snapLine?svg`<line x1=${this._snapLine[0][0]} y1=${this._snapLine[0][1]} x2=${this._snapLine[1][0]} y2=${this._snapLine[1][1]} stroke="#5dffb0" stroke-width="4" vector-effect="non-scaling-stroke" pointer-events="none"/>`:""}
       </svg>
-      <ul class="fp3d-site-list">
+      <ul class="hs3d-site-list">
         ${this.plans
           .filter((p) => p.id !== MAIN_PLAN)
           .map((p) => {
             const site = this.siteOf(p);
             return html`<li class=${p.id === this._sel ? "sel" : ""}>
-              <label class="fp3d-site-on"
+              <label class="hs3d-site-on"
                 ><input
                   type="checkbox"
                   .checked=${site.on}
@@ -244,13 +244,13 @@ ${this._snapLine?svg`<line x1=${this._snapLine[0][0]} y1=${this._snapLine[0][1]}
                 />${planIcon(p)} ${planLabel(this.hass, this.plans, p.id)}</label
               >
               ${site.on
-                ? html`<span class="fp3d-site-turn">
-                    <button class="fp3d-btn" title=${this.t("site_turn_left")} @click=${() => void this.save(p.id, { ...site, rot: (site.rot + 345) % 360 })}>↺</button>
+                ? html`<span class="hs3d-site-turn">
+                    <button class="hs3d-btn" title=${this.t("site_turn_left")} @click=${() => void this.save(p.id, { ...site, rot: (site.rot + 345) % 360 })}>↺</button>
                     <span>${Math.round(site.rot)}°</span>
-                    <button class="fp3d-btn" title=${this.t("site_turn_right")} @click=${() => void this.save(p.id, { ...site, rot: (site.rot + 15) % 360 })}>↻</button>
-                    <button class="fp3d-btn" title=${this.t("site_turn_90")} @click=${() => void this.save(p.id, { ...site, rot: (site.rot + 90) % 360 })}>90°</button>
+                    <button class="hs3d-btn" title=${this.t("site_turn_right")} @click=${() => void this.save(p.id, { ...site, rot: (site.rot + 15) % 360 })}>↻</button>
+                    <button class="hs3d-btn" title=${this.t("site_turn_90")} @click=${() => void this.save(p.id, { ...site, rot: (site.rot + 90) % 360 })}>90°</button>
                   </span>`
-                : html`<span class="fp3d-muted">${this.t("site_elsewhere")}</span>`}
+                : html`<span class="hs3d-muted">${this.t("site_elsewhere")}</span>`}
             </li>`;
           })}
       </ul>`;
@@ -264,23 +264,23 @@ ${this._snapLine?svg`<line x1=${this._snapLine[0][0]} y1=${this._snapLine[0][1]}
         display: grid;
         gap: 8px;
       }
-      .fp3d-hint,
-      .fp3d-muted {
+      .hs3d-hint,
+      .hs3d-muted {
         margin: 0;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-size: 13px;
       }
       svg {
         width: 100%;
         height: clamp(320px, 52vh, 640px);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
         background: rgba(255, 255, 255, 0.03);
         touch-action: none;
       }
       .b polygon {
         fill: rgba(127, 127, 127, 0.15);
-        stroke: var(--fp3d-muted);
+        stroke: var(--hs3d-muted);
         stroke-width: 0.08;
       }
       .b:not(.main) {
@@ -288,50 +288,50 @@ ${this._snapLine?svg`<line x1=${this._snapLine[0][0]} y1=${this._snapLine[0][1]}
       }
       .b:not(.main) polygon {
         fill: rgba(0, 229, 255, 0.12);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
       }
       .b.sel polygon {
         fill: rgba(0, 229, 255, 0.3);
         stroke-width: 0.14;
       }
       text {
-        fill: var(--fp3d-text);
+        fill: var(--hs3d-text);
         text-anchor: middle;
         dominant-baseline: middle;
         pointer-events: none;
       }
-.fp3d-site-tools { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
-      .fp3d-site-tools small { flex-basis:100%; color:var(--fp3d-muted); font-size:12px; }
+.hs3d-site-tools { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+      .hs3d-site-tools small { flex-basis:100%; color:var(--hs3d-muted); font-size:12px; }
       svg { cursor: grab; }
       svg:active { cursor: grabbing; }
       .b polygon { vector-effect: non-scaling-stroke; stroke-width: 1; }
       .b.sel polygon { stroke-width: 2; }
-      .fp3d-site-list {
+      .hs3d-site-list {
         display: grid;
         gap: 6px;
         margin: 0;
         padding: 0;
         list-style: none;
       }
-      .fp3d-site-list li {
+      .hs3d-site-list li {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
         padding: 6px 8px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
       }
-      .fp3d-site-list li.sel {
-        border-color: var(--fp3d-accent);
+      .hs3d-site-list li.sel {
+        border-color: var(--hs3d-accent);
       }
-      .fp3d-site-on {
+      .hs3d-site-on {
         display: inline-flex;
         align-items: center;
         gap: 6px;
       }
-      .fp3d-site-turn {
+      .hs3d-site-turn {
         display: inline-flex;
         align-items: center;
         gap: 4px;
@@ -340,4 +340,4 @@ ${this._snapLine?svg`<line x1=${this._snapLine[0][0]} y1=${this._snapLine[0][1]}
   ];
 }
 
-if (!customElements.get("fp3d-site-editor")) customElements.define("fp3d-site-editor", Fp3dSiteEditor);
+if (!customElements.get("hs3d-site-editor")) customElements.define("hs3d-site-editor", Fp3dSiteEditor);

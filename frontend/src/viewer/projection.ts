@@ -271,7 +271,7 @@ export class CameraProjections {
           diffuseColor = vec4(fp3dPic.rgb, 0.94 * fp3dEdge * fp3dFar);`,
         );
     };
-    m.customProgramCacheKey = () => `fp3d-projection-${masks ? "fold" : "plain"}`;
+    m.customProgramCacheKey = () => `hs3d-projection-${masks ? "fold" : "plain"}`;
     return m;
   }
 }

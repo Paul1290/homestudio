@@ -11,9 +11,9 @@ import type { Building, CardTemplate } from "../model.ts";
 import { controls, tokens } from "../styles.ts";
 import type { HomeAssistant } from "../types.ts";
 
-const CARD_TYPE = "custom:neonplan3d-card";
-const PREVIEW_KEY = "neonplan3d.template_preview";
-const SCREEN_KEY = "neonplan3d.template_screen";
+const CARD_TYPE = "custom:homestudio-card";
+const PREVIEW_KEY = "homestudio.template_preview";
+const SCREEN_KEY = "homestudio.template_screen";
 /** Home Assistant's header above a dashboard: what "fill the screen" leaves of a screen's height. */
 const HEADER = 56;
 
@@ -154,9 +154,9 @@ export class Fp3dCardTemplates extends LitElement {
 
   /** The preview: the real dashboard card with the template's options, at a fixed height (the main bundle defines it). */
   private previewOf(tpl: CardTemplate) {
-    if (!this._preview || !customElements.get("neonplan3d-card")) return nothing;
+    if (!this._preview || !customElements.get("homestudio-card")) return nothing;
     if (!this.previewCard) {
-      this.previewCard = document.createElement("neonplan3d-card") as PreviewCard;
+      this.previewCard = document.createElement("homestudio-card") as PreviewCard;
       this.previewCard.preview = true;
     }
     // the preview shows what is being edited (with "send later" the changes not sent yet)
@@ -177,10 +177,10 @@ export class Fp3dCardTemplates extends LitElement {
     // laid out as on that screen (on a tablet the room panel beside the house, on a phone over it), then shrunk
     const h = this.previewHeight(tpl);
     const w = SCREENS[this.screenOf(tpl)].w;
-    return html`<div class="fp3d-tpl-stage" style="height:${Math.round(h * this._scale)}px;max-width:${Math.round(w * this._scale)}px">
-        <div class="fp3d-tpl-screen" style="width:${w}px;height:${h}px;transform:scale(${this._scale})">${this.previewCard}</div>
+    return html`<div class="hs3d-tpl-stage" style="height:${Math.round(h * this._scale)}px;max-width:${Math.round(w * this._scale)}px">
+        <div class="hs3d-tpl-screen" style="width:${w}px;height:${h}px;transform:scale(${this._scale})">${this.previewCard}</div>
       </div>
-      <span class="fp3d-sub">${this.t("card_template_preview_look")}</span>`;
+      <span class="hs3d-sub">${this.t("card_template_preview_look")}</span>`;
   }
 
   private togglePreview(): void {
@@ -268,7 +268,7 @@ export class Fp3dCardTemplates extends LitElement {
     this._reloading = true;
     try {
       // this page sent it: the editor here stays (a view on this page would else reload the editor with it)
-      (window as { fp3dReloadSent?: number }).fp3dReloadSent = Date.now();
+      (window as { hs3dReloadSent?: number }).hs3dReloadSent = Date.now();
       await reloadScreens(this.hass, ids);
       this.note(this.t("card_template_reloaded"));
       // the tablets reload within about five seconds: until then another tap would only reload them again
@@ -320,9 +320,9 @@ export class Fp3dCardTemplates extends LitElement {
     super.updated(changed);
     if (changed.has("hass") || changed.has("admin")) this.watchOpen();
     const tpl = this.current;
-    const el = this.renderRoot.querySelector("neonplan3d-card-editor") as (HTMLElement & { setConfig?: (c: CardConfig) => void }) | null;
+    const el = this.renderRoot.querySelector("homestudio-card-editor") as (HTMLElement & { setConfig?: (c: CardConfig) => void }) | null;
     // the preview's column is measured (the stage itself is only as wide as the shrunk screen)
-    const stage = this.renderRoot.querySelector(".fp3d-tpl-stage")?.parentElement;
+    const stage = this.renderRoot.querySelector(".hs3d-tpl-stage")?.parentElement;
     if (stage && !this.stageObserver) {
       this.stageObserver = new ResizeObserver(([entry]) => {
         const scale = Math.min(1, entry.contentRect.width / SCREENS[this._screen].w);
@@ -365,21 +365,21 @@ export class Fp3dCardTemplates extends LitElement {
         const x = list.find((y) => y.id === tpl.id);
         if (x) fn(x);
       });
-    return html`<div class="fp3d-tpl-mode">
-      <span class="fp3d-sub">${this.t("card_template_mode")}</span>
-      <div class="fp3d-seg">
+    return html`<div class="hs3d-tpl-mode">
+      <span class="hs3d-sub">${this.t("card_template_mode")}</span>
+      <div class="hs3d-seg">
         <button aria-pressed=${live} ?disabled=${!admin} @click=${() => set((x) => setLive(x, true))}>${this.t("card_template_live")}</button>
         <button aria-pressed=${!live} ?disabled=${!admin} @click=${() => set((x) => setLive(x, false))}>${this.t("card_template_manual")}</button>
       </div>
       ${!live && tpl.draft
-        ? html`<span class="fp3d-tpl-warn"
+        ? html`<span class="hs3d-tpl-warn"
             >${this.t("card_template_pending")}
-            <button class="fp3d-btn fp3d-primary" ?disabled=${!admin} @click=${() => {
+            <button class="hs3d-btn hs3d-primary" ?disabled=${!admin} @click=${() => {
                 set(publishDraft);
                 this.shown = "";
                 this.note(this.t("card_template_published"));
               }}>⇪ ${this.t("card_template_publish")}</button>
-            <button class="fp3d-btn" ?disabled=${!admin} @click=${() => {
+            <button class="hs3d-btn" ?disabled=${!admin} @click=${() => {
                 set((x) => void delete x.draft);
                 this.shown = "";
               }}>${this.t("card_template_discard")}</button></span
@@ -392,34 +392,34 @@ export class Fp3dCardTemplates extends LitElement {
     const list = this.templates;
     const tpl = this.current;
     const admin = this.admin;
-    return html`<div class="fp3d-tpl">
-      <p class="fp3d-sub">${this.t("card_templates_intro")}</p>
-      <div class="fp3d-tpl-layout">
-        <nav class="fp3d-tpl-side" aria-label=${this.t("card_templates_screens")}>
+    return html`<div class="hs3d-tpl">
+      <p class="hs3d-sub">${this.t("card_templates_intro")}</p>
+      <div class="hs3d-tpl-layout">
+        <nav class="hs3d-tpl-side" aria-label=${this.t("card_templates_screens")}>
           ${[false, true].map((phone) => {
             const own = list.filter((x) => !!workingConfig(x).phone === phone);
-            return html`<div class="fp3d-tpl-group">
+            return html`<div class="hs3d-tpl-group">
               <h4>${this.t(phone ? "card_templates_phones" : "card_templates_screens")}</h4>
-              ${own.map((x) => html`<button class="fp3d-tpl-item" aria-current=${x.id === tpl?.id} @click=${() => (this._selected = x.id)}>${x.name || x.id}</button>`)}
-              ${!own.length ? html`<span class="fp3d-sub">${this.t("card_templates_none")}</span>` : nothing}
-              ${admin ? html`<button class="fp3d-tpl-item fp3d-tpl-add" @click=${() => this.add(undefined, phone)}>+ ${this.t("card_template_new")}</button>` : nothing}
+              ${own.map((x) => html`<button class="hs3d-tpl-item" aria-current=${x.id === tpl?.id} @click=${() => (this._selected = x.id)}>${x.name || x.id}</button>`)}
+              ${!own.length ? html`<span class="hs3d-sub">${this.t("card_templates_none")}</span>` : nothing}
+              ${admin ? html`<button class="hs3d-tpl-item hs3d-tpl-add" @click=${() => this.add(undefined, phone)}>+ ${this.t("card_template_new")}</button>` : nothing}
             </div>`;
           })}
         </nav>
-        <div class="fp3d-tpl-main">
-          ${!list.length ? html`<p class="fp3d-sub">${this.t("card_templates_empty")}</p>` : nothing}
+        <div class="hs3d-tpl-main">
+          ${!list.length ? html`<p class="hs3d-sub">${this.t("card_templates_empty")}</p>` : nothing}
           ${tpl ? this.renderTemplate(tpl, admin) : nothing}
         </div>
       </div>
       ${admin
-        ? html`<div class="fp3d-tpl-reload">
-            <button class="fp3d-btn" ?disabled=${this._reloading} @click=${() => void this.reload([])}>
+        ? html`<div class="hs3d-tpl-reload">
+            <button class="hs3d-btn" ?disabled=${this._reloading} @click=${() => void this.reload([])}>
               ⟳ ${this.t(this._reloading ? "card_template_reloading" : "card_template_reload_all")}
             </button>
-            <span class="fp3d-sub">${this.t("card_template_reload_hint")}</span>
+            <span class="hs3d-sub">${this.t("card_template_reload_hint")}</span>
           </div>`
         : nothing}
-      ${this._note ? html`<p class="fp3d-tpl-note" role="status">${this._note}</p>` : nothing}
+      ${this._note ? html`<p class="hs3d-tpl-note" role="status">${this._note}</p>` : nothing}
       ${admin ? this.renderOpen(tpl) : nothing}
     </div>`;
   }
@@ -435,9 +435,9 @@ export class Fp3dCardTemplates extends LitElement {
       const today = d.toDateString() === new Date().toDateString();
       return today ? d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString(lang, { day: "numeric", month: "short" });
     };
-    return html`<section class="fp3d-tpl-open">
+    return html`<section class="hs3d-tpl-open">
       <b>${this.t("screens_title")} (${list.length})</b>
-      <span class="fp3d-sub">${this.t("screens_hint")}</span>
+      <span class="hs3d-sub">${this.t("screens_hint")}</span>
       ${list.length
         ? html`<ul>
             ${list.map((s) => {
@@ -445,17 +445,17 @@ export class Fp3dCardTemplates extends LitElement {
               const shows = s.kind === "panel" ? this.t("screens_panel") : tpl ? tpl.name : s.template ? s.template : this.t("screens_card_own");
               const old = !!s.version && s.version !== FRONTEND_VERSION;
               const mine = !!tpl && tpl === selected;
-              return html`<li class=${mine ? "fp3d-tpl-mine" : ""}>
-                <span class="fp3d-tpl-dev">${s.kind === "panel" ? "🖥" : "📱"} <b>${s.device || this.t("screens_unknown_device")}</b>${s.user ? html` · ${s.user}` : nothing}</span>
+              return html`<li class=${mine ? "hs3d-tpl-mine" : ""}>
+                <span class="hs3d-tpl-dev">${s.kind === "panel" ? "🖥" : "📱"} <b>${s.device || this.t("screens_unknown_device")}</b>${s.user ? html` · ${s.user}` : nothing}</span>
                 <span>${shows}${s.screen && s.screen !== tpl?.name ? html` · „${s.screen}“` : nothing}</span>
-                <span class="fp3d-sub">${this.t("screens_since", { time: time(s.since) })}${s.version ? ` · v${s.version}` : ""}</span>
-                <span class="fp3d-tpl-old">${old ? this.t("screens_old") : ""}</span>
+                <span class="hs3d-sub">${this.t("screens_since", { time: time(s.since) })}${s.version ? ` · v${s.version}` : ""}</span>
+                <span class="hs3d-tpl-old">${old ? this.t("screens_old") : ""}</span>
                 ${s.reloadable
                   ? html`<button
-                      class="fp3d-btn"
+                      class="hs3d-btn"
                       @click=${() => {
                         if (!this.hass) return;
-                        (window as { fp3dReloadSent?: number }).fp3dReloadSent = 0;
+                        (window as { hs3dReloadSent?: number }).hs3dReloadSent = 0;
                         void reloadScreen(this.hass, s.id).then(() => this.note(this.t("card_template_reloaded")));
                       }}
                     >
@@ -465,15 +465,15 @@ export class Fp3dCardTemplates extends LitElement {
               </li>`;
             })}
           </ul>`
-        : html`<span class="fp3d-sub">${this.t("screens_none")}</span>`}
+        : html`<span class="hs3d-sub">${this.t("screens_none")}</span>`}
     </section>`;
   }
 
   private renderTemplate(tpl: CardTemplate, admin: boolean) {
     const yaml = `type: ${CARD_TYPE}\n${this.planLine ? `plan: ${this.plan}\n` : ""}template: ${tpl.id}`;
-    return html`<div class="fp3d-tpl-card">
-      <div class="fp3d-tpl-head">
-        <label class="fp3d-field fp3d-tpl-name"
+    return html`<div class="hs3d-tpl-card">
+      <div class="hs3d-tpl-head">
+        <label class="hs3d-field hs3d-tpl-name"
           >${this.t("card_template_name")}
           <input
             type="text"
@@ -491,12 +491,12 @@ export class Fp3dCardTemplates extends LitElement {
           />
         </label>
         ${admin
-          ? html`<button class="fp3d-btn" @click=${() => this.add(tpl)}>${this.t("card_template_duplicate")}</button>
-              <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteTemplate(tpl)}>${this.t("delete")}</button>`
+          ? html`<button class="hs3d-btn" @click=${() => this.add(tpl)}>${this.t("card_template_duplicate")}</button>
+              <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteTemplate(tpl)}>${this.t("delete")}</button>`
           : nothing}
       </div>
       ${this.renderMode(tpl, admin)}
-      <label class="fp3d-field" style=${workingConfig(tpl).phone ? "display:none" : ""}
+      <label class="hs3d-field" style=${workingConfig(tpl).phone ? "display:none" : ""}
         >${this.t("card_template_where")}
         <select
           ?disabled=${!admin}
@@ -513,53 +513,53 @@ export class Fp3dCardTemplates extends LitElement {
           <option value="" ?selected=${!workingConfig(tpl).voice_area}>${this.t("card_voice_area_none")}</option>
           ${this.whereOptions(workingConfig(tpl).voice_area)}
         </select>
-        <span class="fp3d-sub">${this.t("card_template_where_hint")}</span>
+        <span class="hs3d-sub">${this.t("card_template_where_hint")}</span>
         ${workingConfig(tpl).voice_area && !workingConfig(tpl).voice
-          ? html`<span class="fp3d-tpl-warn"
+          ? html`<span class="hs3d-tpl-warn"
               >${this.t("card_template_voice_off")}
-              ${admin ? html`<button class="fp3d-btn" @click=${() => this.setOption(tpl, { voice: true })}>🎙 ${this.t("card_template_voice_on")}</button>` : nothing}</span
+              ${admin ? html`<button class="hs3d-btn" @click=${() => this.setOption(tpl, { voice: true })}>🎙 ${this.t("card_template_voice_on")}</button>` : nothing}</span
             >`
           : nothing}
       </label>
-      <details class="fp3d-tpl-use">
+      <details class="hs3d-tpl-use">
         <summary>${this.t("card_template_use_title")}</summary>
-        <span class="fp3d-sub">${this.t("card_template_use")}</span>
+        <span class="hs3d-sub">${this.t("card_template_use")}</span>
         <pre>${yaml}</pre>
-        <div class="fp3d-tpl-row">
-          <button class="fp3d-btn" @click=${() => void navigator.clipboard?.writeText(yaml).then(() => this.note(this.t("card_template_copied")), () => undefined)}>${this.t("card_template_copy")}</button>
+        <div class="hs3d-tpl-row">
+          <button class="hs3d-btn" @click=${() => void navigator.clipboard?.writeText(yaml).then(() => this.note(this.t("card_template_copied")), () => undefined)}>${this.t("card_template_copy")}</button>
           ${admin
-            ? html`<button class="fp3d-btn" ?disabled=${this._reloading} @click=${() => void this.reload(this.idsOf(tpl))}>
+            ? html`<button class="hs3d-btn" ?disabled=${this._reloading} @click=${() => void this.reload(this.idsOf(tpl))}>
                 ⟳ ${this.t(this._reloading ? "card_template_reloading" : "card_template_reload")}
               </button>`
             : nothing}
         </div>
       </details>
-      <div class="fp3d-tpl-split ${this._preview ? "" : "fp3d-tpl-nopreview"} ${this._preview && this._big ? "fp3d-tpl-big" : ""}">
-        <div class="fp3d-tpl-preview">
-          <div class="fp3d-tpl-row">
+      <div class="hs3d-tpl-split ${this._preview ? "" : "hs3d-tpl-nopreview"} ${this._preview && this._big ? "hs3d-tpl-big" : ""}">
+        <div class="hs3d-tpl-preview">
+          <div class="hs3d-tpl-row">
             <b>${this.t("card_template_preview")}</b>
             ${this._preview && !workingConfig(tpl).phone
-              ? html`<select class="fp3d-tpl-size" aria-label=${this.t("card_template_screen")} @change=${(e: Event) => this.setScreen((e.target as HTMLSelectElement).value as ScreenSize)}>
+              ? html`<select class="hs3d-tpl-size" aria-label=${this.t("card_template_screen")} @change=${(e: Event) => this.setScreen((e.target as HTMLSelectElement).value as ScreenSize)}>
                   ${(Object.keys(SCREENS) as ScreenSize[]).map((k) => html`<option value=${k} ?selected=${k === this._screen}>${this.t(SCREENS[k].label)}</option>`)}
                 </select>`
               : nothing}
             ${this._preview
-              ? html`<button class="fp3d-btn" aria-pressed=${this._big} @click=${() => (this._big = !this._big)}>${this._big ? "⤡" : "⤢"} ${this.t(this._big ? "card_template_preview_small" : "card_template_preview_big")}</button>`
+              ? html`<button class="hs3d-btn" aria-pressed=${this._big} @click=${() => (this._big = !this._big)}>${this._big ? "⤡" : "⤢"} ${this.t(this._big ? "card_template_preview_small" : "card_template_preview_big")}</button>`
               : nothing}
-            <button class="fp3d-btn" @click=${() => this.togglePreview()}>${this.t(this._preview ? "card_template_preview_off" : "card_template_preview_on")}</button>
+            <button class="hs3d-btn" @click=${() => this.togglePreview()}>${this.t(this._preview ? "card_template_preview_off" : "card_template_preview_on")}</button>
           </div>
           ${this.previewOf(tpl)}
         </div>
         ${this._ready
-          ? html`<neonplan3d-card-editor
-              class="fp3d-tpl-form"
+          ? html`<homestudio-card-editor
+              class="hs3d-tpl-form"
               embedded
               ?inert=${!admin}
               .hass=${this.hass}
               .building=${this.building}
               @config-changed=${(e: CustomEvent<{ config: CardConfig }>) => this.changed(tpl, e)}
-            ></neonplan3d-card-editor>`
-          : html`<p class="fp3d-sub">${this.t("loading")}</p>`}
+            ></homestudio-card-editor>`
+          : html`<p class="hs3d-sub">${this.t("loading")}</p>`}
       </div>
     </div>`;
   }
@@ -572,36 +572,36 @@ export class Fp3dCardTemplates extends LitElement {
         display: block;
         color-scheme: dark;
       }
-      .fp3d-tpl {
+      .hs3d-tpl {
         display: grid;
         gap: 12px;
       }
-      .fp3d-tpl-list,
-      .fp3d-tpl-row,
-      .fp3d-tpl-reload {
+      .hs3d-tpl-list,
+      .hs3d-tpl-row,
+      .hs3d-tpl-reload {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
         align-items: center;
       }
-      .fp3d-tpl-card {
+      .hs3d-tpl-card {
         display: grid;
         gap: 12px;
         padding: 12px;
-        border: 1px solid var(--fp3d-accent);
+        border: 1px solid var(--hs3d-accent);
         border-radius: 12px;
       }
-      .fp3d-tpl-head {
+      .hs3d-tpl-head {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
         align-items: end;
       }
-      .fp3d-tpl-name {
+      .hs3d-tpl-name {
         flex: 1;
         min-width: 160px;
       }
-      .fp3d-tpl-use {
+      .hs3d-tpl-use {
         display: grid;
         gap: 6px;
       }
@@ -610,45 +610,45 @@ export class Fp3dCardTemplates extends LitElement {
         padding: 8px 10px;
         border-radius: 8px;
         background: rgba(4, 8, 18, 0.6);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         font-size: 13px;
         white-space: pre-wrap;
         user-select: all;
       }
       /* the preview on the left (it stays in sight while the form scrolls), the form on the right */
-      .fp3d-tpl-layout {
+      .hs3d-tpl-layout {
         display: grid;
         grid-template-columns: 210px minmax(0, 1fr);
         gap: 16px;
         align-items: start;
       }
-      .fp3d-tpl-side {
+      .hs3d-tpl-side {
         position: sticky;
         top: 0;
         display: grid;
         gap: 16px;
         padding: 10px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 12px;
         background: rgba(8, 14, 28, 0.6);
       }
-      .fp3d-tpl-group {
+      .hs3d-tpl-group {
         display: grid;
         gap: 4px;
       }
-      .fp3d-tpl-group h4 {
+      .hs3d-tpl-group h4 {
         margin: 0 0 4px;
         font-size: 12px;
         letter-spacing: 0.06em;
         text-transform: uppercase;
-        color: var(--fp3d-soft);
+        color: var(--hs3d-soft);
       }
-      .fp3d-tpl-item {
+      .hs3d-tpl-item {
         padding: 8px 10px;
         border: 1px solid transparent;
         border-radius: 8px;
         background: none;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font: inherit;
         font-size: 14px;
         text-align: left;
@@ -657,90 +657,90 @@ export class Fp3dCardTemplates extends LitElement {
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .fp3d-tpl-item:hover {
+      .hs3d-tpl-item:hover {
         background: rgba(55, 224, 255, 0.08);
       }
-      .fp3d-tpl-item[aria-current="true"] {
+      .hs3d-tpl-item[aria-current="true"] {
         background: rgba(55, 224, 255, 0.14);
-        border-color: var(--fp3d-accent);
+        border-color: var(--hs3d-accent);
         font-weight: 600;
       }
-      .fp3d-tpl-add {
-        color: var(--fp3d-accent);
+      .hs3d-tpl-add {
+        color: var(--hs3d-accent);
       }
-      .fp3d-tpl-main {
+      .hs3d-tpl-main {
         min-width: 0;
         display: grid;
         gap: 12px;
       }
-      details.fp3d-tpl-use > summary {
+      details.hs3d-tpl-use > summary {
         cursor: pointer;
         font-weight: 600;
       }
-      details.fp3d-tpl-use[open] > summary {
+      details.hs3d-tpl-use[open] > summary {
         margin-bottom: 4px;
       }
       @media (max-width: 1000px) {
-        .fp3d-tpl-layout {
+        .hs3d-tpl-layout {
           grid-template-columns: 1fr;
         }
-        .fp3d-tpl-side {
+        .hs3d-tpl-side {
           position: static;
           grid-template-columns: 1fr 1fr;
         }
       }
       /* the form on the left, the preview on the right (it stays in sight while the form scrolls) */
-      .fp3d-tpl-split {
+      .hs3d-tpl-split {
         display: grid;
         grid-template-columns: minmax(340px, 1fr) minmax(0, 1.3fr);
         gap: 16px;
         align-items: start;
       }
-      .fp3d-tpl-split.fp3d-tpl-nopreview {
+      .hs3d-tpl-split.hs3d-tpl-nopreview {
         grid-template-columns: minmax(0, 1fr) auto;
       }
-      .fp3d-tpl-split > .fp3d-tpl-preview {
+      .hs3d-tpl-split > .hs3d-tpl-preview {
         order: 2;
       }
-      .fp3d-tpl-split.fp3d-tpl-big > .fp3d-tpl-preview {
+      .hs3d-tpl-split.hs3d-tpl-big > .hs3d-tpl-preview {
         order: 0;
       }
       /* large: the preview over the whole width, the form below it */
-      .fp3d-tpl-split.fp3d-tpl-big {
+      .hs3d-tpl-split.hs3d-tpl-big {
         grid-template-columns: 1fr;
       }
-      .fp3d-tpl-big .fp3d-tpl-preview {
+      .hs3d-tpl-big .hs3d-tpl-preview {
         position: static;
       }
-      .fp3d-tpl-preview {
+      .hs3d-tpl-preview {
         position: sticky;
         top: 0;
         display: grid;
         gap: 8px;
         z-index: 1;
       }
-      .fp3d-tpl-preview .fp3d-tpl-row {
+      .hs3d-tpl-preview .hs3d-tpl-row {
         flex-wrap: nowrap;
       }
-      .fp3d-tpl-stage {
+      .hs3d-tpl-stage {
         position: relative;
         overflow: hidden;
         border-radius: 12px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
       }
-      .fp3d-tpl-screen {
+      .hs3d-tpl-screen {
         position: absolute;
         top: 0;
         left: 0;
         transform-origin: 0 0;
       }
-      .fp3d-tpl-size {
+      .hs3d-tpl-size {
         margin-left: auto;
         padding: 6px 8px;
         border-radius: 8px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: #0a1324;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font: inherit;
         font-size: 13px;
       }
@@ -748,20 +748,20 @@ export class Fp3dCardTemplates extends LitElement {
       select option,
       select optgroup {
         background: #0a1324;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
       }
       select optgroup {
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
         font-style: normal;
         font-weight: 600;
       }
-      .fp3d-tpl-mode {
+      .hs3d-tpl-mode {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
       }
-      .fp3d-tpl-warn {
+      .hs3d-tpl-warn {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -773,80 +773,80 @@ export class Fp3dCardTemplates extends LitElement {
         color: #ffcf8a;
         font-size: 13px;
       }
-      .fp3d-tpl-screen neonplan3d-card {
+      .hs3d-tpl-screen homestudio-card {
         display: block;
         height: 100%;
       }
       @media (max-width: 900px) {
-        .fp3d-tpl-split,
-        .fp3d-tpl-split.fp3d-tpl-nopreview {
+        .hs3d-tpl-split,
+        .hs3d-tpl-split.hs3d-tpl-nopreview {
           grid-template-columns: 1fr;
         }
-        .fp3d-tpl-preview {
+        .hs3d-tpl-preview {
           position: static;
         }
       }
       /* the card editor follows Home Assistant's colours: here it takes NeonPlan's, fields dark and clear like the editor's */
-      .fp3d-tpl-form {
-        --primary-text-color: var(--fp3d-text);
-        --secondary-text-color: var(--fp3d-soft);
+      .hs3d-tpl-form {
+        --primary-text-color: var(--hs3d-text);
+        --secondary-text-color: var(--hs3d-soft);
         --divider-color: rgba(120, 190, 255, 0.35);
         --card-background-color: #0a1324;
-        --primary-color: var(--fp3d-accent);
-        --fp3d-field-hover: rgba(55, 224, 255, 0.08);
+        --primary-color: var(--hs3d-accent);
+        --hs3d-field-hover: rgba(55, 224, 255, 0.08);
         color-scheme: dark;
       }
-      .fp3d-tpl-open {
+      .hs3d-tpl-open {
         display: grid;
         gap: 6px;
         padding-top: 10px;
-        border-top: 1px solid var(--fp3d-line);
+        border-top: 1px solid var(--hs3d-line);
       }
-      .fp3d-tpl-open ul {
+      .hs3d-tpl-open ul {
         list-style: none;
         margin: 0;
         padding: 0;
         display: grid;
         gap: 6px;
       }
-      .fp3d-tpl-open li {
+      .hs3d-tpl-open li {
         display: grid;
         grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto auto auto;
         gap: 10px;
         align-items: center;
         padding: 8px 10px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         font-size: 13px;
       }
-      .fp3d-tpl-open li.fp3d-tpl-mine {
-        border-color: var(--fp3d-accent);
+      .hs3d-tpl-open li.hs3d-tpl-mine {
+        border-color: var(--hs3d-accent);
       }
-      .fp3d-tpl-dev {
+      .hs3d-tpl-dev {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .fp3d-tpl-old {
+      .hs3d-tpl-old {
         color: #ffcf8a;
         font-size: 12px;
       }
       @media (max-width: 700px) {
-        .fp3d-tpl-open li {
+        .hs3d-tpl-open li {
           grid-template-columns: 1fr auto;
         }
       }
-      .fp3d-tpl-note {
+      .hs3d-tpl-note {
         margin: 0;
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
         font-size: 13px;
       }
-      .fp3d-sub {
-        color: var(--fp3d-soft);
+      .hs3d-sub {
+        color: var(--hs3d-soft);
         font-size: 13px;
       }
     `,
   ];
 }
 
-if (!customElements.get("fp3d-card-templates")) customElements.define("fp3d-card-templates", Fp3dCardTemplates);
+if (!customElements.get("hs3d-card-templates")) customElements.define("hs3d-card-templates", Fp3dCardTemplates);

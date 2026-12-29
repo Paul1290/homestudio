@@ -67,12 +67,23 @@ branch is not published to HACS until the remaining gates pass.
   version-only strings; checks for dashboard markup no longer depend on a
   particular minifier-generated variable name.
 
+### Namespace and preview migration
+
+- Runtime WebSocket commands, custom-element names, CSS selectors and local
+  storage keys now use the HomeStudio namespace in maintained source. The
+  regression test verifies frontend command literals against registered
+  backend commands and rejects upstream transport/element names.
+- Plan exports now use the same `homestudio` format as the shipped editor;
+  the importer accepts both HomeStudio and legacy NeonPlan plan exports.
+  The historical backup marker and portable pack extension remain unchanged.
+- The standalone demo uses HomeStudio paths directly; browser tests no longer
+  need to rewrite the preview at serving time. The Pages workflow copies
+  frontend files from the correct integration directory.
+
 ## Still outstanding
 
 - Complete migration of the remaining legacy dashboard support components,
   overview, editor and 3D changes into maintained source.
-- Align remaining runtime WebSocket, component and local-storage namespaces,
-  preserving established backup and model formats where required.
 - Prove the full rebuilt main/editor/viewer bundles can replace the committed
   bundles using the browser and Home Assistant integration tests. **Do not
   publish a HACS release before this succeeds.**

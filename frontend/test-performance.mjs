@@ -17,7 +17,7 @@ const server = createServer((req, res) => {
     if (!file.startsWith((path.startsWith(prefix) ? bundleRoot : root) + "/")) return res.writeHead(403).end();
     if (path.includes("/private/packs/")) return res.writeHead(200, {"content-type":"application/json"}).end(path.endsWith("starter.json") ? '{"id":"test.empty","items":[],"name":"Empty"}' : "[]");
     let content = readFileSync(file);
-    if (path === "/preview/index.html") content = content.toString().replaceAll("neonplan3d", "homestudio").replaceAll("fp3d-", "hs3d-");
+    if (path === "/preview/index.html") content = content.toString();
     res.writeHead(200, {"content-type": {".html":"text/html",".js":"text/javascript",".json":"application/json",".woff2":"font/woff2"}[extname(file)] ?? "application/octet-stream"}).end(content);
   } catch {
     res.writeHead(404).end();

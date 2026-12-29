@@ -1,4 +1,4 @@
-// Loads the card's visual editor only when the dashboard opens it (it defines <neonplan3d-card-editor>).
+// Loads the card's visual editor only when the dashboard opens it (it defines <homestudio-card-editor>).
 
 /** Content hash of the card editor bundle, set by the build (see build.mjs). */
 declare const __FP3D_CARD_EDITOR_HASH__: string;

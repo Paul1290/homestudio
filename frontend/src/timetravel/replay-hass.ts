@@ -22,15 +22,15 @@ export class ReplayReadOnly extends Error {
 
 /** Websocket commands that only read (the rest is refused while replaying). */
 export const WS_ALLOWED: ReadonlySet<string> = new Set([
-  "neonplan3d/building/get",
-  "neonplan3d/plans/list",
-  "neonplan3d/image/get",
-  "neonplan3d/packs/list",
-  "neonplan3d/timetravel/history",
+  "homestudio/building/get",
+  "homestudio/plans/list",
+  "homestudio/image/get",
+  "homestudio/packs/list",
+  "homestudio/timetravel/history",
   "history/history_during_period",
   "recorder/statistics_during_period",
 ]);
-const SUBSCRIBE_ALLOWED: ReadonlySet<string> = new Set(["neonplan3d/building/subscribe", "neonplan3d/plans/subscribe"]);
+const SUBSCRIBE_ALLOWED: ReadonlySet<string> = new Set(["homestudio/building/subscribe", "homestudio/plans/subscribe"]);
 
 /** Attributes that change over time: the live values must not show in the past (the history has its own). */
 const DYNAMIC: Record<string, readonly string[]> = {
@@ -62,7 +62,7 @@ function withoutKeys(attrs: Record<string, unknown>, keys: readonly string[] | u
 }
 
 function refuse(what: string): never {
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("fp3d-replay-blocked", { detail: { what } }));
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("hs3d-replay-blocked", { detail: { what } }));
   throw new ReplayReadOnly(what);
 }
 

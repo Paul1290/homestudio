@@ -20,11 +20,11 @@ test("error messages lose URLs, addresses, entity ids, tokens and long ids", () 
 });
 
 test("only errors of our own bundles have a place, without the URL before it", () => {
-  const stack = "TypeError: boom\n    at a (http://10.0.0.2:8123/neonplan3d_static/neonplan3d-3d.js?v=1.17.0-abc:1:23456)\n    at b (x.js:1:1)";
-  assert.equal(ourFrame(stack), "neonplan3d-3d.js:1:23456");
-  assert.equal(ourFrame("Error\n    at f (https://ha/neonplan3d_static/neonplan3d.js:2:99)"), "neonplan3d.js:2:99");
+  const stack = "TypeError: boom\n    at a (http://10.0.0.2:8123/homestudio_static/homestudio-3d.js?v=1.17.0-abc:1:23456)\n    at b (x.js:1:1)";
+  assert.equal(ourFrame(stack), "homestudio-3d.js:1:23456");
+  assert.equal(ourFrame("Error\n    at f (https://ha/homestudio_static/homestudio.js:2:99)"), "homestudio.js:2:99");
   assert.equal(ourFrame("Error\n    at f (https://ha/frontend_latest/app.js:2:99)"), null);
-  assert.equal(ourFrame(undefined, "https://ha/neonplan3d_static/neonplan3d-editor.js?v=1", 1, 5), "neonplan3d-editor.js:1:5");
+  assert.equal(ourFrame(undefined, "https://ha/homestudio_static/homestudio-editor.js?v=1", 1, 5), "homestudio-editor.js:1:5");
   assert.equal(ourFrame(undefined, "https://ha/other.js", 1, 5), null);
 });
 

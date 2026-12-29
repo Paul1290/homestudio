@@ -17,13 +17,13 @@ export function loadVoice(): Promise<typeof VoiceBundle> {
 }
 
 /**
- * Whether the microphone probe was asked for in the address ("?fp3d_mic=1", also after "#"). Remembered for this tab:
+ * Whether the microphone probe was asked for in the address ("?hs3d_mic=1", also after "#"). Remembered for this tab:
  * Home Assistant may drop the parameter when it forwards to a dashboard.
  */
 export function micProbeAsked(): boolean {
   try {
-    if (/[?&#]fp3d_mic=1\b/.test(location.href)) sessionStorage.setItem("neonplan3d.mic", "1");
-    return sessionStorage.getItem("neonplan3d.mic") === "1";
+    if (/[?&#]hs3d_mic=1\b/.test(location.href)) sessionStorage.setItem("homestudio.mic", "1");
+    return sessionStorage.getItem("homestudio.mic") === "1";
   } catch {
     return false;
   }
@@ -32,7 +32,7 @@ export function micProbeAsked(): boolean {
 /** Voice control on this device: the microphone button in the 3D view (the card has its option `voice`). */
 export function voiceOnHere(): boolean {
   try {
-    return localStorage.getItem("neonplan3d.voice") === "1";
+    return localStorage.getItem("homestudio.voice") === "1";
   } catch {
     return false;
   }
@@ -40,17 +40,17 @@ export function voiceOnHere(): boolean {
 
 export function setVoiceHere(on: boolean): void {
   try {
-    if (on) localStorage.setItem("neonplan3d.voice", "1");
-    else localStorage.removeItem("neonplan3d.voice");
+    if (on) localStorage.setItem("homestudio.voice", "1");
+    else localStorage.removeItem("homestudio.voice");
   } catch {
     // private mode: nothing remembered
   }
 }
 
-/** This device's screen name for Assist and the service `neonplan3d.ask` ("Küche"); empty: reacts to every sentence. */
+/** This device's screen name for Assist and the service `homestudio.ask` ("Küche"); empty: reacts to every sentence. */
 export function screenName(): string {
   try {
-    return localStorage.getItem("neonplan3d.screen") ?? "";
+    return localStorage.getItem("homestudio.screen") ?? "";
   } catch {
     return "";
   }
@@ -58,8 +58,8 @@ export function screenName(): string {
 
 export function setScreenName(name: string): void {
   try {
-    if (name.trim()) localStorage.setItem("neonplan3d.screen", name.trim());
-    else localStorage.removeItem("neonplan3d.screen");
+    if (name.trim()) localStorage.setItem("homestudio.screen", name.trim());
+    else localStorage.removeItem("homestudio.screen");
   } catch {
     // private mode: nothing remembered
   }
@@ -68,7 +68,7 @@ export function setScreenName(name: string): void {
 /** The Assist pipeline chosen for this device (null: Home Assistant's preferred one). */
 export function voicePipeline(): string | null {
   try {
-    return localStorage.getItem("neonplan3d.voicePipeline");
+    return localStorage.getItem("homestudio.voicePipeline");
   } catch {
     return null;
   }
@@ -76,8 +76,8 @@ export function voicePipeline(): string | null {
 
 export function setVoicePipeline(id: string | null): void {
   try {
-    if (id) localStorage.setItem("neonplan3d.voicePipeline", id);
-    else localStorage.removeItem("neonplan3d.voicePipeline");
+    if (id) localStorage.setItem("homestudio.voicePipeline", id);
+    else localStorage.removeItem("homestudio.voicePipeline");
   } catch {
     // private mode: nothing remembered
   }
@@ -86,7 +86,7 @@ export function setVoicePipeline(id: string | null): void {
 /** The Home Assistant area this device hangs in, for sentences without a room ("Licht an"); null: none (as before). */
 export function voiceArea(): string | null {
   try {
-    return localStorage.getItem("neonplan3d.voiceArea");
+    return localStorage.getItem("homestudio.voiceArea");
   } catch {
     return null;
   }
@@ -94,8 +94,8 @@ export function voiceArea(): string | null {
 
 export function setVoiceArea(id: string | null): void {
   try {
-    if (id) localStorage.setItem("neonplan3d.voiceArea", id);
-    else localStorage.removeItem("neonplan3d.voiceArea");
+    if (id) localStorage.setItem("homestudio.voiceArea", id);
+    else localStorage.removeItem("homestudio.voiceArea");
   } catch {
     // private mode: nothing remembered
   }
@@ -104,7 +104,7 @@ export function setVoiceArea(id: string | null): void {
 /** The probe closed: it does not open again in this tab. */
 export function micProbeDone(): void {
   try {
-    sessionStorage.removeItem("neonplan3d.mic");
+    sessionStorage.removeItem("homestudio.mic");
   } catch {
     // private mode
   }

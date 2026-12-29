@@ -1,4 +1,4 @@
-// Loads the editor bundle only when the editor is opened (it defines <fp3d-editor>).
+// Loads the editor bundle only when the editor is opened (it defines <hs3d-editor>).
 
 /** Content hash of the editor bundle, set by the build (see build.mjs). */
 declare const __FP3D_EDITOR_HASH__: string;

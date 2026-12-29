@@ -831,7 +831,7 @@ export class FloorplanViewer {
     this.explode = options.explode ?? true;
     this.renderer = this.makeRenderer(options.quality ?? "auto");
     this.labels = document.createElement("div");
-    this.labels.className = "fp3d-labels";
+    this.labels.className = "hs3d-labels";
     host.append(this.labels);
     this.patternTexture = makePatternTexture();
     this.blindTexture = makeBlindTexture();
@@ -1095,21 +1095,21 @@ export class FloorplanViewer {
       const el = pin.el;
       if (pin.icon !== d.icon) {
         pin.icon = d.icon;
-        el.querySelector(".fp3d-dev-icon")!.innerHTML = d.icon;
+        el.querySelector(".hs3d-dev-icon")!.innerHTML = d.icon;
       }
       if (pin.text !== d.text) {
         pin.text = d.text;
-        el.querySelector(".fp3d-dev-text")!.textContent = d.text;
+        el.querySelector(".hs3d-dev-text")!.textContent = d.text;
       }
       const caption = d.caption ?? "";
       if (pin.caption !== caption) {
         pin.caption = caption;
-        el.querySelector(".fp3d-dev-name")!.textContent = caption;
+        el.querySelector(".hs3d-dev-name")!.textContent = caption;
       }
       const watt = d.power !== null && d.power !== undefined && d.power >= 1 ? (d.powerText ?? `${Math.round(d.power)} W`) : "";
       if (pin.watt !== watt) {
         pin.watt = watt;
-        el.querySelector(".fp3d-dev-watt")!.textContent = watt;
+        el.querySelector(".hs3d-dev-watt")!.textContent = watt;
       }
       const label = `${d.name}: ${d.text}`;
       if (pin.label !== label) {
@@ -1119,17 +1119,17 @@ export class FloorplanViewer {
       }
       if (pin.active !== d.active) {
         pin.active = d.active;
-        el.classList.toggle("fp3d-dev-on", d.active);
+        el.classList.toggle("hs3d-dev-on", d.active);
       }
       if (pin.unavailable !== d.unavailable) {
         pin.unavailable = d.unavailable;
-        el.classList.toggle("fp3d-dev-na", d.unavailable);
+        el.classList.toggle("hs3d-dev-na", d.unavailable);
       }
       const glow = d.glow ? `rgb(${d.glow.color.map((c) => Math.round(c * 255)).join(", ")})` : "";
       if (pin.glow !== glow) {
         pin.glow = glow;
-        if (glow) el.style.setProperty("--fp3d-glow", glow);
-        else el.style.removeProperty("--fp3d-glow");
+        if (glow) el.style.setProperty("--hs3d-glow", glow);
+        else el.style.removeProperty("--hs3d-glow");
       }
     }
     for (const [id, pin] of this.devicePins) {
@@ -1466,7 +1466,7 @@ export class FloorplanViewer {
       let pin = this.personPins.get(p.id);
       if (!pin) {
         pin = document.createElement("div");
-        pin.className = "fp3d-person";
+        pin.className = "hs3d-person";
         pin.dataset.entity = p.id;
         const id = p.id;
         pin.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1483,10 +1483,10 @@ export class FloorplanViewer {
       }
       pin.title = p.name;
       pin.setAttribute("aria-label", p.name);
-      pin.style.setProperty("--fp3d-pc", p.color ?? "#ff5fd2");
+      pin.style.setProperty("--hs3d-pc", p.color ?? "#ff5fd2");
       // located people stand as a figure (the pin then only carries the name above its head)
       const figure = this.personLook === "figure" && !!p.entity && !p.thing;
-      pin.classList.toggle("fp3d-person-figure", figure);
+      pin.classList.toggle("hs3d-person-figure", figure);
       const fig = this.figures.get(p.id);
       if (figure && (!fig || fig.userData.color !== (p.color ?? "#ff5fd2"))) {
         this.dropFigure(p.id);
@@ -1495,14 +1495,14 @@ export class FloorplanViewer {
         this.figures.set(p.id, made);
         this.scene.add(made);
       } else if (!figure && fig) this.dropFigure(p.id);
-      pin.classList.toggle("fp3d-person-tap", !!p.entity);
+      pin.classList.toggle("hs3d-person-tap", !!p.entity);
       if (pin.dataset.picture !== (p.picture ?? "") || pin.dataset.initials !== p.initials || pin.dataset.tag !== (p.tag ?? "")) {
         pin.dataset.picture = p.picture ?? "";
         pin.dataset.initials = p.initials;
         pin.dataset.tag = p.tag ?? "";
         pin.replaceChildren();
         const face = document.createElement("span");
-        face.className = "fp3d-person-face";
+        face.className = "hs3d-person-face";
         if (p.picture) {
           const img = document.createElement("img");
           img.src = p.picture;
@@ -1513,7 +1513,7 @@ export class FloorplanViewer {
         pin.append(face);
         if (p.tag) {
           const tag = document.createElement("span");
-          tag.className = "fp3d-person-tag";
+          tag.className = "hs3d-person-tag";
           tag.textContent = p.tag;
           pin.append(tag);
         }
@@ -1711,7 +1711,7 @@ export class FloorplanViewer {
     this.options.onMorph?.(roomOnly ? 0 : m);
     for (const fv of this.floors) {
       fv.patternMesh.visible = !this.lowQuality && !(nearOn && near.natural);
-      const shadows = fv.group.getObjectByName("fp3d-contact-shadows");
+      const shadows = fv.group.getObjectByName("hs3d-contact-shadows");
       if (shadows && !this.style.shadows) shadows.visible = nearOn;
       lightOnSurfaces(fv.glowMesh.material as MeshBasicMaterial, nearOn && !!near.natural);
       // window glass and device displays follow like the light (#1070, #1071)
@@ -1826,7 +1826,7 @@ export class FloorplanViewer {
       const dim = this.style.natural ? (this.style.dim ?? 0) : 0;
       glassLook(fv.materials.glass, !!this.style.natural, dim, fv.o);
       screenLook(fv.materials.screens, !!this.style.natural, dim);
-      const old = fv.group.getObjectByName("fp3d-contact-shadows");
+      const old = fv.group.getObjectByName("hs3d-contact-shadows");
       if (old) {
         fv.group.remove(old);
         (old as Mesh).geometry.dispose();
@@ -2394,15 +2394,15 @@ export class FloorplanViewer {
     pin.textContent = "";
     // the name in a span of its own: with the room names switched off the values still show, without the name
     const label = document.createElement("span");
-    label.className = "fp3d-pin-name";
+    label.className = "hs3d-pin-name";
     label.textContent = name || "–";
     pin.append(label);
     if (info) {
       const small = document.createElement("small");
       small.textContent = info;
       pin.append(small);
-      pin.classList.add("fp3d-pin-info");
-    } else pin.classList.remove("fp3d-pin-info");
+      pin.classList.add("hs3d-pin-info");
+    } else pin.classList.remove("hs3d-pin-info");
   }
 
   /** Values behind the room names (the "values" heat mode); an empty map clears them. */
@@ -2724,7 +2724,7 @@ export class FloorplanViewer {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 0.75 : quality === "high" ? 2.5 : 2));
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = SRGBColorSpace;
-    renderer.domElement.className = "fp3d-canvas";
+    renderer.domElement.className = "hs3d-canvas";
     // only the context in use counts: a quality change drops the old one on purpose (#1196)
     renderer.domElement.addEventListener("webglcontextlost", () => {
       if (!this.disposed && this.renderer === renderer) this.options.onContextLost?.();
@@ -2838,16 +2838,16 @@ export class FloorplanViewer {
 
   private makeDevicePin(entityId: string, furnitureId?: string): HTMLButtonElement {
     const pin = document.createElement("button");
-    pin.className = "fp3d-dev";
+    pin.className = "hs3d-dev";
     pin.dataset.entity = entityId;
     const icon = document.createElement("span");
-    icon.className = "fp3d-dev-icon";
+    icon.className = "hs3d-dev-icon";
     const text = document.createElement("span");
-    text.className = "fp3d-dev-text";
+    text.className = "hs3d-dev-text";
     const watt = document.createElement("span");
-    watt.className = "fp3d-dev-watt";
+    watt.className = "hs3d-dev-watt";
     const name = document.createElement("span");
-    name.className = "fp3d-dev-name";
+    name.className = "hs3d-dev-name";
     pin.append(icon, text, watt, name);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let held = false;
@@ -3349,7 +3349,7 @@ export class FloorplanViewer {
       this.root.add(group);
 
       const label = document.createElement("button");
-      label.className = "fp3d-pin fp3d-pin-floor";
+      label.className = "hs3d-pin hs3d-pin-floor";
       label.dataset.floor = floor.id;
       const name = document.createElement("b");
       name.textContent = floor.name || "–";
@@ -3365,7 +3365,7 @@ export class FloorplanViewer {
       // the rooms, and the outdoor areas acting as rooms (#100) with their names
       for (const room of zonesOf(floor)) {
         const pin = document.createElement("button");
-        pin.className = "fp3d-pin";
+        pin.className = "hs3d-pin";
         pin.dataset.room = room.id;
         pin.dataset.floor = floor.id;
         this.fillRoomPin(pin, room.name, this.roomInfo.get(room.id));
@@ -4965,8 +4965,8 @@ export class FloorplanViewer {
       }
       colors.needsUpdate = true;
     }
-    for (const pin of this.labels.querySelectorAll<HTMLElement>(".fp3d-pin")) {
-      pin.classList.toggle("fp3d-pin-active", !!pin.dataset.room && pin.dataset.room === this.roomId);
+    for (const pin of this.labels.querySelectorAll<HTMLElement>(".hs3d-pin")) {
+      pin.classList.toggle("hs3d-pin-active", !!pin.dataset.room && pin.dataset.room === this.roomId);
     }
     this.invalidate();
   }
@@ -5407,7 +5407,7 @@ export class FloorplanViewer {
       this.options.onFurnitureSelect?.(null);
     }
     this.selectedDevice = id;
-    for (const pin of this.devicePins.values()) pin.el.classList.toggle("fp3d-dev-sel", pin.el.dataset.entity === id);
+    for (const pin of this.devicePins.values()) pin.el.classList.toggle("hs3d-dev-sel", pin.el.dataset.entity === id);
   }
 
   private dragFurniture(x: number, y: number): void {
@@ -6207,9 +6207,9 @@ export class FloorplanViewer {
     this.controls.flyTo({ target: new Vector3(x, fv.floor.elevation + fv.ty + y, z), radius: (view?.radius ?? 5.5) * back, phi: view?.phi ?? 0.78, ...(view?.theta !== undefined ? { theta: view.theta } : {}) }, 900);
     if (entityId) {
       this.flashes.set(entityId, performance.now() + 2400);
-      const pin = this.host.querySelector<HTMLElement>(`.fp3d-dev[data-entity="${CSS.escape(entityId)}"]`);
-      pin?.classList.add("fp3d-dev-found");
-      setTimeout(() => pin?.classList.remove("fp3d-dev-found"), 2600);
+      const pin = this.host.querySelector<HTMLElement>(`.hs3d-dev[data-entity="${CSS.escape(entityId)}"]`);
+      pin?.classList.add("hs3d-dev-found");
+      setTimeout(() => pin?.classList.remove("hs3d-dev-found"), 2600);
     }
     this.invalidate();
   }
@@ -6584,8 +6584,8 @@ export class FloorplanViewer {
       const mode = this.roomId === null ? (d.full ? "full" : "") : d.roomId === this.roomId ? "full" : "dim";
       if (this.pinMode.get(pin) !== mode) {
         this.pinMode.set(pin, mode);
-        pin.classList.toggle("fp3d-dev-full", mode === "full");
-        pin.classList.toggle("fp3d-dev-dim", mode === "dim");
+        pin.classList.toggle("hs3d-dev-full", mode === "full");
+        pin.classList.toggle("hs3d-dev-dim", mode === "dim");
       }
       this.place(pin, `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`);
     }
@@ -6767,7 +6767,7 @@ function patternMaterial(texture: CanvasTexture, theme: ThemeUniform): MeshBasic
       if (uMorphN > 0 && uMorphNatural > 0.5) diffuseColor *= 1.0 - fp3dMorphAt(vFp3dWorld);`,
       );
   };
-  m.customProgramCacheKey = () => "fp3d-pattern";
+  m.customProgramCacheKey = () => "hs3d-pattern";
   return m;
 }
 
@@ -6815,7 +6815,7 @@ function coneMaterial(natural: boolean): MeshBasicMaterial {
   m.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  gl_FragColor = vec4(gl_FragColor.rgb * gl_FragColor.a, max(max(gl_FragColor.r, gl_FragColor.g), gl_FragColor.b) * gl_FragColor.a);");
   };
-  m.customProgramCacheKey = () => "fp3d-cone";
+  m.customProgramCacheKey = () => "hs3d-cone";
   return m;
 }
 
@@ -6959,7 +6959,7 @@ function pipeLineMaterial(time: { value: number }): MeshBasicMaterial {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.97, 0.9), 0.38 * fp3dSwell * fp3dAcross);`,
       );
   };
-  m.customProgramCacheKey = () => "fp3d-pipe-line";
+  m.customProgramCacheKey = () => "hs3d-pipe-line";
   return m;
 }
 
@@ -6986,7 +6986,7 @@ function flowMaterial(time: { value: number }): MeshBasicMaterial {
         diffuseColor.rgb *= (0.3 + 1.7 * fp3dDot) * (0.2 + 0.8 * fp3dCore);`,
       );
   };
-  m.customProgramCacheKey = () => "fp3d-flow";
+  m.customProgramCacheKey = () => "hs3d-flow";
   return m;
 }
 
@@ -7312,7 +7312,7 @@ function contactShadows(floor: Floor): Mesh | null {
   geo.setAttribute("uv", new Float32BufferAttribute(uv, 2));
   contactMaterial ??= new MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, depthWrite: false, opacity: 0.9, side: DoubleSide });
   const mesh = new Mesh(geo, contactMaterial);
-  mesh.name = "fp3d-contact-shadows";
+  mesh.name = "hs3d-contact-shadows";
   // after the floor's tile pattern (render order 2)
   mesh.renderOrder = 3;
   return mesh;

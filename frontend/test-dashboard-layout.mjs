@@ -14,8 +14,7 @@ const server = createServer((req, res) => {
       .end(p.endsWith("starter.json") ? '{"id":"test.empty","items":[],"name":"Empty"}' : "[]");
     let content = readFileSync(p);
     if (p.endsWith("/preview/index.html")) {
-      content = content.toString().replaceAll("neonplan3d", "homestudio")
-        .replaceAll("fp3d-", "hs3d-").split('if (params.has("site")) {')[0] +
+      content = content.toString().split('if (params.has("site")) {')[0] +
         "window.testHass=hass; window.demoPlans=plans; </script></body></html>";
     }
     res.writeHead(200, {"content-type":{".html":"text/html",".js":"text/javascript",".json":"application/json",".woff2":"font/woff2"}[extname(p)] ?? "application/octet-stream"}).end(content);

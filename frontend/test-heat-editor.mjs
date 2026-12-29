@@ -9,7 +9,7 @@ const server=createServer((req,res)=>{
  const p=resolve(root,"."+new URL(req.url,"http://localhost").pathname);
  if(!p.startsWith(root+"/"))return res.writeHead(403).end();
  let content=readFileSync(p);
- if(p.endsWith("/preview/index.html"))content=content.toString().replaceAll("neonplan3d","homestudio").replaceAll("fp3d-","hs3d-");
+ if(p.endsWith("/preview/index.html"))content=content.toString();
  res.writeHead(200,{"content-type":({".html":"text/html",".js":"text/javascript",".json":"application/json",".woff2":"font/woff2"})[extname(p)]??"application/octet-stream"}).end(content);
  }catch{res.writeHead(404).end()}
 });

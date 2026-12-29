@@ -12,6 +12,11 @@ assert.equal(typeof viewer.FloorMap, "undefined");
 assert.equal(typeof viewer.WalkCamera, "undefined");
 assert.equal(typeof walk.FloorMap, "function");
 assert.equal(typeof walk.WalkCamera, "function");
+for (const name of ["homestudio.js","homestudio-editor.js","homestudio-card-editor.js","homestudio-3d.js","homestudio-walk.js"]) {
+  const js = readFileSync(file(name),"utf8");
+  assert.doesNotMatch(js, /["'`]neonplan3d\//, name + " still uses upstream WebSocket commands");
+  assert.doesNotMatch(js, /customElements\.define\(["'](?:neonplan3d-|fp3d-)/, name + " still registers upstream custom elements");
+}
 for (const name of ["homestudio.js","homestudio-editor.js"]) {
   const js = readFileSync(file(name),"utf8");
   assert.ok(js.includes("homestudio-3d.js?v="+hash("homestudio-3d.js")), name + " must load the hashed HomeStudio viewer");

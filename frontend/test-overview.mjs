@@ -17,8 +17,6 @@ const server = createServer((req, res) => {
       content =
         content
           .toString()
-          .replaceAll("neonplan3d", "homestudio")
-          .replaceAll("fp3d-", "hs3d-")
           .split('if (params.has("site")) {')[0] +
         "window.testHass=hass; window.demoPlans=plans; </script></body></html>";
     res

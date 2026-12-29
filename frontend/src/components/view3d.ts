@@ -61,7 +61,7 @@ function meterUnit(hass: HomeAssistant, id: string | null | undefined): string {
 /** Today's water: litres while it is less than 10 m³ (a household's day), else in the meter's unit. */
 /** A module card's small curve (the last hours) in its colour. */
 function sparkLine(values: readonly number[], color: string) {
-  return html`<svg class="fp3d-holo-spark" viewBox="0 0 120 22" preserveAspectRatio="none" aria-hidden="true">${svg`<polyline points=${sparkPoints(values, 120, 22)} style=${`stroke:${color}`} />`}</svg>`;
+  return html`<svg class="hs3d-holo-spark" viewBox="0 0 120 22" preserveAspectRatio="none" aria-hidden="true">${svg`<polyline points=${sparkPoints(values, 120, 22)} style=${`stroke:${color}`} />`}</svg>`;
 }
 
 function waterText(hass: HomeAssistant, v: number, unit: string): string {
@@ -461,7 +461,7 @@ export class Fp3dView3d extends LitElement {
   declare zoomScope: string | null;
   /** How far the zoom style has come (0 = far look, 1 = near style): the near background's opacity, set directly. */
   private morph = 0;
-  /** A style set from outside for this device (the action `neonplan3d.set_style`, a voice command), until a time. */
+  /** A style set from outside for this device (the action `homestudio.set_style`, a voice command), until a time. */
   private declare _styleOverride: { style: string; until: number | null } | null;
   /** Date and time in a corner of the view (D631); null or "off": none. */
   declare clock: ClockPos | null;
@@ -749,7 +749,7 @@ export class Fp3dView3d extends LitElement {
   /** Washers, dryers and dishwashers as last read: whether they run (the live director notices a program ending). */
   private appliances = new Map<string, { floorId: string; x: number; z: number; entity: string; running: boolean }>();
   private directing = new Director();
-  /** Lab: the microphone probe ("?fp3d_mic=1" in the address). */
+  /** Lab: the microphone probe ("?hs3d_mic=1" in the address). */
   private declare _micProbe: boolean;
   private directorTimer: ReturnType<typeof setTimeout> | undefined;
   private restTimer: ReturnType<typeof setTimeout> | undefined;
@@ -845,7 +845,7 @@ export class Fp3dView3d extends LitElement {
     this._popup = null;
     this.popupValues = {};
     try {
-      this._thumbsCompact = localStorage.getItem("neonplan3d.thumbs_compact") === "1";
+      this._thumbsCompact = localStorage.getItem("homestudio.thumbs_compact") === "1";
     } catch {
       this._thumbsCompact = false;
     }
@@ -883,7 +883,7 @@ export class Fp3dView3d extends LitElement {
     this._micProbe = micProbeAsked();
     this._alerts = [];
     this._household = [];
-    this._hhFolded = readFlag("neonplan3d.hhFolded");
+    this._hhFolded = readFlag("homestudio.hhFolded");
     this._binInfo = null;
     this._gangMenu = null;
     this.householdCard = true;
@@ -897,8 +897,8 @@ export class Fp3dView3d extends LitElement {
     this._flyIn = null;
     this._spotHint = null;
     try {
-      this._flows = localStorage.getItem("neonplan3d.flows") === "1";
-      this._holoShow = localStorage.getItem("neonplan3d.holos") !== "0";
+      this._flows = localStorage.getItem("homestudio.flows") === "1";
+      this._holoShow = localStorage.getItem("homestudio.holos") !== "0";
     } catch {
       this._flows = false;
       this._holoShow = true;
@@ -926,7 +926,7 @@ export class Fp3dView3d extends LitElement {
     this.watchAsk();
   }
 
-  /** Listens to the sentences Assist and the service `neonplan3d.ask` hand to the views (once the connection is there). */
+  /** Listens to the sentences Assist and the service `homestudio.ask` hand to the views (once the connection is there). */
   private watchAsk(): void {
     const hass = this.hass;
     if (this.unsubAsk || !hass?.connection || !this.isConnected) return;
@@ -1034,7 +1034,7 @@ export class Fp3dView3d extends LitElement {
       "wheel",
       (e) => {
         const ev = e as WheelEvent;
-        if (!(ev.target as Element | null)?.closest?.(".fp3d-holo")) return;
+        if (!(ev.target as Element | null)?.closest?.(".hs3d-holo")) return;
         const canvas = this.renderRoot.querySelector("canvas");
         if (!canvas) return;
         ev.preventDefault();
@@ -1047,7 +1047,7 @@ export class Fp3dView3d extends LitElement {
 
   /** Follows the stage's width: the floor pictures shrink on narrow screens. */
   private observeStage(): void {
-    const stage = this.renderRoot.querySelector(".fp3d-stage");
+    const stage = this.renderRoot.querySelector(".hs3d-stage");
     if (!stage || this.resizeObs || typeof ResizeObserver !== "function") return;
     this.resizeObs = new ResizeObserver((entries) => {
       const narrow = (entries[0]?.contentRect.width ?? 1000) < 700;
@@ -1064,10 +1064,10 @@ export class Fp3dView3d extends LitElement {
     try {
       const mod = await load3d();
       if (!this.isConnected) return;
-      const host = this.renderRoot.querySelector(".fp3d-stage") as HTMLElement;
+      const host = this.renderRoot.querySelector(".hs3d-stage") as HTMLElement;
       // a tap into the 3D view closes the star menu, like any menu (#220)
       host.addEventListener("pointerdown", (e) => {
-        if (this._central && !(e.target as Element | null)?.closest?.(".fp3d-central, .fp3d-central-btn")) this._central = false;
+        if (this._central && !(e.target as Element | null)?.closest?.(".hs3d-central, .hs3d-central-btn")) this._central = false;
         if (this._info) this._info = null;
       });
       // a graphics chip that lost its context right at the start of this version before starts without the newer
@@ -1090,7 +1090,7 @@ export class Fp3dView3d extends LitElement {
         onMorph: (m) => {
           // straight onto the element: a render of the whole view per frame would make the zoom stutter
           this.morph = m;
-          const el = this.renderRoot.querySelector<HTMLElement>(".fp3d-zoom-bg");
+          const el = this.renderRoot.querySelector<HTMLElement>(".hs3d-zoom-bg");
           if (el) el.style.opacity = String(m);
         },
         onFurnitureSelect: (id) => this.fire("furniture-select", { id }),
@@ -1176,8 +1176,8 @@ export class Fp3dView3d extends LitElement {
       const shape = this._holos.map((c) => c.kind).join(",");
       if (shape !== this.holoShape) {
         this.holoShape = shape;
-        for (const el of this.renderRoot.querySelectorAll<HTMLElement>(".fp3d-holo")) el.hidden = true;
-        for (const el of this.renderRoot.querySelectorAll(".fp3d-holo-link")) el.toggleAttribute("hidden", true);
+        for (const el of this.renderRoot.querySelectorAll<HTMLElement>(".hs3d-holo")) el.hidden = true;
+        for (const el of this.renderRoot.querySelectorAll(".hs3d-holo-link")) el.toggleAttribute("hidden", true);
         this.viewer?.invalidate();
       }
     }
@@ -2037,7 +2037,7 @@ export class Fp3dView3d extends LitElement {
     const text = stateText(hass, st);
     const on = kindOf(i.entity) === "light" && st?.state === "on" && text.endsWith("%") ? `${translate(hass, "state_on")} · ${text}` : text;
     const since = st?.last_changed ? translate(hass, "tt_since", { time: trailTime(hass, Date.parse(st.last_changed)) }) : "";
-    return html`<div class="fp3d-swipe fp3d-info" style="left:${i.x}px;top:${i.y}px">
+    return html`<div class="hs3d-swipe hs3d-info" style="left:${i.x}px;top:${i.y}px">
       <span>${entityName(hass, i.entity)}</span>
       <b>${since ? `${on} · ${since}` : on}</b>
     </div>`;
@@ -2279,8 +2279,8 @@ export class Fp3dView3d extends LitElement {
   private placeHolo(index: number, x: number, y: number, on: boolean, scale: number, facing: boolean): void {
     // a new frame starts with the first anchor again
     if (!this.holoBoxes.length || index <= this.holoBoxes[this.holoBoxes.length - 1].i) this.holoBoxes = [];
-    const el = this.renderRoot.querySelector<HTMLElement>(`.fp3d-holo[data-holo="${index}"]`);
-    const link = this.renderRoot.querySelector<SVGSVGElement>(`.fp3d-holo-link[data-holo="${index}"]`);
+    const el = this.renderRoot.querySelector<HTMLElement>(`.hs3d-holo[data-holo="${index}"]`);
+    const link = this.renderRoot.querySelector<SVGSVGElement>(`.hs3d-holo-link[data-holo="${index}"]`);
     const main = this._holos[index]?.kind === "main";
     if (!el) {
       if (main && this._holoOn) this._holoOn = false;
@@ -2300,8 +2300,8 @@ export class Fp3dView3d extends LitElement {
       let t = Math.max(0.6, scale * 0.8);
       // a mailbox's or a plant's tag from afar: a round symbol of its own size instead of tiny text
       const far = !!card.bin?.icon && scale * 0.8 < 0.62;
-      if (el.classList.contains("fp3d-holo-far") !== far) {
-        el.classList.toggle("fp3d-holo-far", far);
+      if (el.classList.contains("hs3d-holo-far") !== far) {
+        el.classList.toggle("hs3d-holo-far", far);
         this.holoSizes.delete(index);
       }
       if (far) t = 1;
@@ -2424,17 +2424,17 @@ export class Fp3dView3d extends LitElement {
     // light text on a dark plate, the colour only as its edge (blue text on glass was hard to read)
     const one = b.lines.length === 1 ? b.lines[0] : null;
     const label = b.lines.map((l) => `${l.name}: ${l.when}`).join(", ");
-    return html`<div class="fp3d-holo fp3d-holo-bin ${b.soon ? "" : "fp3d-holo-later"} ${one?.out ? "fp3d-holo-out" : ""} ${one ? "" : "fp3d-holo-multi"} ${this._low ? "fp3d-holo-plain" : ""}" data-holo=${index} hidden role="note" aria-label=${label} style="--bin:${b.lines[0].color}">
+    return html`<div class="hs3d-holo hs3d-holo-bin ${b.soon ? "" : "hs3d-holo-later"} ${one?.out ? "hs3d-holo-out" : ""} ${one ? "" : "hs3d-holo-multi"} ${this._low ? "hs3d-holo-plain" : ""}" data-holo=${index} hidden role="note" aria-label=${label} style="--bin:${b.lines[0].color}">
       ${b.icon
-        ? html`<span class="fp3d-holo-sym" aria-hidden="true"
+        ? html`<span class="hs3d-holo-sym" aria-hidden="true"
             ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
               ><path d=${b.icon === "mail" ? "M3.5 6.5h17v11h-17z M3.5 7l8.5 6.5L20.5 7" : "M12 21v-9 M12 12c0-4.5 3-7 8-7 0 4.5-3 7-8 7z M12 14.5c0-3.5-2.4-6-6.5-6 0 3.5 2.4 6 6.5 6z M8 21h8"} /></svg
           ></span>`
         : nothing}
       ${one
-        ? html`<div class="fp3d-holo-body"><b>${one.when}</b><span>${one.name}</span></div>`
-        : html`<div class="fp3d-holo-body fp3d-holo-lines">
-            ${b.lines.map((l) => html`<div class="fp3d-holo-line ${l.soon ? "" : "fp3d-holo-line-later"} ${l.out ? "fp3d-holo-line-out" : ""}" style="--bin:${l.color}"><b>${l.when}</b><span>${l.name}</span></div>`)}
+        ? html`<div class="hs3d-holo-body"><b>${one.when}</b><span>${one.name}</span></div>`
+        : html`<div class="hs3d-holo-body hs3d-holo-lines">
+            ${b.lines.map((l) => html`<div class="hs3d-holo-line ${l.soon ? "" : "hs3d-holo-line-later"} ${l.out ? "hs3d-holo-line-out" : ""}" style="--bin:${l.color}"><b>${l.when}</b><span>${l.name}</span></div>`)}
           </div>`}
     </div>`;
   }
@@ -2465,24 +2465,24 @@ export class Fp3dView3d extends LitElement {
     const col = c.soc === null ? "#37e0ff" : c.soc >= 50 ? "#4dff80" : c.soc >= 20 ? "#ffcc40" : "#ff4d40";
     const lockable = !!c.lock && /^(lock|input_boolean|switch)\./.test(c.lock);
     const climable = !!c.climate && /^(climate|switch|input_boolean)\./.test(c.climate);
-    return html`<svg class="fp3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
-      <div class="fp3d-holo fp3d-holo-dev fp3d-holo-car ${open ? "" : "fp3d-holo-min"} ${this._low ? "fp3d-holo-plain" : ""}" data-holo=${index} hidden role="group" aria-label=${card.name}>
-        <div class="fp3d-holo-sheen"></div>
-        <div class="fp3d-holo-scan"></div>
-        <div class="fp3d-holo-body">
-          <div class="fp3d-holo-head" role="button" tabindex="0" @click=${toggle}>
-            <span>🚗 ${card.name}</span><span class="fp3d-holo-live">${c.charging ? `⚡ ${t("car_charging_short")}` : c.locked === null ? "" : c.locked ? "🔒" : "🔓"}</span>
+    return html`<svg class="hs3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
+      <div class="hs3d-holo hs3d-holo-dev hs3d-holo-car ${open ? "" : "hs3d-holo-min"} ${this._low ? "hs3d-holo-plain" : ""}" data-holo=${index} hidden role="group" aria-label=${card.name}>
+        <div class="hs3d-holo-sheen"></div>
+        <div class="hs3d-holo-scan"></div>
+        <div class="hs3d-holo-body">
+          <div class="hs3d-holo-head" role="button" tabindex="0" @click=${toggle}>
+            <span>🚗 ${card.name}</span><span class="hs3d-holo-live">${c.charging ? `⚡ ${t("car_charging_short")}` : c.locked === null ? "" : c.locked ? "🔒" : "🔓"}</span>
           </div>
-          <div class="fp3d-holo-car-main">
+          <div class="hs3d-holo-car-main">
             <b style="color:${col}">${c.soc !== null ? `${Math.round(c.soc)} %` : "–"}</b>
             <span>${c.range !== null ? `${formatNumber(hass, c.range, 0)} ${c.rangeUnit}` : ""}${c.charging && c.chargingW ? ` · ${formatPower(hass, c.chargingW)}` : ""}</span>
           </div>
-          ${c.soc !== null ? html`<div class="fp3d-holo-car-bar"><i style="width:${Math.max(2, Math.min(100, c.soc))}%;background:${col}"></i></div>` : nothing}
+          ${c.soc !== null ? html`<div class="hs3d-holo-car-bar"><i style="width:${Math.max(2, Math.min(100, c.soc))}%;background:${col}"></i></div>` : nothing}
           ${open && !this.ro && (lockable || climable || c.charge)
-            ? html`<div class="fp3d-holo-media-controls fp3d-holo-car-controls">
+            ? html`<div class="hs3d-holo-media-controls hs3d-holo-car-controls">
                 ${lockable ? html`<button title=${c.locked ? t("car_unlock_btn") : t("car_lock_btn")} @click=${lockTap}>${c.locked ? "🔒" : "🔓"}</button>` : nothing}
-                ${climable ? html`<button class=${c.climateOn ? "fp3d-holo-on" : ""} title=${t("car_climate")} @click=${() => onOff(c.climate!, !c.climateOn)}>❄</button>` : nothing}
-                ${c.charge ? html`<button class=${c.charging ? "fp3d-holo-on" : ""} title=${t("car_charging")} @click=${() => onOff(c.charge!, !c.charging)}>⚡</button>` : nothing}
+                ${climable ? html`<button class=${c.climateOn ? "hs3d-holo-on" : ""} title=${t("car_climate")} @click=${() => onOff(c.climate!, !c.climateOn)}>❄</button>` : nothing}
+                ${c.charge ? html`<button class=${c.charging ? "hs3d-holo-on" : ""} title=${t("car_charging")} @click=${() => onOff(c.charge!, !c.charging)}>⚡</button>` : nothing}
               </div>`
             : nothing}
         </div>
@@ -2518,56 +2518,56 @@ export class Fp3dView3d extends LitElement {
     const chain = m.chain ? majorOnly(m.chain.items, compact) : [];
     const spark = m.spark && m.spark.values.length > 1 && !(compact && m.spark.minor) ? m.spark : null;
     const wide = !!(m.chain || m.cells?.length || m.status);
-    return html`<svg class="fp3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
-      <div class="fp3d-holo fp3d-holo-dev fp3d-holo-mod ${wide ? "fp3d-holo-mod-wide" : ""} ${this.cardPing === m.id ? "fp3d-holo-ping" : ""} ${open ? "" : "fp3d-holo-min"} ${this._low ? "fp3d-holo-plain" : ""}" data-holo=${index} hidden role="group" aria-label=${m.title}>
-        <div class="fp3d-holo-sheen"></div>
-        <div class="fp3d-holo-scan"></div>
-        <div class="fp3d-holo-body">
-          <div class="fp3d-holo-head" role="button" tabindex="0" @click=${toggle}><span>${m.icon} ${m.title}</span><span class="fp3d-holo-live" style=${styled(m.liveColor)}>${m.live ?? ""}</span></div>
+    return html`<svg class="hs3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
+      <div class="hs3d-holo hs3d-holo-dev hs3d-holo-mod ${wide ? "hs3d-holo-mod-wide" : ""} ${this.cardPing === m.id ? "hs3d-holo-ping" : ""} ${open ? "" : "hs3d-holo-min"} ${this._low ? "hs3d-holo-plain" : ""}" data-holo=${index} hidden role="group" aria-label=${m.title}>
+        <div class="hs3d-holo-sheen"></div>
+        <div class="hs3d-holo-scan"></div>
+        <div class="hs3d-holo-body">
+          <div class="hs3d-holo-head" role="button" tabindex="0" @click=${toggle}><span>${m.icon} ${m.title}</span><span class="hs3d-holo-live" style=${styled(m.liveColor)}>${m.live ?? ""}</span></div>
           ${m.status
-            ? html`<div class="fp3d-holo-status" style=${m.status.color ? `--st:${m.status.color}` : ""}>
+            ? html`<div class="hs3d-holo-status" style=${m.status.color ? `--st:${m.status.color}` : ""}>
                 ${m.status.icon ? html`<i>${m.status.icon}</i>` : nothing}<b>${m.status.text}</b>${m.status.since ? html`<span>${m.status.since}</span>` : nothing}
               </div>`
             : nothing}
           ${m.main
-            ? html`<div class="fp3d-holo-car-main fp3d-holo-mod-main">
+            ? html`<div class="hs3d-holo-car-main hs3d-holo-mod-main">
                 <b style=${styled(m.main.color)}>${m.main.text}</b><span>${m.main.sub ?? ""}</span>
                 ${m.main.side ? html`<em style=${styled(m.main.side.color)}><b>${m.main.side.text}</b>${m.main.side.sub ? html`<small>${m.main.side.sub}</small>` : nothing}</em>` : nothing}
               </div>`
             : nothing}
           ${open && chain.length
-            ? html`<div class="fp3d-holo-chain">
+            ? html`<div class="hs3d-holo-chain">
                   ${chain.map((c, i) => html`${i ? html`<s>→</s>` : nothing}<div><small>${c.label}</small><b style=${styled(c.color)}>${c.value}</b></div>`)}
                 </div>
-                ${m.chain!.note ? html`<div class="fp3d-holo-chain-note" style=${styled(m.chain!.noteColor)}>${m.chain!.note}</div>` : nothing}`
+                ${m.chain!.note ? html`<div class="hs3d-holo-chain-note" style=${styled(m.chain!.noteColor)}>${m.chain!.note}</div>` : nothing}`
             : nothing}
           ${open
             ? rows.map(
                 (r) =>
-                  html`<div class="fp3d-holo-mrow"><span>${r.label}</span><b style=${styled(r.color)}>${r.value}</b>${r.at !== undefined
+                  html`<div class="hs3d-holo-mrow"><span>${r.label}</span><b style=${styled(r.color)}>${r.value}</b>${r.at !== undefined
                       ? r.fill
-                        ? html`<i class="fp3d-holo-mrow-fill"><s style="width:${r.at}%;background:${r.color ?? "#37e0ff"}"></s></i>`
+                        ? html`<i class="hs3d-holo-mrow-fill"><s style="width:${r.at}%;background:${r.color ?? "#37e0ff"}"></s></i>`
                         : html`<i><em style="left:${r.at}%;background:${r.color ?? "#37e0ff"};color:${r.color ?? "#37e0ff"}"></em></i>`
-                      : html`<i class="fp3d-holo-mrow-none"></i>`}</div>`,
+                      : html`<i class="hs3d-holo-mrow-none"></i>`}</div>`,
               )
             : nothing}
-          ${open && cells.length ? html`<div class="fp3d-holo-cells">${cells.map((c) => html`<div><small>${c.label}</small><b style=${styled(c.color)}>${c.value}</b></div>`)}</div>` : nothing}
-          ${open && m.hint ? html`<div class="fp3d-holo-hint" style=${m.hint.color ? `--hint:${m.hint.color}` : ""}>${m.hint.text}</div>` : nothing}
-          ${open ? (m.lines ?? []).map((l) => html`<div class="fp3d-holo-mline">${l}</div>`) : nothing}
-          ${open && spark ? html`${spark.label ? html`<div class="fp3d-holo-spark-label">${spark.label}</div>` : nothing}${sparkLine(spark.values, spark.color ?? "#ffb347")}` : nothing}
+          ${open && cells.length ? html`<div class="hs3d-holo-cells">${cells.map((c) => html`<div><small>${c.label}</small><b style=${styled(c.color)}>${c.value}</b></div>`)}</div>` : nothing}
+          ${open && m.hint ? html`<div class="hs3d-holo-hint" style=${m.hint.color ? `--hint:${m.hint.color}` : ""}>${m.hint.text}</div>` : nothing}
+          ${open ? (m.lines ?? []).map((l) => html`<div class="hs3d-holo-mline">${l}</div>`) : nothing}
+          ${open && spark ? html`${spark.label ? html`<div class="hs3d-holo-spark-label">${spark.label}</div>` : nothing}${sparkLine(spark.values, spark.color ?? "#ffb347")}` : nothing}
           ${open && m.chips?.length
-            ? html`<div class="fp3d-holo-chips">
+            ? html`<div class="hs3d-holo-chips">
                 ${m.chips.map(
-                  (g) => html`<div class="fp3d-holo-mline">${g.title}</div>
-                    <div class="fp3d-holo-chip-row">${g.items.map((c) => html`<button class=${c.on ? "fp3d-holo-on" : ""} title=${c.title ?? ""} @click=${() => c.onTap()}>${c.label}</button>`)}</div>`,
+                  (g) => html`<div class="hs3d-holo-mline">${g.title}</div>
+                    <div class="hs3d-holo-chip-row">${g.items.map((c) => html`<button class=${c.on ? "hs3d-holo-on" : ""} title=${c.title ?? ""} @click=${() => c.onTap()}>${c.label}</button>`)}</div>`,
                 )}
               </div>`
             : nothing}
           ${open && minors
-            ? html`<button class="fp3d-holo-more" @click=${more}>${translate(this.hass, compact ? "holo_more" : "holo_less")}</button>`
+            ? html`<button class="hs3d-holo-more" @click=${more}>${translate(this.hass, compact ? "holo_more" : "holo_less")}</button>`
             : nothing}
           ${open && !this.ro && m.buttons?.length
-            ? html`<div class="fp3d-holo-media-controls fp3d-holo-car-controls">${m.buttons.map((bt) => html`<button class=${bt.on ? "fp3d-holo-on" : ""} title=${bt.title ?? ""} @click=${() => bt.onTap()}>${bt.label}</button>`)}</div>`
+            ? html`<div class="hs3d-holo-media-controls hs3d-holo-car-controls">${m.buttons.map((bt) => html`<button class=${bt.on ? "hs3d-holo-on" : ""} title=${bt.title ?? ""} @click=${() => bt.onTap()}>${bt.label}</button>`)}</div>`
             : nothing}
         </div>
       </div>`;
@@ -2642,18 +2642,18 @@ export class Fp3dView3d extends LitElement {
         call("volume_set", { volume_level: v / 100 });
       }
     };
-    return html`<svg class="fp3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
-      <div class="fp3d-holo fp3d-holo-dev fp3d-holo-media ${open ? "" : "fp3d-holo-min"} ${this._low ? "fp3d-holo-plain" : ""}" data-holo=${index} hidden role="group" aria-label=${card.name}>
-      <div class="fp3d-holo-sheen"></div>
-      <div class="fp3d-holo-scan"></div>
-      <div class="fp3d-holo-body">
-        <div class="fp3d-holo-head" role="button" tabindex="0" @click=${toggle}><span>♪ ${card.name}</span><span class="fp3d-holo-live">${playing ? `● ${t("holo_media_playing")}` : t("holo_media_paused")}</span></div>
-        <div class="fp3d-holo-track">
-          ${m.picture ? html`<img class="fp3d-holo-cover" src=${m.picture} alt="" />` : html`<span class="fp3d-holo-cover fp3d-holo-cover-none">♪</span>`}
-          <div class="fp3d-holo-titles"><b>${m.title}</b>${m.artist ? html`<span>${m.artist}</span>` : nothing}</div>
+    return html`<svg class="hs3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
+      <div class="hs3d-holo hs3d-holo-dev hs3d-holo-media ${open ? "" : "hs3d-holo-min"} ${this._low ? "hs3d-holo-plain" : ""}" data-holo=${index} hidden role="group" aria-label=${card.name}>
+      <div class="hs3d-holo-sheen"></div>
+      <div class="hs3d-holo-scan"></div>
+      <div class="hs3d-holo-body">
+        <div class="hs3d-holo-head" role="button" tabindex="0" @click=${toggle}><span>♪ ${card.name}</span><span class="hs3d-holo-live">${playing ? `● ${t("holo_media_playing")}` : t("holo_media_paused")}</span></div>
+        <div class="hs3d-holo-track">
+          ${m.picture ? html`<img class="hs3d-holo-cover" src=${m.picture} alt="" />` : html`<span class="hs3d-holo-cover hs3d-holo-cover-none">♪</span>`}
+          <div class="hs3d-holo-titles"><b>${m.title}</b>${m.artist ? html`<span>${m.artist}</span>` : nothing}</div>
         </div>
         ${open && !this.ro
-          ? html`<div class="fp3d-holo-media-controls">
+          ? html`<div class="hs3d-holo-media-controls">
                 <button aria-label=${t("previous")} ?disabled=${!can(16)} @pointerdown=${press.down} @pointerup=${press.up(() => call("media_previous_track"))} @click=${press.key(() => call("media_previous_track"))}>⏮</button>
                 <button aria-label=${t("play_pause")} ?disabled=${playing ? !can(1) : !canPlay} @pointerdown=${press.down} @pointerup=${press.up(playPause)} @click=${press.key(playPause)}>${playing ? "⏸" : "▶"}</button>
                 <button aria-label=${t("next")} ?disabled=${!can(32)} @pointerdown=${press.down} @pointerup=${press.up(() => call("media_next_track"))} @click=${press.key(() => call("media_next_track"))}>⏭</button>
@@ -2666,7 +2666,7 @@ export class Fp3dView3d extends LitElement {
                   @input=${(e: Event) => setVolume(Number((e.target as HTMLInputElement).value), false)}
                   @change=${(e: Event) => setVolume(Number((e.target as HTMLInputElement).value), true)}
                 />
-                <span class="fp3d-holo-vol">${volume} %</span>
+                <span class="hs3d-holo-vol">${volume} %</span>
               </div>`
           : nothing}
       </div>
@@ -2685,16 +2685,16 @@ export class Fp3dView3d extends LitElement {
       else this.holoFolded.add(index);
       this.requestUpdate();
     };
-    return html`<svg class="fp3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
-      <div class="fp3d-holo fp3d-holo-dev ${open ? "" : "fp3d-holo-min"} ${this._low ? "fp3d-holo-plain" : ""}" data-holo=${index} hidden role="button" tabindex="0" aria-label=${card.name} @click=${toggle}>
-      <div class="fp3d-holo-sheen"></div>
-      <div class="fp3d-holo-scan"></div>
-      <div class="fp3d-holo-body">
-        <div class="fp3d-holo-head"><span>⚡ ${card.name}</span><span class="fp3d-holo-live">${this.replay ? "⏪" : `● ${t("holo_live")}`}</span></div>
-        <div class="fp3d-holo-big"><b>${formatPower(hass, card.w ?? 0)}</b><span>${t("holo_dev_now")}</span></div>
-        ${open && day ? html`<div class="fp3d-holo-sub">${t("holo_today")} <b>${formatNumber(hass, day.kwh, 1)} kWh</b> · ${t("holo_peak")} <b>${formatPower(hass, day.peak)}</b></div>` : nothing}
+    return html`<svg class="hs3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
+      <div class="hs3d-holo hs3d-holo-dev ${open ? "" : "hs3d-holo-min"} ${this._low ? "hs3d-holo-plain" : ""}" data-holo=${index} hidden role="button" tabindex="0" aria-label=${card.name} @click=${toggle}>
+      <div class="hs3d-holo-sheen"></div>
+      <div class="hs3d-holo-scan"></div>
+      <div class="hs3d-holo-body">
+        <div class="hs3d-holo-head"><span>⚡ ${card.name}</span><span class="hs3d-holo-live">${this.replay ? "⏪" : `● ${t("holo_live")}`}</span></div>
+        <div class="hs3d-holo-big"><b>${formatPower(hass, card.w ?? 0)}</b><span>${t("holo_dev_now")}</span></div>
+        ${open && day ? html`<div class="hs3d-holo-sub">${t("holo_today")} <b>${formatNumber(hass, day.kwh, 1)} kWh</b> · ${t("holo_peak")} <b>${formatPower(hass, day.peak)}</b></div>` : nothing}
         ${open && curve
-          ? svg`<svg class="fp3d-holo-curve" viewBox="0 0 220 44" width="156" height="30">
+          ? svg`<svg class="hs3d-holo-curve" viewBox="0 0 220 44" width="156" height="30">
               <defs><linearGradient id="fp3dHoloG${index}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#7fe8ff" stop-opacity=".5"/><stop offset="1" stop-color="#7fe8ff" stop-opacity="0"/></linearGradient></defs>
               <path d="${curve.area}" fill="url(#fp3dHoloG${index})"/>
               <path d="${curve.line}" fill="none" stroke="#a8f0ff" stroke-width="2"/>
@@ -2731,22 +2731,22 @@ export class Fp3dView3d extends LitElement {
     };
     const big = main ? (e.solar ?? e.consumption ?? 0) : (card.w ?? 0);
     const bat = main ? (e.battery !== null || e.soc !== null ? { soc: e.soc, w: e.battery } : null) : card.battery;
-    return html`<svg class="fp3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
-      <div class="fp3d-holo ${open ? "" : "fp3d-holo-min"} ${this._low ? "fp3d-holo-plain" : ""}" data-holo=${index} hidden role="button" tabindex="0" aria-label=${card.name} @click=${toggle}>
-      <div class="fp3d-holo-sheen"></div>
-      <div class="fp3d-holo-scan"></div>
-      <div class="fp3d-holo-body">
-        <div class="fp3d-holo-head"><span>☀ ${card.name}</span><span class="fp3d-holo-live">${this.replay ? "⏪" : `● ${t("holo_live")}`}</span></div>
-        <div class="fp3d-holo-big"><b>${formatPower(hass, big)}</b><span>${t(main && e.solar === null ? "holo_house_now" : "holo_pv_now")}</span></div>
+    return html`<svg class="hs3d-holo-link" data-holo=${index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
+      <div class="hs3d-holo ${open ? "" : "hs3d-holo-min"} ${this._low ? "hs3d-holo-plain" : ""}" data-holo=${index} hidden role="button" tabindex="0" aria-label=${card.name} @click=${toggle}>
+      <div class="hs3d-holo-sheen"></div>
+      <div class="hs3d-holo-scan"></div>
+      <div class="hs3d-holo-body">
+        <div class="hs3d-holo-head"><span>☀ ${card.name}</span><span class="hs3d-holo-live">${this.replay ? "⏪" : `● ${t("holo_live")}`}</span></div>
+        <div class="hs3d-holo-big"><b>${formatPower(hass, big)}</b><span>${t(main && e.solar === null ? "holo_house_now" : "holo_pv_now")}</span></div>
         ${open
           ? html`${main && this._plants.length > 1
-                ? html`<div class="fp3d-holo-plants">${this._plants.map((p) => html`<span>${p.name}</span><b>${formatPower(hass, p.w)}</b>`)}</div>`
+                ? html`<div class="hs3d-holo-plants">${this._plants.map((p) => html`<span>${p.name}</span><b>${formatPower(hass, p.w)}</b>`)}</div>`
                 : nothing}
               ${day
-                ? html`<div class="fp3d-holo-sub">${t("holo_today")} <b>${formatNumber(hass, day.kwh, 1)} kWh</b> · ${t("holo_peak")} <b>${formatPower(hass, day.peak)}</b></div>`
+                ? html`<div class="hs3d-holo-sub">${t("holo_today")} <b>${formatNumber(hass, day.kwh, 1)} kWh</b> · ${t("holo_peak")} <b>${formatPower(hass, day.peak)}</b></div>`
                 : nothing}
               ${curve
-                ? svg`<svg class="fp3d-holo-curve" viewBox="0 0 220 44" width="208" height="38">
+                ? svg`<svg class="hs3d-holo-curve" viewBox="0 0 220 44" width="208" height="38">
                     <defs><linearGradient id="fp3dHoloG${index}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffd75a" stop-opacity=".5"/><stop offset="1" stop-color="#ffd75a" stop-opacity="0"/></linearGradient></defs>
                     <path d="${curve.area}" fill="url(#fp3dHoloG${index})"/>
                     <path d="${curve.line}" fill="none" stroke="#ffe27a" stroke-width="2"/>
@@ -2755,31 +2755,31 @@ export class Fp3dView3d extends LitElement {
                     <line x1="${nowX}" y1="2" x2="${nowX}" y2="43" stroke="rgba(160,240,255,.18)" stroke-dasharray="2 3"/>
                   </svg>`
                 : nothing}
-              <div class="fp3d-holo-grid">
+              <div class="hs3d-holo-grid">
                 ${bat
-                  ? html`<div class="fp3d-holo-cell fp3d-holo-bat">
+                  ? html`<div class="hs3d-holo-cell hs3d-holo-bat">
                       ${t("holo_battery")}<br /><b>${bat.soc !== null ? `${Math.round(bat.soc)} %` : formatPower(hass, Math.abs(bat.w ?? 0))}</b>
                       ${bat.w !== null && Math.abs(bat.w) >= 5 ? html`<span>${bat.w < 0 ? "▲" : "▼"} ${formatPower(hass, Math.abs(bat.w))}</span>` : nothing}
                     </div>`
                   : nothing}
                 ${main && e.grid !== null
-                  ? html`<div class="fp3d-holo-cell ${e.grid < -5 ? "fp3d-holo-exp" : "fp3d-holo-imp"}">
+                  ? html`<div class="hs3d-holo-cell ${e.grid < -5 ? "hs3d-holo-exp" : "hs3d-holo-imp"}">
                       ${t("holo_grid")}<br /><b>${formatPower(hass, Math.abs(e.grid))}</b> <span>${Math.abs(e.grid) < 5 ? "" : t(e.grid < 0 ? "energy_grid_export" : "energy_grid_import")}</span>
                     </div>`
                   : nothing}
-                ${main && e.consumption !== null ? html`<div class="fp3d-holo-cell fp3d-holo-house">${t("holo_house")}<br /><b>${formatPower(hass, e.consumption)}</b></div>` : nothing}
-                ${main && this._wallboxW !== null ? html`<div class="fp3d-holo-cell fp3d-holo-wb">${t("holo_wallbox")}<br /><b>${formatPower(hass, this._wallboxW)}</b></div>` : nothing}
+                ${main && e.consumption !== null ? html`<div class="hs3d-holo-cell hs3d-holo-house">${t("holo_house")}<br /><b>${formatPower(hass, e.consumption)}</b></div>` : nothing}
+                ${main && this._wallboxW !== null ? html`<div class="hs3d-holo-cell hs3d-holo-wb">${t("holo_wallbox")}<br /><b>${formatPower(hass, this._wallboxW)}</b></div>` : nothing}
               </div>
               ${main && this._meters && (this._meters.gas !== null || this._meters.water !== null)
-                ? html`<div class="fp3d-holo-sub fp3d-holo-meters">
+                ? html`<div class="hs3d-holo-sub hs3d-holo-meters">
                     ${this._meters.gas !== null ? html`<span>🔥 ${t("holo_gas")} <b>${formatNumber(hass, this._meters.gas, this._meters.gas < 10 ? 2 : 1)} ${meterUnit(hass, this.building?.energy.gas)}</b></span>` : nothing}
                     ${this._meters.water !== null ? html`<span>💧 ${t("holo_water")} <b>${waterText(hass, this._meters.water, meterUnit(hass, this.building?.energy.water))}</b></span>` : nothing}
                     <span>${t("holo_today_short")}</span>
                   </div>`
                 : nothing}
               ${autarky !== null
-                ? html`<div class="fp3d-holo-bar"><div style="width:${autarky}%"></div></div>
-                    <div class="fp3d-holo-foot"><span>${t("holo_autarky")}</span><b>${autarky} %</b></div>`
+                ? html`<div class="hs3d-holo-bar"><div style="width:${autarky}%"></div></div>
+                    <div class="hs3d-holo-foot"><span>${t("holo_autarky")}</span><b>${autarky} %</b></div>`
                 : nothing}`
           : nothing}
       </div>
@@ -3636,15 +3636,15 @@ export class Fp3dView3d extends LitElement {
     if (!m || !hass || !f) return nothing;
     const socket = f.type === "wall_socket";
     const close = () => (this._gangMenu = null);
-    return html`<div class="fp3d-menu-backdrop" @click=${close}></div>
-      <div class="fp3d-swipe fp3d-info fp3d-gang-menu" style="left:${m.x}px;top:${m.y}px">
+    return html`<div class="hs3d-menu-backdrop" @click=${close}></div>
+      <div class="hs3d-swipe hs3d-info hs3d-gang-menu" style="left:${m.x}px;top:${m.y}px">
         <span>${f.name || furnitureName(hass, f.type)}</span>
         ${gangsOf(f).map((g, i) => {
           const id = g.entity && g.entity !== "none" ? g.entity : null;
           const st = id ? hass.states[id] : undefined;
           const w = g.power && g.power !== "none" ? readPower(hass.states[g.power]) : null;
           const label = `${socket ? "🔌" : "▭"} ${i + 1} · ${id ? entityName(hass, id) : "–"}`;
-          return html`<button class="fp3d-chip ${st && isActive(st) ? "fp3d-gang-on" : ""}" ?disabled=${!id || (st ? isUnavailable(st) : true)}
+          return html`<button class="hs3d-chip ${st && isActive(st) ? "hs3d-gang-on" : ""}" ?disabled=${!id || (st ? isUnavailable(st) : true)}
             @click=${() => {
               if (!id) return;
               if (this.confirmSet.has(id) && !confirm(translate(hass, "confirm_switch", { name: entityName(hass, id) }))) return;
@@ -3785,7 +3785,7 @@ export class Fp3dView3d extends LitElement {
 
   private projectedCameras(hass: HomeAssistant, b: Building): { id: string; url: string }[] {
     const out: { id: string; url: string }[] = [];
-    // the camera projection is a parked prototype: its own switch ("?fp3d_projection=1"), not the lab's
+    // the camera projection is a parked prototype: its own switch ("?hs3d_projection=1"), not the lab's
     if (projectionOn()) {
       const ids = new Set(b.floors.flatMap((f) => f.placements.map((p) => p.entity_id)).filter((id) => kindOf(id) === "camera"));
       for (const id of ids) {
@@ -4163,19 +4163,19 @@ export class Fp3dView3d extends LitElement {
     const fold = () => {
       this._thumbsCompact = !compact;
       try {
-        localStorage.setItem("neonplan3d.thumbs_compact", this._thumbsCompact ? "1" : "0");
+        localStorage.setItem("homestudio.thumbs_compact", this._thumbsCompact ? "1" : "0");
       } catch {
         // private mode: the choice lasts for this page only
       }
     };
-    return html`<nav class="fp3d-thumbs ${this.narrowThumbs ? "fp3d-thumbs-small" : ""} ${compact ? "fp3d-thumbs-compact" : ""}" aria-label=${translate(this.hass, "floors")}>
-      <button class="fp3d-thumbs-fold" title=${translate(this.hass, compact ? "thumbs_show" : "thumbs_fold")} aria-label=${translate(this.hass, compact ? "thumbs_show" : "thumbs_fold")} @click=${fold}>${compact ? "▸" : "◂"}</button>
-      <button class="fp3d-thumb fp3d-thumb-house" aria-pressed=${this.floorId === null} @click=${() => this.fire("floor-tap", { floorId: null })}>
+    return html`<nav class="hs3d-thumbs ${this.narrowThumbs ? "hs3d-thumbs-small" : ""} ${compact ? "hs3d-thumbs-compact" : ""}" aria-label=${translate(this.hass, "floors")}>
+      <button class="hs3d-thumbs-fold" title=${translate(this.hass, compact ? "thumbs_show" : "thumbs_fold")} aria-label=${translate(this.hass, compact ? "thumbs_show" : "thumbs_fold")} @click=${fold}>${compact ? "▸" : "◂"}</button>
+      <button class="hs3d-thumb hs3d-thumb-house" aria-pressed=${this.floorId === null} @click=${() => this.fire("floor-tap", { floorId: null })}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 11l9-7 9 7M5 10v10h14V10" /></svg>
         <span>${translate(this.hass, "all_floors")}</span>
       </button>
       ${order.map(
-        (t) => html`<button class="fp3d-thumb" aria-pressed=${this.floorId === t.floorId} @click=${() => this.fire("floor-tap", { floorId: t.floorId })}>
+        (t) => html`<button class="hs3d-thumb" aria-pressed=${this.floorId === t.floorId} @click=${() => this.fire("floor-tap", { floorId: t.floorId })}>
           ${compact ? nothing : html`<img src=${t.url} alt="" />`}
           <span>${names.get(t.floorId) ?? ""}</span>
         </button>`,
@@ -4328,13 +4328,13 @@ export class Fp3dView3d extends LitElement {
       clearTimeout(this.binInfoTimer);
       this.binInfoTimer = setTimeout(() => (this._binInfo = null), 6000);
     };
-    return html`<div class="fp3d-swipe fp3d-info fp3d-bin-info" style="left:${i.x}px;top:${i.y}px" @click=${() => (this._binInfo = null)}>
+    return html`<div class="hs3d-swipe hs3d-info hs3d-bin-info" style="left:${i.x}px;top:${i.y}px" @click=${() => (this._binInfo = null)}>
       <span>🗑 ${label}</span>
       ${next.length
         ? next.map((p) => html`<b>${when(p.day)}${p.summary && p.summary !== label ? html` <small>· ${p.summary}</small>` : nothing}</b>`)
         : html`<b>${translate(hass, "bin_none")}</b>`}
       ${binOutToggleable(f) && !this.ro
-        ? html`<button class="fp3d-bin-out ${out ? "fp3d-bin-out-on" : ""}" aria-pressed=${out} @click=${toggle}>${out ? translate(hass, "bin_out_done") : translate(hass, "bin_out_mark")}</button>`
+        ? html`<button class="hs3d-bin-out ${out ? "hs3d-bin-out-on" : ""}" aria-pressed=${out} @click=${toggle}>${out ? translate(hass, "bin_out_done") : translate(hass, "bin_out_mark")}</button>`
         : out
           ? html`<small>${translate(hass, "bin_out_done")}</small>`
           : nothing}
@@ -4346,15 +4346,15 @@ export class Fp3dView3d extends LitElement {
     if (!this._household.length || !this.householdCard || !hasFeature("household") || this.panelOpen) return nothing;
     const fold = () => {
       this._hhFolded = !this._hhFolded;
-      writeFlag("neonplan3d.hhFolded", this._hhFolded);
+      writeFlag("homestudio.hhFolded", this._hhFolded);
     };
-    return html`<div class="fp3d-hh ${this._hhFolded ? "fp3d-hh-folded" : ""}">
-      <button class="fp3d-hh-head" aria-expanded=${!this._hhFolded} @click=${fold}>🏠 ${translate(this.hass, "hh_title")} <b>${this._household.length}</b></button>
+    return html`<div class="hs3d-hh ${this._hhFolded ? "hs3d-hh-folded" : ""}">
+      <button class="hs3d-hh-head" aria-expanded=${!this._hhFolded} @click=${fold}>🏠 ${translate(this.hass, "hh_title")} <b>${this._household.length}</b></button>
       ${this._hhFolded
         ? nothing
         : this._household.map(
-            (it) => html`<button class="fp3d-hh-row ${it.hot ? "fp3d-hh-hot" : ""}" ?disabled=${!it.entity} @click=${() => it.entity && (this.ro ? this.showInfo(it.entity, 0, 0) : openMoreInfo(this, it.entity))}>
-              <span class="fp3d-hh-icon"><ha-icon icon=${`mdi:${it.icon}`} style="--mdc-icon-size:18px"></ha-icon></span><span>${it.text}</span>
+            (it) => html`<button class="hs3d-hh-row ${it.hot ? "hs3d-hh-hot" : ""}" ?disabled=${!it.entity} @click=${() => it.entity && (this.ro ? this.showInfo(it.entity, 0, 0) : openMoreInfo(this, it.entity))}>
+              <span class="hs3d-hh-icon"><ha-icon icon=${`mdi:${it.icon}`} style="--mdc-icon-size:18px"></ha-icon></span><span>${it.text}</span>
             </button>`,
           )}
     </div>`;
@@ -4381,16 +4381,16 @@ export class Fp3dView3d extends LitElement {
         return now.toLocaleString(lang, o);
       }
     };
-    return html`<div class="fp3d-clock fp3d-clock-${pos}" aria-hidden="true"><b>${fmt({ hour: "2-digit", minute: "2-digit", ...hourCycle(this.hass) })}</b><span>${fmt({ weekday: "short", day: "numeric", month: "short" })}</span></div>`;
+    return html`<div class="hs3d-clock hs3d-clock-${pos}" aria-hidden="true"><b>${fmt({ hour: "2-digit", minute: "2-digit", ...hourCycle(this.hass) })}</b><span>${fmt({ weekday: "short", day: "numeric", month: "short" })}</span></div>`;
   }
 
   private renderAlerts() {
     const b = this.building;
     if (!this._alerts.length || !b) return nothing;
     const shown = this._alerts.slice(0, 3);
-    return html`<div class="fp3d-alert-banner" role="alert">
-      ${shown.map((a) => html`<button class="fp3d-alert fp3d-alert-${a.kind}" title=${alertText(this.hass, b, a)} @click=${() => this.jumpTo(a)}>${alertText(this.hass, b, a)}</button>`)}
-      ${this._alerts.length > 3 ? html`<span class="fp3d-alert-more">+${this._alerts.length - 3}</span>` : nothing}
+    return html`<div class="hs3d-alert-banner" role="alert">
+      ${shown.map((a) => html`<button class="hs3d-alert hs3d-alert-${a.kind}" title=${alertText(this.hass, b, a)} @click=${() => this.jumpTo(a)}>${alertText(this.hass, b, a)}</button>`)}
+      ${this._alerts.length > 3 ? html`<span class="hs3d-alert-more">+${this._alerts.length - 3}</span>` : nothing}
     </div>`;
   }
 
@@ -4402,8 +4402,8 @@ export class Fp3dView3d extends LitElement {
     const ids = room ? areaEntities(this.hass, room.area_id).filter((id) => kindOf(id) === "scene" || kindOf(id) === "script").slice(0, 6) : [];
     if (!ids.length) return nothing;
     const areaName = room?.area_id ? this.hass.areas?.[room.area_id]?.name : undefined;
-    return html`<div class="fp3d-scenes">
-      ${ids.map((id) => html`<button class="fp3d-chip" aria-pressed=${this._sceneFired === id} @click=${() => this.runScene(id)}>${entityName(this.hass, id, areaName)}</button>`)}
+    return html`<div class="hs3d-scenes">
+      ${ids.map((id) => html`<button class="hs3d-chip" aria-pressed=${this._sceneFired === id} @click=${() => this.runScene(id)}>${entityName(this.hass, id, areaName)}</button>`)}
     </div>`;
   }
 
@@ -4521,7 +4521,7 @@ export class Fp3dView3d extends LitElement {
     this._walk = { room: null, hint: true };
     this.walkChanged(true);
     await this.updateComplete;
-    const surface = this.renderRoot.querySelector<HTMLElement>(".fp3d-walk-surface");
+    const surface = this.renderRoot.querySelector<HTMLElement>(".hs3d-walk-surface");
     if (!surface) return;
     // the floor alone, its walls whole (the view's floor and wall mode come back afterwards)
     v.setFloor(floor.id, false);
@@ -4579,7 +4579,7 @@ export class Fp3dView3d extends LitElement {
     // a room's panel sits where the button would be (top right): the walk starts again once it is closed
     if (!this._walk && this.panelOpen) return nothing;
     if (!this._walk)
-      return html`<button class="fp3d-walk-btn" title=${t("walk_start")} aria-label=${t("walk_start")} @click=${() => void this.startWalk()}>
+      return html`<button class="hs3d-walk-btn" title=${t("walk_start")} aria-label=${t("walk_start")} @click=${() => void this.startWalk()}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4.5" r="1.8" /><path d="m9 20 2.5-6 2.5 2.5V21M7.5 11l3-3.5 3.5 1.5 2 3.5M11.5 14l1-5" /></svg>
         <span>${t("walk_title")}</span>
       </button>`;
@@ -4596,14 +4596,14 @@ export class Fp3dView3d extends LitElement {
       (el.firstElementChild as HTMLElement).style.transform = `translate(${dx}px, ${dy}px)`;
       this.walker?.setStick({ x: dx / r, y: dy / r });
     };
-    return html`<div class="fp3d-walk-surface"></div>
-      <div class="fp3d-walk-top">
-        <span class="fp3d-walk-room">🚶 ${w.room ?? t("walk_title")}</span>
-        <button class="fp3d-walk-exit" @click=${() => this.stopWalk()}>✕ ${t("walk_end")}</button>
+    return html`<div class="hs3d-walk-surface"></div>
+      <div class="hs3d-walk-top">
+        <span class="hs3d-walk-room">🚶 ${w.room ?? t("walk_title")}</span>
+        <button class="hs3d-walk-exit" @click=${() => this.stopWalk()}>✕ ${t("walk_end")}</button>
       </div>
-      ${w.hint ? html`<div class="fp3d-walk-hint">${t("walk_hint")}</div>` : nothing}
+      ${w.hint ? html`<div class="hs3d-walk-hint">${t("walk_hint")}</div>` : nothing}
       <div
-        class="fp3d-walk-stick"
+        class="hs3d-walk-stick"
         @pointerdown=${(e: PointerEvent) => {
           const el = e.currentTarget as HTMLElement;
           const r = el.getBoundingClientRect();
@@ -4636,12 +4636,12 @@ export class Fp3dView3d extends LitElement {
     const b = this.building;
     if (!b || !this.hass) return nothing;
     if (this._find === null) {
-      return html`<button class="fp3d-find-btn" title=${translate(this.hass, "find")} aria-label=${translate(this.hass, "find")} @click=${() => (this._find = "")}>
+      return html`<button class="hs3d-find-btn" title=${translate(this.hass, "find")} aria-label=${translate(this.hass, "find")} @click=${() => (this._find = "")}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
       </button>`;
     }
     const results = searchItems((this.findIndex ??= searchIndex(this.hass, b)), this._find);
-    return html`<div class="fp3d-find ${this.clean ? "fp3d-find-up" : ""}">
+    return html`<div class="hs3d-find ${this.clean ? "hs3d-find-up" : ""}">
       <input
         type="search"
         placeholder=${translate(this.hass, "find_placeholder")}
@@ -4652,13 +4652,13 @@ export class Fp3dView3d extends LitElement {
           if (e.key === "Enter" && results[0]) this.goTo(results[0]);
         }}
       />
-      <button class="fp3d-find-close" aria-label=${translate(this.hass, "close")} @click=${() => (this._find = null)}>✕</button>
+      <button class="hs3d-find-close" aria-label=${translate(this.hass, "close")} @click=${() => (this._find = null)}>✕</button>
       ${this._find.trim()
-        ? html`<div class="fp3d-find-list">
+        ? html`<div class="hs3d-find-list">
             ${results.length
               ? results.map(
                   (it) => html`<button @click=${() => this.goTo(it)}>
-                    <span class="fp3d-find-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d=${it.icon ? iconPath(it.icon) : "M4 10l8-6 8 6v10H4z"} /></svg></span>
+                    <span class="hs3d-find-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d=${it.icon ? iconPath(it.icon) : "M4 10l8-6 8 6v10H4z"} /></svg></span>
                     <span><b>${it.name}</b>${it.where ? html`<small>${it.where}</small>` : nothing}</span>
                   </button>`,
                 )
@@ -4678,7 +4678,7 @@ export class Fp3dView3d extends LitElement {
     if (!b || !hass || !this.central || this._find !== null || this.ro) return nothing;
     const t = (k: I18nKey, vars?: Record<string, string | number>) => translate(hass, k, vars);
     const star = html`<button
-      class="fp3d-central-btn ${this._central ? "fp3d-central-on" : ""}"
+      class="hs3d-central-btn ${this._central ? "hs3d-central-on" : ""}"
       title=${t("central")}
       aria-label=${t("central")}
       aria-expanded=${this._central}
@@ -4714,38 +4714,38 @@ export class Fp3dView3d extends LitElement {
       void hass.callService(domain, service, { entity_id: ids });
     };
     const button = (key: string, label: I18nKey, domain: string, service: string, ids: string[]) =>
-      html`<button class="fp3d-btn ${this._armed === key ? "fp3d-central-armed" : ""}" ?disabled=${!ids.length} @click=${() => act(key, domain, service, ids)}>
+      html`<button class="hs3d-btn ${this._armed === key ? "hs3d-central-armed" : ""}" ?disabled=${!ids.length} @click=${() => act(key, domain, service, ids)}>
         ${this._armed === key ? t("central_sure") : t(label)}
       </button>`;
     const favorites = (b.settings.favorites ?? []).filter((id) => hass.states[id]);
     const own = this.buttons ?? b.settings.buttons ?? [];
     const sheets = anyModule() ? moduleMenuSheets(this.sceneHost(hass, b)) : [];
     return html`${star}
-      <div class="fp3d-central" role="dialog" aria-label=${t("central")}>
-        <div class="fp3d-central-top">
+      <div class="hs3d-central" role="dialog" aria-label=${t("central")}>
+        <div class="hs3d-central-top">
           <b>${floor ? floor.name : t("central_house")}</b>
-          <button class="fp3d-btn fp3d-central-gear" title=${t("view_settings")} aria-label=${t("view_settings")} @click=${() => {
+          <button class="hs3d-btn hs3d-central-gear" title=${t("view_settings")} aria-label=${t("view_settings")} @click=${() => {
             this._central = false;
             this._settingsOpen = true;
           }}>⚙ ${t("view_settings")}</button>
         </div>
         ${sheets.length
-          ? html`<div class="fp3d-central-favs">
+          ? html`<div class="hs3d-central-favs">
               ${sheets.map(
-                (sh) => html`<button class="fp3d-chip" @click=${() => {
+                (sh) => html`<button class="hs3d-chip" @click=${() => {
                   this._central = false;
                   this._sheet = { id: sh.id, floorId: null, roomId: null };
                 }}><span aria-hidden="true">${sh.icon}</span> ${sh.title}</button>`,
               )}
             </div>`
           : nothing}
-        <div class="fp3d-central-row">
+        <div class="hs3d-central-row">
           <span>${t("central_lights")}${lights.length ? html` <small>${lightsOn}/${lights.length}</small>` : nothing}</span>
           ${button("lights_on", "central_on", "light", "turn_on", lights.filter((id) => hass.states[id]?.state === "off"))}
           ${button("lights_off", "central_off", "light", "turn_off", lights.filter((id) => hass.states[id]?.state === "on"))}
         </div>
         ${covers.length
-          ? html`<div class="fp3d-central-row">
+          ? html`<div class="hs3d-central-row">
               <span>${t("central_covers")} <small>${covers.length}</small></span>
               ${button("covers_open", "central_open", "cover", "open_cover", covers)}
               ${button("covers_close", "central_close", "cover", "close_cover", covers)}
@@ -4753,13 +4753,13 @@ export class Fp3dView3d extends LitElement {
           : nothing}
         <b>${t("central_favorites")}</b>
         ${favorites.length
-          ? html`<div class="fp3d-central-favs">
+          ? html`<div class="hs3d-central-favs">
               ${favorites.map((id) => {
                 const [domain, service] = favoriteCall(id);
                 const st = hass.states[id];
                 const on = domain === "homeassistant" && st?.state === "on";
                 return html`<button
-                  class="fp3d-chip"
+                  class="hs3d-chip"
                   aria-pressed=${on || this._sceneFired === id}
                   ?disabled=${isUnavailable(st)}
                   @click=${() => {
@@ -4774,12 +4774,12 @@ export class Fp3dView3d extends LitElement {
             </div>`
           : own.length
             ? nothing
-            : html`<p class="fp3d-central-hint">${t("central_no_favorites")}</p>`}
+            : html`<p class="hs3d-central-hint">${t("central_no_favorites")}</p>`}
         ${own.length
-          ? html`<div class="fp3d-central-favs">
+          ? html`<div class="hs3d-central-favs">
               ${own.map(
                 (btn) => html`<button
-                  class="fp3d-chip fp3d-own-btn"
+                  class="hs3d-chip hs3d-own-btn"
                   aria-pressed=${ownButtonOn(hass, btn)}
                   @click=${(e: Event) => {
                     runButton(hass, e.currentTarget as HTMLElement, btn);
@@ -4814,12 +4814,12 @@ export class Fp3dView3d extends LitElement {
   private renderFlyIn() {
     const f = this._flyIn;
     if (!f) return nothing;
-    return html`<fp3d-flyin
+    return html`<hs3d-flyin
       .lat=${f.lat}
       .lon=${f.lon}
       @flyin-dive=${(e: CustomEvent<{ fast: boolean }>) => this.viewer?.flyInLand(e.detail.fast)}
       @flyin-done=${() => (this._flyIn = null)}
-    ></fp3d-flyin>`;
+    ></hs3d-flyin>`;
   }
 
   /** Whether a media player shows a now-playing card (playing, or paused with something to show, or within its grace time). */
@@ -4861,7 +4861,7 @@ export class Fp3dView3d extends LitElement {
     if (!this.cleanButton || !this.hass || (this._find !== null && !this.clean)) return nothing;
     const label = translate(this.hass, this.clean ? "controls_show" : "controls_hide");
     return html`<button
-      class="fp3d-eye ${this.clean ? "fp3d-eye-clean" : ""}"
+      class="hs3d-eye ${this.clean ? "hs3d-eye-clean" : ""}"
       title=${label}
       aria-label=${label}
       aria-pressed=${this.clean}
@@ -4881,10 +4881,10 @@ export class Fp3dView3d extends LitElement {
     const busy = v?.phase === "wait" || v?.phase === "listen";
     const label = translate(hass, "voice_button");
     const left = this.cleanButton && !(this._find !== null && !this.clean) ? (this.clean ? 56 : 100) : 56;
-    return html`<button class="fp3d-mic ${v?.phase === "listen" ? "fp3d-mic-on" : ""}" style="left:${left}px" title=${label} aria-label=${label} ?disabled=${busy} @click=${() => void this.onMic()}>
+    return html`<button class="hs3d-mic ${v?.phase === "listen" ? "hs3d-mic-on" : ""}" style="left:${left}px" title=${label} aria-label=${label} ?disabled=${busy} @click=${() => void this.onMic()}>
         ${svg`<svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3m7 9c0 3.5-2.6 6.4-6 6.9V21h-2v-3.1c-3.4-.5-6-3.4-6-6.9h2a5 5 0 0 0 10 0h2Z" /></svg>`}
       </button>
-      ${v ? html`<div class="fp3d-mic-say ${v.phase === "error" ? "fp3d-mic-err" : ""}" style="left:${left}px">${v.text}</div>` : nothing}`;
+      ${v ? html`<div class="hs3d-mic-say ${v.phase === "error" ? "hs3d-mic-err" : ""}" style="left:${left}px">${v.text}</div>` : nothing}`;
   }
 
   /** What the microphone heard or the view answered, shown next to the button for a moment. */
@@ -4961,7 +4961,7 @@ export class Fp3dView3d extends LitElement {
     if (reloadsAsked.has(r.id)) return;
     reloadsAsked.add(r.id);
     // the editor on this page sent it: the admin's own page stays
-    if (Date.now() - ((window as { fp3dReloadSent?: number }).fp3dReloadSent ?? 0) < 15000) return;
+    if (Date.now() - ((window as { hs3dReloadSent?: number }).hs3dReloadSent ?? 0) < 15000) return;
     // say so, or someone at the tablet taps around while it waits
     this._announce = translate(this.hass, "screen_reloading");
     setTimeout(() => location.reload(), 500 + Math.random() * 4000);
@@ -5106,7 +5106,7 @@ export class Fp3dView3d extends LitElement {
       }
       // who and what is where: locating answers first (the same answer Assist gets) and flies there
       const located = await hass
-        .callWS<{ text: string; rooms: string[]; admins_only: boolean } | null>({ type: "neonplan3d/locate/ask", text, language: hass.language })
+        .callWS<{ text: string; rooms: string[]; admins_only: boolean } | null>({ type: "homestudio/locate/ask", text, language: hass.language })
         .catch(() => null);
       if (located) {
         say("done", `“${text}” – ${located.text}`);
@@ -5282,7 +5282,7 @@ export class Fp3dView3d extends LitElement {
     const token = ++this.tourToken;
     clearTimeout(this.tourTimer);
     this.directing.touch(Date.now());
-    const stage = this.renderRoot.querySelector(".fp3d-stage");
+    const stage = this.renderRoot.querySelector(".hs3d-stage");
     const stop = () => {
       this.tourToken++;
       clearTimeout(this.tourTimer);
@@ -5319,7 +5319,7 @@ export class Fp3dView3d extends LitElement {
       .filter((s): s is NonNullable<typeof s> => !!s)
       .slice(0, 8);
     if (!spots.length) return;
-    const stage = this.renderRoot.querySelector(".fp3d-stage");
+    const stage = this.renderRoot.querySelector(".hs3d-stage");
     const stop = () => {
       this.tourToken++;
       clearTimeout(this.tourTimer);
@@ -5423,7 +5423,7 @@ export class Fp3dView3d extends LitElement {
         const next = structuredClone(cur);
         mutate(next);
         this.building = next;
-        saveBuilding(this.hass, next, this.planId ?? undefined).catch((err) => this.serviceFailed("neonplan3d/building/save", err));
+        saveBuilding(this.hass, next, this.planId ?? undefined).catch((err) => this.serviceFailed("homestudio/building/save", err));
       },
       callService: (domain, service, data) => (this.hass ? this.hass.callService(domain, service, data) : Promise.resolve()),
       newId: (prefix) => uid(prefix),
@@ -5701,99 +5701,99 @@ export class Fp3dView3d extends LitElement {
       switch (s.kind) {
         case "image": {
           const stream = s.live && hasFeature("camera_cockpit") && b.settings.director?.live ? this.liveFor(s.live) : null;
-          return stream ? html`<div class="fp3d-pop-big fp3d-pop-live">${stream}</div>` : html`<img class="fp3d-pop-big" src=${s.src} alt="" />`;
+          return stream ? html`<div class="hs3d-pop-big hs3d-pop-live">${stream}</div>` : html`<img class="hs3d-pop-big" src=${s.src} alt="" />`;
         }
         case "text":
-          return html`<p class=${s.muted ? "fp3d-sub" : "fp3d-pop-text"}>${s.text}</p>`;
+          return html`<p class=${s.muted ? "hs3d-sub" : "hs3d-pop-text"}>${s.text}</p>`;
         case "heading":
-          return html`<h4 class="fp3d-pop-h">${s.text}</h4>`;
+          return html`<h4 class="hs3d-pop-h">${s.text}</h4>`;
         case "line":
-          return html`<div class="fp3d-pop-line"><span>${s.text}</span>${s.sub ? html`<span>${s.sub}</span>` : nothing}${s.note ? html`<em>${s.note}</em>` : nothing}</div>`;
+          return html`<div class="hs3d-pop-line"><span>${s.text}</span>${s.sub ? html`<span>${s.sub}</span>` : nothing}${s.note ? html`<em>${s.note}</em>` : nothing}</div>`;
         case "groups":
           return s.groups.length
-            ? html`<div class="fp3d-pop-groups">
+            ? html`<div class="hs3d-pop-groups">
                 ${s.groups.map(
-                  (g) => html`<section class=${g.strong ? "fp3d-pop-strong" : ""}>
+                  (g) => html`<section class=${g.strong ? "hs3d-pop-strong" : ""}>
                     <h4 role=${g.onToggle ? "button" : nothing} tabindex=${g.onToggle ? 0 : nothing} @click=${() => g.onToggle?.()}>${g.title} ${g.onToggle ? html`<small>${g.open ? "▾" : "▸"}</small>` : nothing}</h4>
                     ${g.rows.map(
-                      (r) => html`<div class="fp3d-pop-row ${r.leadStrong ? "fp3d-pop-rowlive" : ""}" style=${r.color ? `--cal:${r.color}` : ""}>
-                        <span class="fp3d-pop-lead">${r.lead}</span>
-                        <span class="fp3d-pop-sum">${r.text}${r.sub ? html`<small> · ${r.sub}</small>` : nothing}${g.open && r.detail ? html`<em>${r.detail}</em>` : nothing}</span>
+                      (r) => html`<div class="hs3d-pop-row ${r.leadStrong ? "hs3d-pop-rowlive" : ""}" style=${r.color ? `--cal:${r.color}` : ""}>
+                        <span class="hs3d-pop-lead">${r.lead}</span>
+                        <span class="hs3d-pop-sum">${r.text}${r.sub ? html`<small> · ${r.sub}</small>` : nothing}${g.open && r.detail ? html`<em>${r.detail}</em>` : nothing}</span>
                       </div>`,
                     )}
                   </section>`,
                 )}
               </div>`
-            : html`<p class="fp3d-sub">${s.empty ?? ""}</p>`;
+            : html`<p class="hs3d-sub">${s.empty ?? ""}</p>`;
         case "checklist":
-          return html`<div class="fp3d-pop-todo">
+          return html`<div class="hs3d-pop-todo">
             ${s.items.length
               ? s.items.map(
-                  (it) => html`<label class="fp3d-pop-todoitem ${it.done ? "fp3d-pop-done" : ""}">
+                  (it) => html`<label class="hs3d-pop-todoitem ${it.done ? "hs3d-pop-done" : ""}">
                     <input type="checkbox" .checked=${it.done} ?disabled=${this.ro} @change=${() => void it.onToggle()} />
                     <span>${it.text}</span>
                   </label>`,
                 )
-              : html`<p class="fp3d-sub">${s.empty ?? ""}</p>`}
+              : html`<p class="hs3d-sub">${s.empty ?? ""}</p>`}
           </div>`;
         case "people":
-          return html`<div class="fp3d-pop-people">
+          return html`<div class="hs3d-pop-people">
             ${s.items.map(
-              (p) => html`<div class="fp3d-pop-personrow ${p.bright ? "fp3d-pop-bright" : ""}">
-                ${p.picture ? html`<img src=${p.picture} alt="" />` : html`<span class="fp3d-pop-initial">${p.name.slice(0, 1)}</span>`}
+              (p) => html`<div class="hs3d-pop-personrow ${p.bright ? "hs3d-pop-bright" : ""}">
+                ${p.picture ? html`<img src=${p.picture} alt="" />` : html`<span class="hs3d-pop-initial">${p.name.slice(0, 1)}</span>`}
                 <div><b>${p.name}</b><span>${p.sub}</span></div>
               </div>`,
             )}
           </div>`;
         case "tiles":
-          return html`<div class="fp3d-pop-tiles">${s.items.map((d) => html`<div><small>${d.label}</small><span>${d.symbol}</span><b>${d.main}</b>${d.sub ? html`<small>${d.sub}</small>` : nothing}</div>`)}</div>`;
+          return html`<div class="hs3d-pop-tiles">${s.items.map((d) => html`<div><small>${d.label}</small><span>${d.symbol}</span><b>${d.main}</b>${d.sub ? html`<small>${d.sub}</small>` : nothing}</div>`)}</div>`;
         case "media":
-          return html`<div class="fp3d-pop-media">
-            ${s.picture ? html`<img class="fp3d-pop-cover" src=${s.picture} alt="" />` : nothing}
-            <div class="fp3d-pop-mediatext">
+          return html`<div class="hs3d-pop-media">
+            ${s.picture ? html`<img class="hs3d-pop-cover" src=${s.picture} alt="" />` : nothing}
+            <div class="hs3d-pop-mediatext">
               <b>${s.title}</b>
               ${s.sub ? html`<span>${s.sub}</span>` : nothing}
-              ${s.buttons?.length ? html`<div class="fp3d-pop-ctl">${s.buttons.map((bt) => html`<button class="fp3d-chip" @click=${() => void bt.onTap()}>${bt.label}</button>`)}</div>` : nothing}
+              ${s.buttons?.length ? html`<div class="hs3d-pop-ctl">${s.buttons.map((bt) => html`<button class="hs3d-chip" @click=${() => void bt.onTap()}>${bt.label}</button>`)}</div>` : nothing}
             </div>
           </div>`;
         case "form": {
           if (this.ro) return nothing;
-          if (!s.open) return html`<button class="fp3d-btn fp3d-pop-addbtn" @click=${() => s.onOpen()}>${s.button}</button>`;
+          if (!s.open) return html`<button class="hs3d-btn hs3d-pop-addbtn" @click=${() => s.onOpen()}>${s.button}</button>`;
           const value = (f: { id: string; value: string }) => this.popupValues[`${s.id}:${f.id}`] ?? f.value;
           const setValue = (f: { id: string }, v: string) => (this.popupValues = { ...this.popupValues, [`${s.id}:${f.id}`]: v });
-          return html`<form class="fp3d-pop-form" @submit=${(e: Event) => {
+          return html`<form class="hs3d-pop-form" @submit=${(e: Event) => {
             e.preventDefault();
             void s.onSubmit(Object.fromEntries(s.fields.map((f) => [f.id, value(f)])));
           }}>
             ${s.fields.map((f) =>
               f.kind === "select"
-                ? html`<select class="fp3d-pop-in" @change=${(e: Event) => setValue(f, (e.target as HTMLSelectElement).value)}>
+                ? html`<select class="hs3d-pop-in" @change=${(e: Event) => setValue(f, (e.target as HTMLSelectElement).value)}>
                     ${(f.options ?? []).map((o) => html`<option value=${o.id} ?selected=${o.id === value(f)}>${o.label}</option>`)}
                   </select>`
-                : html`<input class="fp3d-pop-in" type=${f.kind} placeholder=${f.placeholder ?? ""} .value=${value(f)} @input=${(e: Event) => setValue(f, (e.target as HTMLInputElement).value)} />`,
+                : html`<input class="hs3d-pop-in" type=${f.kind} placeholder=${f.placeholder ?? ""} .value=${value(f)} @input=${(e: Event) => setValue(f, (e.target as HTMLInputElement).value)} />`,
             )}
-            <div class="fp3d-pop-ctl"><button class="fp3d-btn fp3d-primary" type="submit">${s.submit}</button><button class="fp3d-btn" type="button" @click=${() => s.onCancel()}>${t("cancel")}</button></div>
+            <div class="hs3d-pop-ctl"><button class="hs3d-btn hs3d-primary" type="submit">${s.submit}</button><button class="hs3d-btn" type="button" @click=${() => s.onCancel()}>${t("cancel")}</button></div>
           </form>`;
         }
         case "input":
           return this.ro
             ? nothing
-            : html`<form class="fp3d-pop-form" @submit=${(e: Event) => {
+            : html`<form class="hs3d-pop-form" @submit=${(e: Event) => {
                 e.preventDefault();
                 const input = (e.target as HTMLFormElement).querySelector("input")!;
                 void s.onSubmit(input.value);
                 input.value = "";
               }}>
-                <input class="fp3d-pop-in" placeholder=${s.placeholder} />
-                <button class="fp3d-btn fp3d-primary" type="submit">${s.button}</button>
+                <input class="hs3d-pop-in" placeholder=${s.placeholder} />
+                <button class="hs3d-btn hs3d-primary" type="submit">${s.button}</button>
               </form>`;
         default:
           return nothing;
       }
     };
-    return html`<div class="fp3d-sheet-backdrop" @click=${close}></div>
-      <div class="fp3d-sheet fp3d-pop ${spec.wide ? "fp3d-pop-wide" : ""}" role="dialog" aria-label=${spec.title}>
-        <header><span>${spec.icon ? `${spec.icon} ` : ""}${spec.title}</span><button class="fp3d-sheet-x" aria-label=${t("close")} @click=${close}>✕</button></header>
+    return html`<div class="hs3d-sheet-backdrop" @click=${close}></div>
+      <div class="hs3d-sheet hs3d-pop ${spec.wide ? "hs3d-pop-wide" : ""}" role="dialog" aria-label=${spec.title}>
+        <header><span>${spec.icon ? `${spec.icon} ` : ""}${spec.title}</span><button class="hs3d-sheet-x" aria-label=${t("close")} @click=${close}>✕</button></header>
         ${spec.sections.map(section)}
       </div>`;
   }
@@ -5817,12 +5817,12 @@ export class Fp3dView3d extends LitElement {
       }
     };
     const send = () => {
-      const input = this.renderRoot.querySelector<HTMLInputElement>(".fp3d-sheet-input");
+      const input = this.renderRoot.querySelector<HTMLInputElement>(".hs3d-sheet-input");
       const text = input?.value.trim();
       if (text && sheet.input) void run(() => sheet.input!.onSubmit(text));
     };
     const mic = async () => {
-      const input = this.renderRoot.querySelector<HTMLInputElement>(".fp3d-sheet-input");
+      const input = this.renderRoot.querySelector<HTMLInputElement>(".hs3d-sheet-input");
       if (!input) return;
       input.placeholder = t("sheet_listening");
       const host = this.sceneHost(hass, b);
@@ -5831,16 +5831,16 @@ export class Fp3dView3d extends LitElement {
       if (text) input.value = text;
       else this.showNote(t("sheet_mic_failed"));
     };
-    return html`<div class="fp3d-sheet-backdrop" @click=${close}></div>
-      <div class="fp3d-sheet" role="dialog" aria-label=${sheet.title}>
+    return html`<div class="hs3d-sheet-backdrop" @click=${close}></div>
+      <div class="hs3d-sheet" role="dialog" aria-label=${sheet.title}>
         <header>
           <b><span aria-hidden="true">${sheet.icon}</span> ${sheet.title}${room ? ` · ${room.name}` : ""}</b>
-          <button class="fp3d-sheet-x" aria-label=${t("close")} @click=${close}>✕</button>
+          <button class="hs3d-sheet-x" aria-label=${t("close")} @click=${close}>✕</button>
         </header>
         ${sheet.choice
-          ? html`<div class="fp3d-sheet-choice">
+          ? html`<div class="hs3d-sheet-choice">
               ${sheet.choice.options.map(
-                (o) => html`<button class="fp3d-chip" aria-pressed=${o.id === sheet.choice!.value} @click=${() => {
+                (o) => html`<button class="hs3d-chip" aria-pressed=${o.id === sheet.choice!.value} @click=${() => {
                   sheet.choice!.set(o.id);
                   this.requestUpdate();
                 }}>${o.label}</button>`,
@@ -5848,26 +5848,26 @@ export class Fp3dView3d extends LitElement {
             </div>`
           : nothing}
         ${sheet.chips?.length
-          ? html`<div class="fp3d-sheet-chips">${sheet.chips.map((c) => html`<button class="fp3d-sheet-chip" @click=${() => void run(() => c.onTap())}>${c.label}</button>`)}</div>`
+          ? html`<div class="hs3d-sheet-chips">${sheet.chips.map((c) => html`<button class="hs3d-sheet-chip" @click=${() => void run(() => c.onTap())}>${c.label}</button>`)}</div>`
           : nothing}
         ${sheet.input
-          ? html`<div class="fp3d-sheet-row">
-              <input class="fp3d-sheet-input" placeholder=${sheet.input.placeholder} @keydown=${(e: KeyboardEvent) => e.key === "Enter" && send()} />
+          ? html`<div class="hs3d-sheet-row">
+              <input class="hs3d-sheet-input" placeholder=${sheet.input.placeholder} @keydown=${(e: KeyboardEvent) => e.key === "Enter" && send()} />
               ${sheet.input.mic
-                ? html`<button class="fp3d-btn fp3d-sheet-mic" title=${t("sheet_mic")} aria-label=${t("sheet_mic")} @click=${() => void mic()}>
+                ? html`<button class="hs3d-btn hs3d-sheet-mic" title=${t("sheet_mic")} aria-label=${t("sheet_mic")} @click=${() => void mic()}>
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
                   </button>`
                 : nothing}
-              <button class="fp3d-btn fp3d-primary" @click=${send}>${sheet.input.button}</button>
+              <button class="hs3d-btn hs3d-primary" @click=${send}>${sheet.input.button}</button>
             </div>`
           : nothing}
-        ${sheet.lines?.length ? html`<div class="fp3d-sheet-lines">${sheet.lines.map((l) => html`<p>${l}</p>`)}</div>` : nothing}
+        ${sheet.lines?.length ? html`<div class="hs3d-sheet-lines">${sheet.lines.map((l) => html`<p>${l}</p>`)}</div>` : nothing}
         ${hass.user?.is_admin && !this.ro && modulesWithSettings().length
-          ? html`<button class="fp3d-sheet-gear" @click=${() => {
+          ? html`<button class="hs3d-sheet-gear" @click=${() => {
               // the sentences and speakers are set in the ⚙ menu: open it at the modules' sections
               close();
               this._settingsOpen = true;
-              void this.updateComplete.then(() => this.renderRoot.querySelector(".fp3d-set-module")?.scrollIntoView({ block: "start" }));
+              void this.updateComplete.then(() => this.renderRoot.querySelector(".hs3d-set-module")?.scrollIntoView({ block: "start" }));
             }}>⚙ ${t("view_settings")}</button>`
           : nothing}
       </div>`;
@@ -5880,7 +5880,7 @@ export class Fp3dView3d extends LitElement {
     const next = structuredClone(cur);
     Object.assign(next.settings, patch);
     this.building = next;
-    saveBuilding(this.hass, next, this.planId ?? undefined).catch((err) => this.serviceFailed("neonplan3d/building/save", err));
+    saveBuilding(this.hass, next, this.planId ?? undefined).catch((err) => this.serviceFailed("homestudio/building/save", err));
   }
 
   /**
@@ -5896,7 +5896,7 @@ export class Fp3dView3d extends LitElement {
     const admin = !!hass.user?.is_admin && !this.ro && !this.noSave;
     const st = b.settings;
     const check = (key: I18nKey, on: boolean, patch: (v: boolean) => Partial<Building["settings"]>, hint?: I18nKey) =>
-      html`<label class="fp3d-set-check" title=${hint ? t(hint) : ""}
+      html`<label class="hs3d-set-check" title=${hint ? t(hint) : ""}
         ><input type="checkbox" .checked=${on} ?disabled=${!admin} @change=${(e: Event) => this.setPlanSettings(patch((e.target as HTMLInputElement).checked))} /> ${t(key)}</label
       >`;
     const host = this.sceneHost(hass, b);
@@ -5911,13 +5911,13 @@ export class Fp3dView3d extends LitElement {
         return [{ kind: "heading", text: name }, ...fields];
       })
       .filter((f) => f.length);
-    return html`<div class="fp3d-sheet-backdrop" @click=${() => (this._settingsOpen = false)}></div>
-      <div class="fp3d-sheet fp3d-settings" role="dialog" aria-label=${t("view_settings")}>
+    return html`<div class="hs3d-sheet-backdrop" @click=${() => (this._settingsOpen = false)}></div>
+      <div class="hs3d-sheet hs3d-settings" role="dialog" aria-label=${t("view_settings")}>
         <header>
           <b>⚙ ${t("view_settings")}</b>
-          <button class="fp3d-sheet-x" aria-label=${t("close")} @click=${() => (this._settingsOpen = false)}>✕</button>
+          <button class="hs3d-sheet-x" aria-label=${t("close")} @click=${() => (this._settingsOpen = false)}>✕</button>
         </header>
-        ${admin ? nothing : html`<p class="fp3d-set-note">${t("view_settings_admin")}</p>`}
+        ${admin ? nothing : html`<p class="hs3d-set-note">${t("view_settings_admin")}</p>`}
         <h4>${t("view_settings_look")}</h4>
         ${check("sky", st.sky !== false, (v) => ({ sky: v }), "sky_hint")}
         ${check("flyin", !!st.flyin, (v) => {
@@ -5927,7 +5927,7 @@ export class Fp3dView3d extends LitElement {
         }, "flyin_hint")}
         ${check("sun_shadow", st.sun_shadow !== false, (v) => ({ sun_shadow: v }), "sun_shadow_hint")}
         ${st.sun_shadow !== false
-          ? html`<label class="fp3d-set-field" title=${t("sun_arc_hint")}
+          ? html`<label class="hs3d-set-field" title=${t("sun_arc_hint")}
               >${t("sun_arc")}
               <select ?disabled=${!admin} @change=${(e: Event) => this.setPlanSettings({ sun_arc: (e.target as HTMLSelectElement).value === "plot" ? "plot" : null })}>
                 <option value="house" ?selected=${st.sun_arc !== "plot"}>${t("sun_arc_house")}</option>
@@ -5936,7 +5936,7 @@ export class Fp3dView3d extends LitElement {
             >`
           : nothing}
         ${check("window_glow", st.window_glow !== false, (v) => ({ window_glow: v }), "window_glow_hint")}
-        ${gpuSafeMode(GUARD_VERSION) ? html`<p class="fp3d-set-note">${t("gpu_safe_note")}</p>` : nothing}
+        ${gpuSafeMode(GUARD_VERSION) ? html`<p class="hs3d-set-note">${t("gpu_safe_note")}</p>` : nothing}
         ${check("sun_patches", st.sun_patches !== false, (v) => ({ sun_patches: v }))}
         ${this.renderGlassSize(t, admin, st)}
         <h4>${t("view_settings_control")}</h4>
@@ -5946,8 +5946,8 @@ export class Fp3dView3d extends LitElement {
         ${check("rain_warning", st.rain_warning !== false, (v) => ({ rain_warning: v }))}
         ${check("alert_unavailable", !!st.alert_unavailable, (v) => ({ alert_unavailable: v }))}
         ${check("alert_names", st.alert_names !== false, (v) => ({ alert_names: v }))}
-        ${modules.map((fields) => html`<div class="fp3d-set-module">${fields.map((f) => this.renderViewField(hass, f, admin))}</div>`)}
-        <p class="fp3d-set-note">${t("view_settings_more")}</p>
+        ${modules.map((fields) => html`<div class="hs3d-set-module">${fields.map((f) => this.renderViewField(hass, f, admin))}</div>`)}
+        <p class="hs3d-set-note">${t("view_settings_more")}</p>
       </div>`;
   }
 
@@ -5959,7 +5959,7 @@ export class Fp3dView3d extends LitElement {
     const h = st.roof.hologram ?? DEFAULT_HOLOGRAM;
     const sizes = [0.75, 1, 1.25, 1.5, 2];
     const shown = sizes.includes(h.size) ? sizes : [...sizes, h.size].sort((a, b) => a - b);
-    return html`<label class="fp3d-set-field" title=${t("glass_size_hint")}
+    return html`<label class="hs3d-set-field" title=${t("glass_size_hint")}
       >${t("glass_size")}
       <select ?disabled=${!admin} @change=${(e: Event) => this.setPlanSettings({ roof: { ...st.roof, hologram: { ...h, size: Number((e.target as HTMLSelectElement).value) } } })}>
         ${shown.map((s) => html`<option value=${s} ?selected=${s === h.size}>${Math.round(s * 100)} %</option>`)}
@@ -5973,11 +5973,11 @@ export class Fp3dView3d extends LitElement {
       case "heading":
         return html`<h4>${f.text}</h4>`;
       case "text":
-        return html`<p class="fp3d-set-note">${f.text}</p>`;
+        return html`<p class="hs3d-set-note">${f.text}</p>`;
       case "check":
-        return html`<label class="fp3d-set-check"><input type="checkbox" .checked=${f.value} ?disabled=${!admin} @change=${(e: Event) => f.set((e.target as HTMLInputElement).checked)} /> ${f.label}</label>`;
+        return html`<label class="hs3d-set-check"><input type="checkbox" .checked=${f.value} ?disabled=${!admin} @change=${(e: Event) => f.set((e.target as HTMLInputElement).checked)} /> ${f.label}</label>`;
       case "select":
-        return html`<label class="fp3d-set-field"
+        return html`<label class="hs3d-set-field"
           >${f.label}
           <select ?disabled=${!admin} @change=${(e: Event) => f.set((e.target as HTMLSelectElement).value)}>
             ${f.options.map((o) => html`<option value=${o.id} ?selected=${o.id === f.value}>${o.label}</option>`)}
@@ -5987,7 +5987,7 @@ export class Fp3dView3d extends LitElement {
         const ids = Object.keys(hass.states)
           .filter((id) => f.filter(id))
           .sort((a, c) => entityName(hass, a).localeCompare(entityName(hass, c)));
-        return html`<label class="fp3d-set-field"
+        return html`<label class="hs3d-set-field"
           >${f.label}
           <select ?disabled=${!admin} @change=${(e: Event) => {
             const v = (e.target as HTMLSelectElement).value;
@@ -6001,17 +6001,17 @@ export class Fp3dView3d extends LitElement {
       case "lines":
         return linesField(f.value, !admin, { label: f.label, placeholder: f.placeholder ?? translate(hass, "lines_new"), add: translate(hass, "lines_add"), remove: translate(hass, "delete") }, (v) => f.set(v));
       case "button":
-        return html`<button class="fp3d-btn ${f.primary ? "fp3d-primary" : ""}" ?disabled=${!admin} title=${f.title ?? ""} @click=${() => f.onTap()}>${f.label}</button>`;
+        return html`<button class="hs3d-btn ${f.primary ? "hs3d-primary" : ""}" ?disabled=${!admin} title=${f.title ?? ""} @click=${() => f.onTap()}>${f.label}</button>`;
     }
   }
 
   private renderNote() {
-    return this._note ? html`<div class="fp3d-note" role="status">${this._note}</div>` : nothing;
+    return this._note ? html`<div class="hs3d-note" role="status">${this._note}</div>` : nothing;
   }
 
   private renderTourStop() {
     const s = this._tourStop;
-    return s ? html`<div class="fp3d-tour-stop" role="status">${s.step ? html`<span class="fp3d-tour-step">${s.step}</span>` : nothing}${s.text}</div>` : nothing;
+    return s ? html`<div class="hs3d-tour-stop" role="status">${s.step ? html`<span class="hs3d-tour-step">${s.step}</span>` : nothing}${s.text}</div>` : nothing;
   }
 
   private spokenAlerts(hass: HomeAssistant, b: Building): SpokenAlert[] {
@@ -6040,7 +6040,7 @@ export class Fp3dView3d extends LitElement {
     const s = this._swipe;
     if (!s || !this.hass) return nothing;
     const off = s.kind === "light" && s.value <= 0;
-    return html`<div class="fp3d-swipe" style="left:${s.x}px;top:${s.y}px">
+    return html`<div class="hs3d-swipe" style="left:${s.x}px;top:${s.y}px">
       <span>${entityName(this.hass, s.entity)}</span>
       <b>${off ? translate(this.hass, "swipe_off") : `${s.value} %`}</b>
       <i><em style="height:${s.value}%"></em></i>
@@ -6095,15 +6095,15 @@ export class Fp3dView3d extends LitElement {
   /** The hint shown when a Pro feature is used without the Pro pack. */
   private renderProHint() {
     if (!this._proHint || !this.hass) return nothing;
-    return html`<div class="fp3d-pro" role="dialog">
+    return html`<div class="hs3d-pro" role="dialog">
       <b>${translate(this.hass, "pro_title")}</b>
       <span>${translate(this.hass, `pro_feature_${this._proHint}` as I18nKey)}</span>
-      <span class="fp3d-sub">${translate(this.hass, "pro_locked")}</span>
+      <span class="hs3d-sub">${translate(this.hass, "pro_locked")}</span>
       <div>
-        <a class="fp3d-chip fp3d-chip-on" href=${shopUrl(this.hass.language)} target="_blank" rel="noopener">${translate(this.hass, "pro_shop")}</a>
-        <a class="fp3d-chip" href=${manualUrl(this.hass.language, this._proHint)} target="_blank" rel="noopener">${translate(this.hass, "manual_more")}</a>
-        <button class="fp3d-chip" @click=${() => ((this._proHint = null), this.fire("open-extensions", null))}>${translate(this.hass, "ext_tab")}</button>
-        <button class="fp3d-chip" @click=${() => (this._proHint = null)}>${translate(this.hass, "close")}</button>
+        <a class="hs3d-chip hs3d-chip-on" href=${shopUrl(this.hass.language)} target="_blank" rel="noopener">${translate(this.hass, "pro_shop")}</a>
+        <a class="hs3d-chip" href=${manualUrl(this.hass.language, this._proHint)} target="_blank" rel="noopener">${translate(this.hass, "manual_more")}</a>
+        <button class="hs3d-chip" @click=${() => ((this._proHint = null), this.fire("open-extensions", null))}>${translate(this.hass, "ext_tab")}</button>
+        <button class="hs3d-chip" @click=${() => (this._proHint = null)}>${translate(this.hass, "close")}</button>
       </div>
     </div>`;
   }
@@ -6118,9 +6118,9 @@ export class Fp3dView3d extends LitElement {
       this.dispatchEvent(new CustomEvent("camera-wall-close", { bubbles: true, composed: true }));
     };
     if (!hasFeature("camera_cockpit")) {
-      return html`<div class="fp3d-wall">
-        <div class="fp3d-wall-head"><span>${translate(hass, "camera_wall_title")}</span><button class="fp3d-chip" @click=${close}>✕</button></div>
-        <p class="fp3d-wall-pro">🔒 ${translate(hass, "pro_feature_camera_cockpit")}</p>
+      return html`<div class="hs3d-wall">
+        <div class="hs3d-wall-head"><span>${translate(hass, "camera_wall_title")}</span><button class="hs3d-chip" @click=${close}>✕</button></div>
+        <p class="hs3d-wall-pro">🔒 ${translate(hass, "pro_feature_camera_cockpit")}</p>
       </div>`;
     }
     const cameras = [...new Set(this.building.floors.flatMap((f) => f.placements.map((p) => p.entity_id)).filter((id) => kindOf(id) === "camera"))];
@@ -6145,10 +6145,10 @@ export class Fp3dView3d extends LitElement {
         close();
         this.lookThrough(big);
       };
-      return html`<div class="fp3d-wall">
-        <div class="fp3d-wall-head">
+      return html`<div class="hs3d-wall">
+        <div class="hs3d-wall-head">
           <button
-            class="fp3d-chip"
+            class="hs3d-chip"
             @click=${() => {
               this._wallBig = null;
               this.live = null;
@@ -6156,28 +6156,28 @@ export class Fp3dView3d extends LitElement {
           >
             ‹ ${translate(hass, "camera_wall_all")}
           </button>
-          <span class="fp3d-wall-title">${name(big)}</span>
-          <span class="fp3d-wall-tools"><button class="fp3d-chip" @click=${look}>${translate(hass, "through_camera")}</button><button class="fp3d-chip" aria-label="✕" @click=${close}>✕</button></span>
+          <span class="hs3d-wall-title">${name(big)}</span>
+          <span class="hs3d-wall-tools"><button class="hs3d-chip" @click=${look}>${translate(hass, "through_camera")}</button><button class="hs3d-chip" aria-label="✕" @click=${close}>✕</button></span>
         </div>
-        <div class="fp3d-wall-big">${stream ?? (src ? html`<img src=${src} alt="" />` : html`<div class="fp3d-wall-none">${translate(hass, "state_unavailable")}</div>`)}</div>
+        <div class="hs3d-wall-big">${stream ?? (src ? html`<img src=${src} alt="" />` : html`<div class="hs3d-wall-none">${translate(hass, "state_unavailable")}</div>`)}</div>
       </div>`;
     }
     // the grid's own size from the last render; on the first one an estimate, measured right after
-    const grid = this.renderRoot.querySelector<HTMLElement>(".fp3d-wall-grid");
+    const grid = this.renderRoot.querySelector<HTMLElement>(".hs3d-wall-grid");
     if (!grid) requestAnimationFrame(() => this.requestUpdate());
     const { cols, tile } = wallLayout(cameras.length, grid?.clientWidth ?? this.clientWidth - 48, grid?.clientHeight ?? this.clientHeight - 160);
-    return html`<div class="fp3d-wall">
-      <div class="fp3d-wall-head">
-        <span>${translate(hass, "camera_wall_title")} · ${cameras.length} <span class="fp3d-still">${translate(hass, "camera_still", { s: this._low ? 10 : 5 })}</span></span>
-        <button class="fp3d-chip" aria-label="✕" @click=${close}>✕</button>
+    return html`<div class="hs3d-wall">
+      <div class="hs3d-wall-head">
+        <span>${translate(hass, "camera_wall_title")} · ${cameras.length} <span class="hs3d-still">${translate(hass, "camera_still", { s: this._low ? 10 : 5 })}</span></span>
+        <button class="hs3d-chip" aria-label="✕" @click=${close}>✕</button>
       </div>
-      <div class="fp3d-wall-grid" style="grid-template-columns: repeat(${cols}, ${tile}px); grid-auto-rows: ${Math.round((tile * 9) / 16)}px">
+      <div class="hs3d-wall-grid" style="grid-template-columns: repeat(${cols}, ${tile}px); grid-auto-rows: ${Math.round((tile * 9) / 16)}px">
         ${cameras.map((id) => {
           const src = srcOf(id);
           const seen = cameraMotionSensors(hass, id).some((s) => hass.states[s]?.state === "on");
-          return html`<button class="fp3d-wall-cam ${seen ? "fp3d-wall-seen" : ""}" title=${translate(hass, "camera_wall_big")} @click=${() => (this._wallBig = id)}>
-            ${src ? html`<img src=${src} alt="" />` : html`<div class="fp3d-wall-none">${translate(hass, "state_unavailable")}</div>`}
-            <span class="fp3d-wall-name">${name(id)}</span>
+          return html`<button class="hs3d-wall-cam ${seen ? "hs3d-wall-seen" : ""}" title=${translate(hass, "camera_wall_big")} @click=${() => (this._wallBig = id)}>
+            ${src ? html`<img src=${src} alt="" />` : html`<div class="hs3d-wall-none">${translate(hass, "state_unavailable")}</div>`}
+            <span class="hs3d-wall-name">${name(id)}</span>
           </button>`;
         })}
       </div>
@@ -6239,11 +6239,11 @@ export class Fp3dView3d extends LitElement {
   private renderCamPop() {
     const p = this._camPop;
     if (!p || !this.hass || this._through) return nothing;
-    return html`<div class="fp3d-campop" role="status">
-      <button class="fp3d-campop-img" title=${translate(this.hass, "camera_popup_open")} @click=${() => ((this._camPop = null), this.lookThrough(p.entity))}>
+    return html`<div class="hs3d-campop" role="status">
+      <button class="hs3d-campop-img" title=${translate(this.hass, "camera_popup_open")} @click=${() => ((this._camPop = null), this.lookThrough(p.entity))}>
         ${p.src ? html`<img src=${p.src} alt="" />` : nothing}
       </button>
-      <div class="fp3d-campop-bar"><span>${p.text}</span><button class="fp3d-chip" aria-label=${translate(this.hass, "close")} @click=${() => (this._camPop = null)}>✕</button></div>
+      <div class="hs3d-campop-bar"><span>${p.text}</span><button class="hs3d-chip" aria-label=${translate(this.hass, "close")} @click=${() => (this._camPop = null)}>✕</button></div>
     </div>`;
   }
 
@@ -6266,7 +6266,7 @@ export class Fp3dView3d extends LitElement {
     const m = this.morph;
     const bg = this.zoomDef()?.bg;
     if (!bg) return nothing;
-    return html`<div class="fp3d-zoom-bg" style="opacity:${m};background:linear-gradient(180deg, ${bg[0]}, ${bg[1]})"></div>`;
+    return html`<div class="hs3d-zoom-bg" style="opacity:${m};background:linear-gradient(180deg, ${bg[0]}, ${bg[1]})"></div>`;
   }
 
   private renderThrough() {
@@ -6277,11 +6277,11 @@ export class Fp3dView3d extends LitElement {
     const src = picture && !isUnavailable(st) ? (picture.startsWith("data:") ? picture : `${picture}${picture.includes("?") ? "&" : "?"}fp3d=${this.cameraTick}`) : null;
     // the live stream when it is switched on (D589), the still until the player is there or when it fails
     const stream = this.building?.settings.director?.live ? this.liveFor(t.entity) : null;
-    return html`<div class="fp3d-through" style="--fp3d-blend:${this._blend}">
-      ${!t.ready ? nothing : stream ? html`<div class="fp3d-through-img fp3d-through-live">${stream}</div>` : src ? html`<img class="fp3d-through-img" src=${src} alt="" />` : nothing}
-      <div class="fp3d-through-bar">
-        <span class="fp3d-through-name">${entityName(this.hass, t.entity)}</span>
-        <span class="fp3d-still">${stream ? "● Live" : translate(this.hass, "camera_still", { s: this._low ? 10 : 5 })}</span>
+    return html`<div class="hs3d-through" style="--hs3d-blend:${this._blend}">
+      ${!t.ready ? nothing : stream ? html`<div class="hs3d-through-img hs3d-through-live">${stream}</div>` : src ? html`<img class="hs3d-through-img" src=${src} alt="" />` : nothing}
+      <div class="hs3d-through-bar">
+        <span class="hs3d-through-name">${entityName(this.hass, t.entity)}</span>
+        <span class="hs3d-still">${stream ? "● Live" : translate(this.hass, "camera_still", { s: this._low ? 10 : 5 })}</span>
         <input
           type="range"
           min="0"
@@ -6290,8 +6290,8 @@ export class Fp3dView3d extends LitElement {
           aria-label=${translate(this.hass, "through_blend")}
           @input=${(e: Event) => (this._blend = Number((e.target as HTMLInputElement).value) / 100)}
         />
-        <button class="fp3d-chip" title=${translate(this.hass, "through_full_hint")} @click=${() => this.throughFull(t.entity)}>⛶ ${translate(this.hass, "through_full")}</button>
-        <button class="fp3d-chip" @click=${() => this.endThrough()}>${translate(this.hass, "through_back")}</button>
+        <button class="hs3d-chip" title=${translate(this.hass, "through_full_hint")} @click=${() => this.throughFull(t.entity)}>⛶ ${translate(this.hass, "through_full")}</button>
+        <button class="hs3d-chip" @click=${() => this.endThrough()}>${translate(this.hass, "through_back")}</button>
       </div>
     </div>`;
   }
@@ -6301,7 +6301,7 @@ export class Fp3dView3d extends LitElement {
    * WebViews), Home Assistant's own camera view opens instead – it also has the sound.
    */
   private throughFull(entity: string): void {
-    const el = this.renderRoot.querySelector(".fp3d-through-img") as (HTMLElement & { requestFullscreen?: () => Promise<void> }) | null;
+    const el = this.renderRoot.querySelector(".hs3d-through-img") as (HTMLElement & { requestFullscreen?: () => Promise<void> }) | null;
     if (el && typeof el.requestFullscreen === "function") el.requestFullscreen().catch(() => openMoreInfo(this, entity));
     else openMoreInfo(this, entity);
   }
@@ -6309,13 +6309,13 @@ export class Fp3dView3d extends LitElement {
   private renderMenu() {
     const m = this._menu;
     if (!m || !this.hass || this.ro) return nothing;
-    const stage = this.renderRoot.querySelector(".fp3d-stage") as HTMLElement | null;
+    const stage = this.renderRoot.querySelector(".hs3d-stage") as HTMLElement | null;
     const w = stage?.clientWidth ?? 800;
     const h = stage?.clientHeight ?? 600;
     const left = Math.max(8, Math.min(w - 240, m.x - 116));
     const top = Math.max(8, Math.min(h - 360, m.y - 170));
-    return html`<div class="fp3d-menu-backdrop" @click=${() => !this._menuFresh && (this._menu = null)}></div>
-      <fp3d-quick-menu
+    return html`<div class="hs3d-menu-backdrop" @click=${() => !this._menuFresh && (this._menu = null)}></div>
+      <hs3d-quick-menu
         style="left:${left}px;top:${top}px;${this._menuFresh ? "pointer-events:none" : ""}"
         ?low=${this._low}
         .hass=${this.hass}
@@ -6328,7 +6328,7 @@ export class Fp3dView3d extends LitElement {
         ?pro=${hasFeature("camera_cockpit")}
         @close=${() => (this._menu = null)}
         @camera-look=${(e: CustomEvent<{ entity: string }>) => this.lookThrough(e.detail.entity)}
-      ></fp3d-quick-menu>`;
+      ></hs3d-quick-menu>`;
   }
 
   /** A module's markers as device pins: its symbol on the item (or at its point), its state under it. */
@@ -6537,7 +6537,7 @@ export class Fp3dView3d extends LitElement {
     return id;
   }
 
-  /** The action `neonplan3d.set_style` for the open screens: this view when it is named, or when none is. */
+  /** The action `homestudio.set_style` for the open screens: this view when it is named, or when none is. */
   private onStyle(st: ScreenStyle): void {
     const mine = (this.screen ?? "").trim().toLowerCase();
     if (st.screens.length && !st.screens.some((x) => x.trim().toLowerCase() === mine)) return;
@@ -6598,7 +6598,7 @@ export class Fp3dView3d extends LitElement {
   private toggleHolos(): void {
     this._holoShow = !this._holoShow;
     try {
-      localStorage.setItem("neonplan3d.holos", this._holoShow ? "1" : "0");
+      localStorage.setItem("homestudio.holos", this._holoShow ? "1" : "0");
     } catch {
       // private mode: the choice lasts for this page only
     }
@@ -6616,7 +6616,7 @@ export class Fp3dView3d extends LitElement {
   private toggleFlows(): void {
     this._flows = !this._flows;
     try {
-      localStorage.setItem("neonplan3d.flows", this._flows ? "1" : "0");
+      localStorage.setItem("homestudio.flows", this._flows ? "1" : "0");
     } catch {
       // private mode: the choice lasts for this page only
     }
@@ -6639,16 +6639,16 @@ export class Fp3dView3d extends LitElement {
       items.push({ cls: "battery", label: t("energy_battery"), value: parts.join(" · ") });
     }
     if (e.tariff) items.push({ cls: "tariff", label: t("energy_tariff"), value: `${formatNumber(this.hass, e.tariff.value, 3)} ${e.tariff.unit}`.trim() });
-    return html`<div class="fp3d-energy" aria-live="off">
-      ${this._holoOn ? nothing : items.map((i) => html`<div class="fp3d-energy-item fp3d-energy-${i.cls}"><span>${i.label}</span><b>${i.value}</b></div>`)}
+    return html`<div class="hs3d-energy" aria-live="off">
+      ${this._holoOn ? nothing : items.map((i) => html`<div class="hs3d-energy-item hs3d-energy-${i.cls}"><span>${i.label}</span><b>${i.value}</b></div>`)}
       ${this.flows !== null
         ? nothing
-        : html`<button class="fp3d-energy-item fp3d-flow-toggle" aria-pressed=${this._flows} title=${`${t("flows_hint")} (${t(this._flows ? "flow_on" : "flow_off")})`} aria-label=${t("flows")} @click=${() => this.toggleFlows()}>
+        : html`<button class="hs3d-energy-item hs3d-flow-toggle" aria-pressed=${this._flows} title=${`${t("flows_hint")} (${t(this._flows ? "flow_on" : "flow_off")})`} aria-label=${t("flows")} @click=${() => this.toggleFlows()}>
         <span>${t("flows")}</span><b>⚡</b>
       </button>`}
       ${this.holograms !== null || !this._holos.length
         ? nothing
-        : html`<button class="fp3d-energy-item fp3d-flow-toggle" aria-pressed=${this._holoShow} title=${t("holos_hint")} aria-label=${t("holos")} @click=${() => this.toggleHolos()}>
+        : html`<button class="hs3d-energy-item hs3d-flow-toggle" aria-pressed=${this._holoShow} title=${t("holos_hint")} aria-label=${t("holos")} @click=${() => this.toggleHolos()}>
         <span>${t("holos")}</span><b>◫</b>
       </button>`}
     </div>`;
@@ -6663,11 +6663,11 @@ export class Fp3dView3d extends LitElement {
     const hi = temp ? fromCelsius(this.hass, scale.stops[scale.stops.length - 1][0]) : scale.stops[scale.stops.length - 1][0];
     const unit = temp ? tempUnit(this.hass) : scale.unit;
     const t = (k: Parameters<typeof translate>[1]) => translate(this.hass, k);
-    return html`<div class="fp3d-legend">
+    return html`<div class="hs3d-legend">
       <b>${t(`heat_${this.heatMode}`)}</b>
-      <span class="fp3d-legend-bar" style="background:${heatGradient(this.heatMode)}"></span>
-      <span class="fp3d-legend-range"><span>${formatNumber(this.hass, lo, 0)} ${unit}</span><span>${formatNumber(this.hass, hi, 0)} ${unit}</span></span>
-      ${this.heatValues.size ? nothing : html`<span class="fp3d-legend-none">${t("heat_none_found")}</span>`}
+      <span class="hs3d-legend-bar" style="background:${heatGradient(this.heatMode)}"></span>
+      <span class="hs3d-legend-range"><span>${formatNumber(this.hass, lo, 0)} ${unit}</span><span>${formatNumber(this.hass, hi, 0)} ${unit}</span></span>
+      ${this.heatValues.size ? nothing : html`<span class="hs3d-legend-none">${t("heat_none_found")}</span>`}
     </div>`;
   }
 
@@ -6719,26 +6719,26 @@ export class Fp3dView3d extends LitElement {
     const styleBg = this.effectiveStyle().bg;
     const own = backdropCss(this.building?.settings.backdrop) ?? (styleBg ? `linear-gradient(180deg, ${styleBg[0]}, ${styleBg[1]})` : null);
     const pinK = this.pinSize === "small" ? 0.8 : this.pinSize === "large" ? 1.25 : 1;
-    const style = `--fp3d-pin-k:${pinK};--fp3d-room-scale:${roomScale(this.building)};--fp3d-sky:${mix(stage.night[0], stage.day[0])};--fp3d-ground:${mix(stage.night[1], stage.day[1])}${own ? `;background:${own}` : ""}`;
+    const style = `--hs3d-pin-k:${pinK};--hs3d-room-scale:${roomScale(this.building)};--hs3d-sky:${mix(stage.night[0], stage.day[0])};--hs3d-ground:${mix(stage.night[1], stage.day[1])}${own ? `;background:${own}` : ""}`;
     return html`<div
       @touchstart=${this.keepTouch}
       @touchmove=${this.keepTouch}
       @touchend=${this.keepTouch}
-      class="fp3d-stage ${this.effectiveTheme() === "day" ? "fp3d-bright" : ""} ${this.roomLabels ? "" : "fp3d-no-room-names"} ${this._low ? "fp3d-low" : ""} ${this.panelOpen ? "fp3d-panel-open" : ""} ${this.controlsRight ? "fp3d-side-right" : ""} ${this._alerts.length ? "fp3d-has-alerts" : ""} ${this._through ? "fp3d-through-on" : ""} ${this._flash ? "fp3d-flash" : ""} ${this.replay ? "fp3d-replay" : ""} ${this._spotHint ? "fp3d-picking" : ""}"
+      class="hs3d-stage ${this.effectiveTheme() === "day" ? "hs3d-bright" : ""} ${this.roomLabels ? "" : "hs3d-no-room-names"} ${this._low ? "hs3d-low" : ""} ${this.panelOpen ? "hs3d-panel-open" : ""} ${this.controlsRight ? "hs3d-side-right" : ""} ${this._alerts.length ? "hs3d-has-alerts" : ""} ${this._through ? "hs3d-through-on" : ""} ${this._flash ? "hs3d-flash" : ""} ${this.replay ? "hs3d-replay" : ""} ${this._spotHint ? "hs3d-picking" : ""}"
       style=${style}
     >
       ${this.renderZoomBackground()}
-      ${this._error ? html`<p class="fp3d-error">${this._error}</p>` : nothing} ${this.clean ? nothing : this.renderEnergy()} ${this.renderHologram()} ${this.clean ? nothing : this.renderLegend()}
+      ${this._error ? html`<p class="hs3d-error">${this._error}</p>` : nothing} ${this.clean ? nothing : this.renderEnergy()} ${this.renderHologram()} ${this.clean ? nothing : this.renderLegend()}
       ${this.clean && this._find !== null && !this._walk ? this.renderFind() : nothing}
       ${this.renderClock()} ${this.renderAlerts()} ${this.clean || this._walk ? nothing : html`${this.renderHousehold()} ${this.renderThumbs()} ${this.renderScenes()} ${this.renderFind()} ${this.renderCentral()}`} ${this.clean ? nothing : this.renderWalk()} ${this.renderSwipe()} ${this.renderInfo()} ${this.renderBinInfo()} ${this.renderGangMenu()} ${this.renderThrough()} ${this.renderCamPop()} ${this.renderCameraWall()} ${this.renderSheet()} ${this.renderModulePopup()} ${this.renderSettings()} ${this.renderNote()} ${this.renderTourStop()}
-      ${this.clean ? nothing : this.renderProHint()} ${this.renderMenu()} ${this.renderEye()} ${this.building?.settings.surroundings?.on && this.surroundings ? html`<a class="fp3d-osm-credit" href=${OSM_COPYRIGHT} target="_blank" rel="noopener">© OpenStreetMap</a>` : nothing}
+      ${this.clean ? nothing : this.renderProHint()} ${this.renderMenu()} ${this.renderEye()} ${this.building?.settings.surroundings?.on && this.surroundings ? html`<a class="hs3d-osm-credit" href=${OSM_COPYRIGHT} target="_blank" rel="noopener">© OpenStreetMap</a>` : nothing}
       ${this.renderMic()} ${this.renderFlyIn()}
-      ${this._spotHint ? html`<button class="fp3d-spot-hint" @click=${() => this.viewer?.pickSpot(null)}>📍 ${this._spotHint} <span aria-hidden="true">✕</span></button>` : nothing}
-      ${this._announce ? html`<div class="fp3d-announce" role="status" @click=${() => (this._announce = null)}>📢 ${this._announce}</div>` : nothing}
-      ${this.pivotMark && !this._walk ? html`<span class="fp3d-pivot" aria-hidden="true"></span>` : nothing}
-      ${this._micProbe && this.hass ? html`<fp3d-mic-probe .hass=${this.hass} .building=${this.building} @close=${() => ((this._micProbe = false), micProbeDone())}></fp3d-mic-probe>` : nothing}
+      ${this._spotHint ? html`<button class="hs3d-spot-hint" @click=${() => this.viewer?.pickSpot(null)}>📍 ${this._spotHint} <span aria-hidden="true">✕</span></button>` : nothing}
+      ${this._announce ? html`<div class="hs3d-announce" role="status" @click=${() => (this._announce = null)}>📢 ${this._announce}</div>` : nothing}
+      ${this.pivotMark && !this._walk ? html`<span class="hs3d-pivot" aria-hidden="true"></span>` : nothing}
+      ${this._micProbe && this.hass ? html`<hs3d-mic-probe .hass=${this.hass} .building=${this.building} @close=${() => ((this._micProbe = false), micProbeDone())}></hs3d-mic-probe>` : nothing}
       ${this.showStats && this._stats
-        ? html`<span class="fp3d-stats"
+        ? html`<span class="hs3d-stats"
             ><b>${this._stats.fps ? translate(this.hass, "stats_fps", { fps: this._stats.fps, ms: this._stats.worstMs }) : translate(this.hass, "stats_idle")}</b>
             ${this._stats.busy.length ? html`(${this._stats.busy.map((b) => translate(this.hass, `stats_busy_${b}` as I18nKey)).join(", ")})` : nothing} ·
             ${translate(this.hass, "stats", { calls: this._stats.calls, tris: this._stats.triangles.toLocaleString() })} ·
@@ -6759,14 +6759,14 @@ export class Fp3dView3d extends LitElement {
       }
       /* a tag: light text on a solid dark plate, the bin's colour as its edge and a soft glow (coloured text – a
          blue paper bin's – was hard to read) */
-      .fp3d-holo.fp3d-holo-bin {
+      .hs3d-holo.hs3d-holo-bin {
         min-width: 0;
         width: auto;
         padding: 0;
         border-radius: 8px;
         pointer-events: none;
         border: 1.5px solid color-mix(in srgb, var(--bin) 85%, white);
-        border-left-width: calc(6px * var(--fp3d-pin-k, 1));
+        border-left-width: calc(6px * var(--hs3d-pin-k, 1));
         background: rgba(9, 13, 22, 0.94);
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
@@ -6775,164 +6775,164 @@ export class Fp3dView3d extends LitElement {
         text-shadow: none;
       }
       /* the tags of bins, mailboxes and plants follow the symbol size like the pins' labels (#645) */
-      .fp3d-holo-bin .fp3d-holo-body {
+      .hs3d-holo-bin .hs3d-holo-body {
         display: flex;
         flex-direction: column;
         align-items: center;
         gap: 0;
-        padding: calc(4px * var(--fp3d-pin-k, 1)) calc(10px * var(--fp3d-pin-k, 1));
+        padding: calc(4px * var(--hs3d-pin-k, 1)) calc(10px * var(--hs3d-pin-k, 1));
         white-space: nowrap;
       }
-      .fp3d-holo.fp3d-holo-later {
+      .hs3d-holo.hs3d-holo-later {
         box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
         border-color: color-mix(in srgb, var(--bin) 60%, #3a4252);
       }
-      .fp3d-holo-bin b {
-        font-size: calc(19px * var(--fp3d-pin-k, 1));
+      .hs3d-holo-bin b {
+        font-size: calc(19px * var(--hs3d-pin-k, 1));
         font-weight: 700;
         line-height: 1.15;
         color: #ffffff;
       }
-      .fp3d-holo-later b {
+      .hs3d-holo-later b {
         font-weight: 600;
         color: #dfe5f0;
       }
-      .fp3d-holo-bin span {
-        font-size: calc(13px * var(--fp3d-pin-k, 1));
+      .hs3d-holo-bin span {
+        font-size: calc(13px * var(--hs3d-pin-k, 1));
         line-height: 1.2;
         color: #cfd7e6;
       }
       /* put out already: a calm green edge, no glow */
-      .fp3d-holo.fp3d-holo-out {
+      .hs3d-holo.hs3d-holo-out {
         border-color: #4ddf7a;
         box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
       }
-      .fp3d-holo-out b,
-      .fp3d-holo-line-out b {
+      .hs3d-holo-out b,
+      .hs3d-holo-line-out b {
         color: #a8ffc2;
       }
       /* bins standing together: one plate, one line each in pickup order with its own colour edge */
-      .fp3d-holo.fp3d-holo-bin.fp3d-holo-multi {
+      .hs3d-holo.hs3d-holo-bin.hs3d-holo-multi {
         border-color: rgba(190, 205, 230, 0.55);
         border-left-width: 1.5px;
       }
-      .fp3d-holo-bin .fp3d-holo-lines {
+      .hs3d-holo-bin .hs3d-holo-lines {
         align-items: stretch;
-        gap: calc(3px * var(--fp3d-pin-k, 1));
-        padding: calc(5px * var(--fp3d-pin-k, 1)) calc(9px * var(--fp3d-pin-k, 1)) calc(5px * var(--fp3d-pin-k, 1)) calc(6px * var(--fp3d-pin-k, 1));
+        gap: calc(3px * var(--hs3d-pin-k, 1));
+        padding: calc(5px * var(--hs3d-pin-k, 1)) calc(9px * var(--hs3d-pin-k, 1)) calc(5px * var(--hs3d-pin-k, 1)) calc(6px * var(--hs3d-pin-k, 1));
       }
-      .fp3d-holo-line {
+      .hs3d-holo-line {
         display: flex;
         align-items: baseline;
-        gap: calc(7px * var(--fp3d-pin-k, 1));
-        border-left: calc(5px * var(--fp3d-pin-k, 1)) solid var(--bin);
-        padding-left: calc(6px * var(--fp3d-pin-k, 1));
+        gap: calc(7px * var(--hs3d-pin-k, 1));
+        border-left: calc(5px * var(--hs3d-pin-k, 1)) solid var(--bin);
+        padding-left: calc(6px * var(--hs3d-pin-k, 1));
       }
-      .fp3d-holo-line b {
-        font-size: calc(16px * var(--fp3d-pin-k, 1));
+      .hs3d-holo-line b {
+        font-size: calc(16px * var(--hs3d-pin-k, 1));
       }
-      .fp3d-holo-line-later b {
+      .hs3d-holo-line-later b {
         font-weight: 600;
         color: #dfe5f0;
       }
-      .fp3d-holo-line-later {
+      .hs3d-holo-line-later {
         border-left-color: color-mix(in srgb, var(--bin) 65%, #3a4252);
       }
       /* a mailbox's or a plant's tag from afar: a round symbol (the text comes back close up) */
-      .fp3d-holo-sym {
+      .hs3d-holo-sym {
         display: none;
       }
-      .fp3d-holo.fp3d-holo-bin.fp3d-holo-far {
+      .hs3d-holo.hs3d-holo-bin.hs3d-holo-far {
         border-radius: 50%;
         border-width: 2px;
       }
-      .fp3d-holo-far .fp3d-holo-body {
+      .hs3d-holo-far .hs3d-holo-body {
         display: none;
       }
-      .fp3d-holo-far .fp3d-holo-sym {
+      .hs3d-holo-far .hs3d-holo-sym {
         display: flex;
         align-items: center;
         justify-content: center;
-        width: calc(34px * var(--fp3d-pin-k, 1));
-        height: calc(34px * var(--fp3d-pin-k, 1));
+        width: calc(34px * var(--hs3d-pin-k, 1));
+        height: calc(34px * var(--hs3d-pin-k, 1));
         color: #ffffff;
       }
-      .fp3d-holo-far .fp3d-holo-sym svg {
+      .hs3d-holo-far .hs3d-holo-sym svg {
         width: 62%;
         height: 62%;
       }
-      .fp3d-holo-link[style*="--bin"] line,
-      .fp3d-holo-link[style*="--bin"] circle {
+      .hs3d-holo-link[style*="--bin"] line,
+      .hs3d-holo-link[style*="--bin"] circle {
         stroke: var(--bin);
       }
-      /* two classes, like the bin bubble: the info bubbles' rule (.fp3d-swipe) lets taps through – its buttons must
+      /* two classes, like the bin bubble: the info bubbles' rule (.hs3d-swipe) lets taps through – its buttons must
          take them (#868) */
-      .fp3d-swipe.fp3d-gang-menu {
+      .hs3d-swipe.hs3d-gang-menu {
         display: flex;
         flex-direction: column;
         gap: 6px;
         z-index: 6;
         pointer-events: auto;
       }
-      .fp3d-gang-menu .fp3d-chip {
+      .hs3d-gang-menu .hs3d-chip {
         text-align: left;
       }
-      .fp3d-gang-menu .fp3d-gang-on {
-        border-color: var(--fp3d-accent, #37e0ff);
+      .hs3d-gang-menu .hs3d-gang-on {
+        border-color: var(--hs3d-accent, #37e0ff);
         box-shadow: 0 0 10px rgba(55, 224, 255, 0.35);
       }
-      .fp3d-gang-menu small {
+      .hs3d-gang-menu small {
         opacity: 0.7;
       }
-      .fp3d-pivot {
+      .hs3d-pivot {
         position: absolute;
         left: 50%;
         top: 50%;
         width: 22px;
         height: 22px;
         margin: -11px 0 0 -11px;
-        border: 1.5px solid color-mix(in srgb, var(--fp3d-accent, #37e0ff) 75%, transparent);
+        border: 1.5px solid color-mix(in srgb, var(--hs3d-accent, #37e0ff) 75%, transparent);
         border-radius: 50%;
         pointer-events: none;
         z-index: 2;
       }
-      .fp3d-pivot::before,
-      .fp3d-pivot::after {
+      .hs3d-pivot::before,
+      .hs3d-pivot::after {
         content: "";
         position: absolute;
-        background: color-mix(in srgb, var(--fp3d-accent, #37e0ff) 75%, transparent);
+        background: color-mix(in srgb, var(--hs3d-accent, #37e0ff) 75%, transparent);
       }
-      .fp3d-pivot::before {
+      .hs3d-pivot::before {
         left: 50%;
         top: -6px;
         bottom: -6px;
         width: 1.5px;
         margin-left: -0.75px;
       }
-      .fp3d-pivot::after {
+      .hs3d-pivot::after {
         top: 50%;
         left: -6px;
         right: -6px;
         height: 1.5px;
         margin-top: -0.75px;
       }
-      /* two classes: the info bubbles' own rule (.fp3d-swipe, further down) lets taps through to the house and
+      /* two classes: the info bubbles' own rule (.hs3d-swipe, further down) lets taps through to the house and
          would win over a single class – this bubble has a button (#793) */
-      .fp3d-swipe.fp3d-bin-info {
+      .hs3d-swipe.hs3d-bin-info {
         display: flex;
         flex-direction: column;
         gap: 2px;
         cursor: pointer;
         pointer-events: auto;
       }
-      .fp3d-swipe.fp3d-bin-info .fp3d-bin-out {
+      .hs3d-swipe.hs3d-bin-info .hs3d-bin-out {
         pointer-events: auto;
       }
-      .fp3d-bin-info small {
+      .hs3d-bin-info small {
         opacity: 0.7;
         font-weight: 400;
       }
-      .fp3d-bin-info .fp3d-bin-out {
+      .hs3d-bin-info .hs3d-bin-out {
         margin-top: 6px;
         padding: 7px 12px;
         border-radius: 999px;
@@ -6944,12 +6944,12 @@ export class Fp3dView3d extends LitElement {
         font-weight: 600;
         cursor: pointer;
       }
-      .fp3d-bin-info .fp3d-bin-out-on {
+      .hs3d-bin-info .hs3d-bin-out-on {
         border-color: #4ddf7a;
         background: rgba(77, 223, 122, 0.16);
         color: #a8ffc2;
       }
-      .fp3d-hh {
+      .hs3d-hh {
         position: absolute;
         right: 12px;
         top: 58px;
@@ -6965,10 +6965,10 @@ export class Fp3dView3d extends LitElement {
         backdrop-filter: blur(8px);
         box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
       }
-      .fp3d-hh-folded {
+      .hs3d-hh-folded {
         width: auto;
       }
-      .fp3d-hh button {
+      .hs3d-hh button {
         font: inherit;
         color: inherit;
         background: none;
@@ -6977,38 +6977,38 @@ export class Fp3dView3d extends LitElement {
         cursor: pointer;
         border-radius: 9px;
       }
-      .fp3d-hh-head {
+      .hs3d-hh-head {
         font-size: 12px;
         font-weight: 600;
         padding: 3px 6px;
         opacity: 0.9;
       }
-      .fp3d-hh-head b {
+      .hs3d-hh-head b {
         margin-left: 4px;
-        color: var(--fp3d-accent, #37e0ff);
+        color: var(--hs3d-accent, #37e0ff);
       }
-      .fp3d-hh-row {
+      .hs3d-hh-row {
         display: flex;
         align-items: center;
         gap: 8px;
         font-size: 13px;
         padding: 5px 6px;
       }
-      .fp3d-hh-row:hover:not(:disabled) {
+      .hs3d-hh-row:hover:not(:disabled) {
         background: rgba(255, 255, 255, 0.06);
       }
-      .fp3d-hh-row:disabled {
+      .hs3d-hh-row:disabled {
         cursor: default;
       }
-      .fp3d-hh-hot .fp3d-hh-icon {
+      .hs3d-hh-hot .hs3d-hh-icon {
         color: #ffb547;
       }
-      .fp3d-hh-icon {
+      .hs3d-hh-icon {
         flex: none;
         display: inline-flex;
-        color: var(--fp3d-accent, #37e0ff);
+        color: var(--hs3d-accent, #37e0ff);
       }
-      .fp3d-alert-banner {
+      .hs3d-alert-banner {
         position: absolute;
         left: 50%;
         top: 10px;
@@ -7019,7 +7019,7 @@ export class Fp3dView3d extends LitElement {
         max-width: calc(100% - 24px);
         z-index: 4;
       }
-      .fp3d-alert {
+      .hs3d-alert {
         flex: 0 1 auto;
         min-width: 0;
         white-space: nowrap;
@@ -7029,40 +7029,40 @@ export class Fp3dView3d extends LitElement {
         border: 0;
         border-left: 4px solid #ff3b4f;
         border-radius: 12px;
-        background: var(--fp3d-chrome-solid);
-        color: var(--fp3d-text);
-        font: 600 13.5px var(--fp3d-font);
+        background: var(--hs3d-chrome-solid);
+        color: var(--hs3d-text);
+        font: 600 13.5px var(--hs3d-font);
         box-shadow: 0 0 18px rgba(255, 59, 79, 0.35);
         cursor: pointer;
-        animation: fp3d-alert-pulse 1.2s ease-in-out infinite;
+        animation: hs3d-alert-pulse 1.2s ease-in-out infinite;
       }
-      .fp3d-alert-water,
-      .fp3d-alert-window_rain {
+      .hs3d-alert-water,
+      .hs3d-alert-window_rain {
         border-left-color: #4fb3ff;
         box-shadow: 0 0 18px rgba(79, 179, 255, 0.35);
       }
-      .fp3d-alert-alarm_pending {
+      .hs3d-alert-alarm_pending {
         border-left-color: #ffb547;
         box-shadow: 0 0 18px rgba(255, 181, 71, 0.35);
       }
-      .fp3d-alert-more {
+      .hs3d-alert-more {
         align-self: center;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-size: 13px;
       }
-      @keyframes fp3d-alert-pulse {
+      @keyframes hs3d-alert-pulse {
         50% {
           box-shadow: 0 0 4px transparent;
         }
       }
-      .fp3d-has-alerts .fp3d-energy {
+      .hs3d-has-alerts .hs3d-energy {
         top: 58px;
       }
-      .fp3d-scenes {
+      .hs3d-scenes {
         position: absolute;
         left: 60px;
         right: 60px;
-        bottom: calc(10px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(10px + var(--hs3d-bottom-inset, 0px));
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
@@ -7070,42 +7070,42 @@ export class Fp3dView3d extends LitElement {
         z-index: 2;
         pointer-events: none;
       }
-      .fp3d-scenes .fp3d-chip {
+      .hs3d-scenes .hs3d-chip {
         pointer-events: auto;
       }
       @media (prefers-reduced-motion: reduce) {
-        .fp3d-alert,
-        .fp3d-dev-found {
+        .hs3d-alert,
+        .hs3d-dev-found {
           animation: none;
         }
       }
-      .fp3d-stage {
+      .hs3d-stage {
         position: absolute;
         inset: 0;
         overflow: hidden;
         container-type: size;
         container-name: fp3d;
-        background: radial-gradient(ellipse at 50% 35%, var(--fp3d-sky, var(--fp3d-bg2)), var(--fp3d-ground, var(--fp3d-bg)) 72%);
+        background: radial-gradient(ellipse at 50% 35%, var(--hs3d-sky, var(--hs3d-bg2)), var(--hs3d-ground, var(--hs3d-bg)) 72%);
         transition: background 2s ease;
         isolation: isolate;
       }
       /* under everything on the stage, above the stage's own background (the stage isolates its layers) */
-      .fp3d-zoom-bg {
+      .hs3d-zoom-bg {
         position: absolute;
         inset: 0;
         z-index: -1;
         pointer-events: none;
       }
       /* while a spot is picked, names and pins on the view let the tap through to the plan */
-      .fp3d-picking .fp3d-labels,
-      .fp3d-picking .fp3d-labels * {
+      .hs3d-picking .hs3d-labels,
+      .hs3d-picking .hs3d-labels * {
         pointer-events: none !important;
       }
-      .fp3d-picking .fp3d-canvas {
+      .hs3d-picking .hs3d-canvas {
         cursor: crosshair;
       }
       /* a module asks for a spot: the hint stands at the top until the tap (a tap on it cancels) */
-      .fp3d-spot-hint {
+      .hs3d-spot-hint {
         position: absolute;
         top: calc(12px + env(safe-area-inset-top, 0px));
         left: 50%;
@@ -7122,7 +7122,7 @@ export class Fp3dView3d extends LitElement {
         box-shadow: 0 0 18px rgba(62, 232, 255, 0.25);
       }
       /* the real sky (drawn by the 3D view): first on the stage, so the zoom style's background lies over it */
-      .fp3d-sky {
+      .hs3d-sky {
         position: absolute;
         inset: 0;
         width: 100%;
@@ -7131,7 +7131,7 @@ export class Fp3dView3d extends LitElement {
         z-index: -1;
         pointer-events: none;
       }
-      .fp3d-canvas {
+      .hs3d-canvas {
         position: absolute;
         inset: 0;
         width: 100%;
@@ -7140,67 +7140,67 @@ export class Fp3dView3d extends LitElement {
         touch-action: none;
         cursor: grab;
       }
-      .fp3d-canvas:active {
+      .hs3d-canvas:active {
         cursor: grabbing;
       }
-      .fp3d-labels {
+      .hs3d-labels {
         position: absolute;
         inset: 0;
         pointer-events: none;
       }
-      .fp3d-pin-info {
+      .hs3d-pin-info {
         display: grid;
         gap: 1px;
         text-align: center;
       }
-      .fp3d-pin-info small {
-        font-size: calc(11px * var(--fp3d-room-scale, 1));
+      .hs3d-pin-info small {
+        font-size: calc(11px * var(--hs3d-room-scale, 1));
         font-weight: 500;
         opacity: 0.9;
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-pin {
+      .hs3d-pin {
         position: absolute;
         left: 0;
         top: 0;
         pointer-events: auto;
-        font: 600 12.5px var(--fp3d-title-font);
-        color: var(--fp3d-text);
-        background: var(--fp3d-chrome);
-        border: 1px solid var(--fp3d-line);
+        font: 600 12.5px var(--hs3d-title-font);
+        color: var(--hs3d-text);
+        background: var(--hs3d-chrome);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
         padding: 5px 10px;
         cursor: pointer;
         white-space: nowrap;
         backdrop-filter: blur(6px);
-        box-shadow: var(--fp3d-shadow);
+        box-shadow: var(--hs3d-shadow);
       }
       /* the house's size of the room names (idea: Banhammer1919) */
-      .fp3d-pin[data-room] {
-        font-size: calc(12.5px * var(--fp3d-room-scale, 1));
-        padding: calc(5px * var(--fp3d-room-scale, 1)) calc(10px * var(--fp3d-room-scale, 1));
-        border-radius: calc(10px * var(--fp3d-room-scale, 1));
+      .hs3d-pin[data-room] {
+        font-size: calc(12.5px * var(--hs3d-room-scale, 1));
+        padding: calc(5px * var(--hs3d-room-scale, 1)) calc(10px * var(--hs3d-room-scale, 1));
+        border-radius: calc(10px * var(--hs3d-room-scale, 1));
       }
-      .fp3d-pin-floor {
+      .hs3d-pin-floor {
         display: grid;
         justify-items: start;
         gap: 1px;
         padding: 8px 14px;
         border-radius: 12px;
-        background: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
+        background: var(--hs3d-accent);
+        color: var(--hs3d-accent-text);
         border-color: transparent;
         box-shadow: 0 0 22px rgba(55, 224, 255, 0.28);
       }
-      .fp3d-pin-floor b {
-        font: 700 15px var(--fp3d-title-font);
+      .hs3d-pin-floor b {
+        font: 700 15px var(--hs3d-title-font);
         letter-spacing: -0.01em;
       }
-      .fp3d-pin-floor span {
-        font: 500 12px var(--fp3d-font);
+      .hs3d-pin-floor span {
+        font: 500 12px var(--hs3d-font);
         opacity: 0.78;
       }
-      .fp3d-dev {
+      .hs3d-dev {
         position: absolute;
         left: 0;
         top: 0;
@@ -7210,11 +7210,11 @@ export class Fp3dView3d extends LitElement {
         gap: 6px;
         padding: 4px;
         border-radius: 999px;
-        border: 1px solid var(--fp3d-line);
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-muted);
+        border: 1px solid var(--hs3d-line);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-muted);
         /* the symbol size (small 0.8, normal 1, large 1.25) scales the pin from inside, not its position */
-        font: 600 calc(12px * var(--fp3d-pin-k, 1)) var(--fp3d-font);
+        font: 600 calc(12px * var(--hs3d-pin-k, 1)) var(--hs3d-font);
         cursor: pointer;
         white-space: nowrap;
         backdrop-filter: blur(6px);
@@ -7223,51 +7223,51 @@ export class Fp3dView3d extends LitElement {
         user-select: none;
         transition: opacity 0.2s ease;
       }
-      .fp3d-dev-icon {
+      .hs3d-dev-icon {
         display: grid;
         place-items: center;
-        width: calc(24px * var(--fp3d-pin-k, 1));
-        height: calc(24px * var(--fp3d-pin-k, 1));
+        width: calc(24px * var(--hs3d-pin-k, 1));
+        height: calc(24px * var(--hs3d-pin-k, 1));
         border-radius: 50%;
         background: rgba(91, 124, 255, 0.14);
       }
-      .fp3d-dev-icon svg {
-        width: calc(18px * var(--fp3d-pin-k, 1));
-        height: calc(18px * var(--fp3d-pin-k, 1));
+      .hs3d-dev-icon svg {
+        width: calc(18px * var(--hs3d-pin-k, 1));
+        height: calc(18px * var(--hs3d-pin-k, 1));
       }
-      .fp3d-dev[data-entity^="trail:"] {
+      .hs3d-dev[data-entity^="trail:"] {
         padding: 2px 4px 2px 2px;
         font-size: 11px;
         border-color: rgba(55, 224, 255, 0.5);
       }
-      .fp3d-dev[data-entity^="trail:"] .fp3d-dev-icon {
+      .hs3d-dev[data-entity^="trail:"] .hs3d-dev-icon {
         color: #37e0ff;
       }
-      .fp3d-dev[data-entity^="trail:"] .fp3d-dev-text {
+      .hs3d-dev[data-entity^="trail:"] .hs3d-dev-text {
         display: inline;
       }
-      .fp3d-dev-text {
+      .hs3d-dev-text {
         display: none;
         padding-right: 6px;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font-variant-numeric: tabular-nums;
         max-width: 160px;
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      .fp3d-dev-watt:empty {
+      .hs3d-dev-watt:empty {
         display: none;
       }
-      .fp3d-dev-watt {
+      .hs3d-dev-watt {
         padding: 1px 6px 1px 0;
         color: #37e0ff;
         font-variant-numeric: tabular-nums;
         font-weight: 700;
       }
-      .fp3d-dev-on .fp3d-dev-watt {
+      .hs3d-dev-on .hs3d-dev-watt {
         color: #2a1a00;
       }
-      .fp3d-person {
+      .hs3d-person {
         position: absolute;
         left: 0;
         top: 0;
@@ -7275,41 +7275,41 @@ export class Fp3dView3d extends LitElement {
         height: 30px;
         pointer-events: auto;
       }
-      .fp3d-person-tap {
+      .hs3d-person-tap {
         cursor: pointer;
       }
-      .fp3d-person-face {
+      .hs3d-person-face {
         display: grid;
         place-items: center;
         width: 100%;
         height: 100%;
         border-radius: 50%;
         overflow: hidden;
-        background: var(--fp3d-pc, #ff5fd2);
+        background: var(--hs3d-pc, #ff5fd2);
         color: #fff;
-        font: 700 12px var(--fp3d-font);
+        font: 700 12px var(--hs3d-font);
         box-shadow:
-          0 0 0 2px color-mix(in srgb, var(--fp3d-pc, #ff5fd2) 55%, transparent),
-          0 0 18px var(--fp3d-pc, #ff5fd2);
+          0 0 0 2px color-mix(in srgb, var(--hs3d-pc, #ff5fd2) 55%, transparent),
+          0 0 18px var(--hs3d-pc, #ff5fd2);
       }
-      .fp3d-person img {
+      .hs3d-person img {
         width: 100%;
         height: 100%;
         object-fit: cover;
       }
-      .fp3d-person-figure {
+      .hs3d-person-figure {
         width: auto;
         height: auto;
       }
-      .fp3d-person-figure .fp3d-person-face {
+      .hs3d-person-figure .hs3d-person-face {
         display: none;
       }
-      .fp3d-person-figure .fp3d-person-tag {
+      .hs3d-person-figure .hs3d-person-tag {
         position: static;
         display: block;
         transform: none;
       }
-      .fp3d-person-tag {
+      .hs3d-person-tag {
         position: absolute;
         left: 50%;
         top: calc(100% + 4px);
@@ -7317,47 +7317,47 @@ export class Fp3dView3d extends LitElement {
         padding: 1px 7px;
         border-radius: 8px;
         background: rgba(8, 14, 28, 0.82);
-        border: 1px solid color-mix(in srgb, var(--fp3d-pc, #ff5fd2) 60%, transparent);
+        border: 1px solid color-mix(in srgb, var(--hs3d-pc, #ff5fd2) 60%, transparent);
         color: #fff;
-        font: 600 11px var(--fp3d-font);
+        font: 600 11px var(--hs3d-font);
         white-space: nowrap;
       }
-      .fp3d-person[hidden] {
+      .hs3d-person[hidden] {
         display: none;
       }
       /* room names off: the pins go, but the "values" stay (without the name) */
-      .fp3d-no-room-names .fp3d-pin:not(.fp3d-pin-info),
-      .fp3d-no-room-names .fp3d-pin-info .fp3d-pin-name {
+      .hs3d-no-room-names .hs3d-pin:not(.hs3d-pin-info),
+      .hs3d-no-room-names .hs3d-pin-info .hs3d-pin-name {
         display: none !important;
       }
       /* tablet level: blur over the canvas and glowing shadows are expensive on weak GPUs */
-      .fp3d-stage.fp3d-low {
+      .hs3d-stage.hs3d-low {
         transition: none;
       }
-      .fp3d-low * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-      .fp3d-low .fp3d-pin,
-      .fp3d-low .fp3d-dev,
-      .fp3d-low .fp3d-dev-on,
-      .fp3d-low .fp3d-energy-item,
-      .fp3d-low .fp3d-find input,
-      .fp3d-low .fp3d-find-list,
-      .fp3d-low .fp3d-find-btn,
-      .fp3d-low .fp3d-swipe,
-      .fp3d-low .fp3d-thumb {
+      .hs3d-low * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+      .hs3d-low .hs3d-pin,
+      .hs3d-low .hs3d-dev,
+      .hs3d-low .hs3d-dev-on,
+      .hs3d-low .hs3d-energy-item,
+      .hs3d-low .hs3d-find input,
+      .hs3d-low .hs3d-find-list,
+      .hs3d-low .hs3d-find-btn,
+      .hs3d-low .hs3d-swipe,
+      .hs3d-low .hs3d-thumb {
         backdrop-filter: none;
         box-shadow: none;
         transition: none;
       }
       /* a shadow that pulses repaints the warning every frame: it glows steadily on the tablet level */
-      .fp3d-low .fp3d-alert {
+      .hs3d-low .hs3d-alert {
         animation: none;
       }
-      .fp3d-low .fp3d-holo-link line,
-      .fp3d-low .fp3d-holo-link circle,
-      .fp3d-low .fp3d-holo-curve {
+      .hs3d-low .hs3d-holo-link line,
+      .hs3d-low .hs3d-holo-link circle,
+      .hs3d-low .hs3d-holo-curve {
         filter: none;
       }
-      .fp3d-thumbs {
+      .hs3d-thumbs {
         position: absolute;
         left: 12px;
         top: 50%;
@@ -7370,36 +7370,36 @@ export class Fp3dView3d extends LitElement {
         scrollbar-width: none;
         z-index: 2;
       }
-      .fp3d-thumb {
+      .hs3d-thumb {
         position: relative;
         display: grid;
         padding: 0;
         width: 150px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 14px;
-        background: color-mix(in srgb, var(--fp3d-chrome) 70%, transparent);
-        color: var(--fp3d-text);
+        background: color-mix(in srgb, var(--hs3d-chrome) 70%, transparent);
+        color: var(--hs3d-text);
         cursor: pointer;
         overflow: hidden;
         font: inherit;
-        box-shadow: var(--fp3d-shadow);
+        box-shadow: var(--hs3d-shadow);
         opacity: 0.72;
         transition: opacity 0.15s, border-color 0.15s;
       }
-      .fp3d-thumb:hover,
-      .fp3d-thumb[aria-pressed="true"] {
+      .hs3d-thumb:hover,
+      .hs3d-thumb[aria-pressed="true"] {
         opacity: 1;
       }
-      .fp3d-thumb[aria-pressed="true"] {
-        border-color: var(--fp3d-accent);
-        box-shadow: var(--fp3d-shadow), 0 0 0 1px var(--fp3d-accent), 0 0 18px rgba(55, 224, 255, 0.25);
+      .hs3d-thumb[aria-pressed="true"] {
+        border-color: var(--hs3d-accent);
+        box-shadow: var(--hs3d-shadow), 0 0 0 1px var(--hs3d-accent), 0 0 18px rgba(55, 224, 255, 0.25);
       }
-      .fp3d-thumb img {
+      .hs3d-thumb img {
         display: block;
         width: 100%;
         aspect-ratio: 4 / 3;
       }
-      .fp3d-thumb span {
+      .hs3d-thumb span {
         position: absolute;
         left: 8px;
         bottom: 6px;
@@ -7407,47 +7407,47 @@ export class Fp3dView3d extends LitElement {
         font-weight: 600;
         text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
       }
-      .fp3d-thumbs-fold {
+      .hs3d-thumbs-fold {
         align-self: flex-start;
         width: 26px;
         height: 22px;
         padding: 0;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 8px;
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
         font-size: 11px;
         cursor: pointer;
       }
       /* folded: plain floor buttons with their names, no pictures (D177) */
-      .fp3d-thumbs-compact .fp3d-thumb {
+      .hs3d-thumbs-compact .hs3d-thumb {
         padding: 6px 10px;
         min-width: 0;
       }
-      .fp3d-thumbs-compact .fp3d-thumb span {
+      .hs3d-thumbs-compact .hs3d-thumb span {
         position: static;
         background: none;
         padding: 0;
       }
-      .fp3d-thumb-house {
+      .hs3d-thumb-house {
         display: flex;
         align-items: center;
         gap: 8px;
         padding: 8px 10px;
       }
-      .fp3d-thumb-house span {
+      .hs3d-thumb-house span {
         position: static;
         text-shadow: none;
       }
-      .fp3d-thumbs-small .fp3d-thumb {
+      .hs3d-thumbs-small .hs3d-thumb {
         width: 104px;
       }
       /* at the top right, clear of the floor pictures and the switch rows (a card moves it beside its own buttons) */
-      .fp3d-walk-btn {
+      .hs3d-walk-btn {
         position: absolute;
         z-index: 3;
         top: 12px;
-        right: var(--fp3d-walk-right, 12px);
+        right: var(--hs3d-walk-right, 12px);
         height: 38px;
         display: flex;
         align-items: center;
@@ -7458,19 +7458,19 @@ export class Fp3dView3d extends LitElement {
         font-size: 14px;
         border: 1px solid rgba(55, 224, 255, 0.45);
         border-radius: 13px;
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
+        box-shadow: var(--hs3d-shadow);
         cursor: pointer;
       }
-      .fp3d-walk-surface {
+      .hs3d-walk-surface {
         position: absolute;
         inset: 0;
         z-index: 4;
         touch-action: none;
         cursor: grab;
       }
-      .fp3d-walk-top {
+      .hs3d-walk-top {
         position: absolute;
         z-index: 5;
         top: 12px;
@@ -7482,23 +7482,23 @@ export class Fp3dView3d extends LitElement {
         pointer-events: none;
         white-space: nowrap;
       }
-      .fp3d-walk-room,
-      .fp3d-walk-exit,
-      .fp3d-walk-hint {
+      .hs3d-walk-room,
+      .hs3d-walk-exit,
+      .hs3d-walk-hint {
         padding: 8px 14px;
         border-radius: 14px;
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
+        box-shadow: var(--hs3d-shadow);
         font: inherit;
         font-weight: 700;
       }
-      .fp3d-walk-exit {
+      .hs3d-walk-exit {
         border: 0;
         cursor: pointer;
         pointer-events: auto;
       }
-      .fp3d-walk-hint {
+      .hs3d-walk-hint {
         position: absolute;
         z-index: 5;
         left: 50%;
@@ -7510,73 +7510,73 @@ export class Fp3dView3d extends LitElement {
         text-align: center;
         pointer-events: none;
       }
-      .fp3d-walk-stick {
+      .hs3d-walk-stick {
         position: absolute;
         z-index: 5;
         right: 18px;
-        bottom: calc(18px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(18px + var(--hs3d-bottom-inset, 0px));
         width: 112px;
         height: 112px;
         border-radius: 50%;
         background: rgba(14, 21, 38, 0.55);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         display: grid;
         place-items: center;
         touch-action: none;
       }
-      .fp3d-walk-stick span {
+      .hs3d-walk-stick span {
         width: 46px;
         height: 46px;
         border-radius: 50%;
-        background: var(--fp3d-accent);
+        background: var(--hs3d-accent);
         box-shadow: 0 0 16px rgba(55, 224, 255, 0.5);
         pointer-events: none;
       }
       /* with a mouse the stick is not needed */
       @media (pointer: fine) {
-        .fp3d-walk-stick {
+        .hs3d-walk-stick {
           display: none;
         }
       }
-      .fp3d-find-btn {
+      .hs3d-find-btn {
         position: absolute;
         left: 12px;
-        bottom: calc(10px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(10px + var(--hs3d-bottom-inset, 0px));
         width: 40px;
         height: 40px;
         display: grid;
         place-items: center;
         border: 0;
         border-radius: 13px;
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
+        box-shadow: var(--hs3d-shadow);
         cursor: pointer;
       }
       /* the star sits above the search button, its menu opens above it */
-      .fp3d-central-btn {
+      .hs3d-central-btn {
         position: absolute;
         left: 12px;
-        bottom: calc(56px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(56px + var(--hs3d-bottom-inset, 0px));
         width: 40px;
         height: 40px;
         display: grid;
         place-items: center;
         border: 0;
         border-radius: 13px;
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
+        box-shadow: var(--hs3d-shadow);
         cursor: pointer;
         z-index: 3;
       }
-      .fp3d-central-on {
-        color: var(--fp3d-accent);
+      .hs3d-central-on {
+        color: var(--hs3d-accent);
       }
-      .fp3d-central {
+      .hs3d-central {
         position: absolute;
         left: 12px;
-        bottom: calc(104px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(104px + var(--hs3d-bottom-inset, 0px));
         width: min(320px, calc(100% - 24px));
         max-height: calc(100% - 140px);
         overflow-y: auto;
@@ -7585,72 +7585,72 @@ export class Fp3dView3d extends LitElement {
         flex-direction: column;
         gap: 8px;
         padding: 12px 14px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 16px;
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
+        box-shadow: var(--hs3d-shadow);
         backdrop-filter: blur(10px);
         z-index: 4;
       }
-      .fp3d-central > b {
+      .hs3d-central > b {
         font-size: 12px;
         letter-spacing: 0.08em;
         text-transform: uppercase;
         opacity: 0.7;
       }
-      .fp3d-central-row {
+      .hs3d-central-row {
         display: grid;
         grid-template-columns: 1fr auto auto;
         gap: 6px;
         align-items: center;
       }
-      .fp3d-central-row small {
+      .hs3d-central-row small {
         opacity: 0.6;
       }
-      .fp3d-central .fp3d-btn {
+      .hs3d-central .hs3d-btn {
         min-width: 64px;
       }
-      .fp3d-central-armed {
+      .hs3d-central-armed {
         background: #ff8a3d !important;
         color: #1a0d00 !important;
       }
-      .fp3d-central-favs {
+      .hs3d-central-favs {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
       }
-      .fp3d-own-btn {
+      .hs3d-own-btn {
         display: inline-flex;
         align-items: center;
         gap: 6px;
       }
-      .fp3d-own-btn ha-icon {
+      .hs3d-own-btn ha-icon {
         --mdc-icon-size: 18px;
       }
-      .fp3d-central-hint {
+      .hs3d-central-hint {
         margin: 0;
         font-size: 13px;
         opacity: 0.7;
       }
-      .fp3d-low .fp3d-central {
+      .hs3d-low .hs3d-central {
         backdrop-filter: none;
       }
       /* the eye sits beside the search button; alone in the corner once the view is clean */
-      .fp3d-osm-credit {
+      .hs3d-osm-credit {
         position: absolute;
         right: 8px;
         bottom: 4px;
         z-index: 3;
         font-size: 10px;
-        color: var(--fp3d-muted, rgba(200, 210, 230, 0.7));
+        color: var(--hs3d-muted, rgba(200, 210, 230, 0.7));
         opacity: 0.75;
         text-decoration: none;
       }
-      .fp3d-eye {
+      .hs3d-eye {
         position: absolute;
         left: 56px;
-        bottom: calc(10px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(10px + var(--hs3d-bottom-inset, 0px));
         width: 36px;
         height: 36px;
         display: grid;
@@ -7659,12 +7659,12 @@ export class Fp3dView3d extends LitElement {
         border-radius: 50%;
         border: 1px solid rgba(160, 240, 255, 0.35);
         background: rgba(8, 16, 34, 0.7);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         cursor: pointer;
         z-index: 4;
       }
       /* the clock in a corner of the view (view settings / card option clock) */
-      .fp3d-clock {
+      .hs3d-clock {
         position: absolute;
         z-index: 4;
         display: flex;
@@ -7674,41 +7674,41 @@ export class Fp3dView3d extends LitElement {
         padding: 8px 14px;
         border-radius: 14px;
         background: rgba(4, 16, 24, 0.55);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         line-height: 1.1;
         pointer-events: none;
         backdrop-filter: blur(6px);
       }
-      .fp3d-clock b {
+      .hs3d-clock b {
         font-size: 30px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         letter-spacing: 0.02em;
       }
-      .fp3d-clock span {
+      .hs3d-clock span {
         font-size: 13px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
       /* at the top it sits under the energy strip and the walk button */
-      .fp3d-clock-tl {
+      .hs3d-clock-tl {
         top: 64px;
         left: 12px;
       }
-      .fp3d-clock-tr {
+      .hs3d-clock-tr {
         top: 64px;
         right: 12px;
       }
-      .fp3d-clock-bl {
-        bottom: calc(66px + var(--fp3d-bottom-inset, 0px));
+      .hs3d-clock-bl {
+        bottom: calc(66px + var(--hs3d-bottom-inset, 0px));
         left: 12px;
       }
-      .fp3d-clock-br {
-        bottom: calc(66px + var(--fp3d-bottom-inset, 0px));
+      .hs3d-clock-br {
+        bottom: calc(66px + var(--hs3d-bottom-inset, 0px));
         right: 12px;
       }
-      .fp3d-mic {
+      .hs3d-mic {
         position: absolute;
-        bottom: calc(6px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(6px + var(--hs3d-bottom-inset, 0px));
         /* a big target: it is tapped from across the room, often with a thumb */
         width: 52px;
         height: 52px;
@@ -7719,28 +7719,28 @@ export class Fp3dView3d extends LitElement {
         border-radius: 50%;
         border: 1px solid rgba(160, 240, 255, 0.35);
         background: rgba(8, 16, 34, 0.7);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         cursor: pointer;
         z-index: 4;
       }
-      .fp3d-mic-on {
+      .hs3d-mic-on {
         color: #ff5a6a;
         border-color: #ff5a6a;
         box-shadow: 0 0 12px rgba(255, 90, 106, 0.7);
       }
-      .fp3d-mic-say {
+      .hs3d-mic-say {
         position: absolute;
-        bottom: calc(66px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(66px + var(--hs3d-bottom-inset, 0px));
         max-width: min(420px, calc(100% - 80px));
         padding: 6px 12px;
         border-radius: 14px;
         background: rgba(8, 16, 34, 0.85);
         border: 1px solid rgba(160, 240, 255, 0.35);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font-size: 14px;
         z-index: 4;
       }
-      .fp3d-announce {
+      .hs3d-announce {
         position: absolute;
         left: 50%;
         top: 18%;
@@ -7751,26 +7751,26 @@ export class Fp3dView3d extends LitElement {
         background: rgba(8, 16, 34, 0.9);
         border: 1px solid rgba(160, 240, 255, 0.6);
         box-shadow: 0 0 24px rgba(0, 229, 255, 0.35);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font-size: clamp(20px, 4vw, 34px);
         text-align: center;
         z-index: 6;
       }
-      .fp3d-mic-err {
+      .hs3d-mic-err {
         border-color: rgba(255, 90, 106, 0.7);
       }
-      .fp3d-eye-clean {
+      .hs3d-eye-clean {
         left: 12px;
         opacity: 0.55;
       }
-      .fp3d-eye:hover,
-      .fp3d-eye-clean:hover {
+      .hs3d-eye:hover,
+      .hs3d-eye-clean:hover {
         opacity: 1;
       }
-      .fp3d-find {
+      .hs3d-find {
         position: absolute;
         left: 12px;
-        bottom: calc(10px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(10px + var(--hs3d-bottom-inset, 0px));
         width: min(340px, calc(100% - 24px));
         display: flex;
         flex-direction: column-reverse;
@@ -7778,24 +7778,24 @@ export class Fp3dView3d extends LitElement {
         z-index: 3;
       }
       /* opened from the phone view's "More": above the line that says what needs a look */
-      .fp3d-find-up {
-        bottom: calc(66px + var(--fp3d-bottom-inset, 0px));
+      .hs3d-find-up {
+        bottom: calc(66px + var(--hs3d-bottom-inset, 0px));
       }
-      .fp3d-find input {
+      .hs3d-find input {
         box-sizing: border-box;
         width: 100%;
         height: 42px;
         padding: 0 42px 0 14px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 14px;
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
         font: inherit;
         font-size: 15px;
-        box-shadow: var(--fp3d-shadow);
+        box-shadow: var(--hs3d-shadow);
         backdrop-filter: blur(8px);
       }
-      .fp3d-find-close {
+      .hs3d-find-close {
         position: absolute;
         right: 6px;
         bottom: 6px;
@@ -7804,18 +7804,18 @@ export class Fp3dView3d extends LitElement {
         border: 0;
         border-radius: 10px;
         background: none;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         cursor: pointer;
       }
-      .fp3d-find-list {
+      .hs3d-find-list {
         display: grid;
         padding: 6px;
         border-radius: 14px;
-        background: var(--fp3d-chrome);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        box-shadow: var(--hs3d-shadow);
         backdrop-filter: blur(8px);
       }
-      .fp3d-find-list button {
+      .hs3d-find-list button {
         display: flex;
         align-items: center;
         gap: 10px;
@@ -7823,29 +7823,29 @@ export class Fp3dView3d extends LitElement {
         border: 0;
         border-radius: 10px;
         background: none;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         text-align: left;
         font: inherit;
         cursor: pointer;
       }
-      .fp3d-find-list button:hover,
-      .fp3d-find-list button:focus-visible {
+      .hs3d-find-list button:hover,
+      .hs3d-find-list button:focus-visible {
         background: rgba(127, 127, 127, 0.14);
       }
-      .fp3d-find-list b {
+      .hs3d-find-list b {
         display: block;
         font-weight: 600;
       }
-      .fp3d-find-list small,
-      .fp3d-find-list p {
-        color: var(--fp3d-muted);
+      .hs3d-find-list small,
+      .hs3d-find-list p {
+        color: var(--hs3d-muted);
         font-size: 12px;
         margin: 0;
       }
-      .fp3d-find-list p {
+      .hs3d-find-list p {
         padding: 8px 10px;
       }
-      .fp3d-find-icon {
+      .hs3d-find-icon {
         display: grid;
         place-items: center;
         width: 30px;
@@ -7854,11 +7854,11 @@ export class Fp3dView3d extends LitElement {
         background: rgba(127, 127, 127, 0.15);
         flex: none;
       }
-      .fp3d-find-icon svg {
+      .hs3d-find-icon svg {
         width: 16px;
         height: 16px;
       }
-      .fp3d-swipe {
+      .hs3d-swipe {
         position: absolute;
         transform: translate(-50%, calc(-100% - 28px));
         display: grid;
@@ -7867,66 +7867,66 @@ export class Fp3dView3d extends LitElement {
         gap: 2px 12px;
         padding: 8px 12px;
         border-radius: 14px;
-        background: var(--fp3d-chrome);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        box-shadow: var(--hs3d-shadow);
         pointer-events: none;
         white-space: nowrap;
         z-index: 4;
       }
       /* time travel: the clock sits at the top centre, the warnings below it */
-      .fp3d-replay .fp3d-alert-banner {
+      .hs3d-replay .hs3d-alert-banner {
         top: 74px;
       }
       /* the time bar takes the bottom: the heat legend moves up under the energy values */
-      .fp3d-replay .fp3d-legend,
-      .fp3d-replay.fp3d-has-alerts .fp3d-legend {
+      .hs3d-replay .hs3d-legend,
+      .hs3d-replay.hs3d-has-alerts .hs3d-legend {
         bottom: auto;
         top: 62px;
       }
-      .fp3d-replay .fp3d-energy {
+      .hs3d-replay .hs3d-energy {
         max-width: calc(50% - 96px);
         flex-wrap: nowrap;
         overflow-x: auto;
         scrollbar-width: none;
         pointer-events: auto;
       }
-      .fp3d-replay .fp3d-energy > * {
+      .hs3d-replay .hs3d-energy > * {
         flex: none;
       }
       /* the warnings sit below the clock, so the energy values stay at the top */
-      .fp3d-replay.fp3d-has-alerts .fp3d-energy {
+      .hs3d-replay.hs3d-has-alerts .hs3d-energy {
         top: 10px;
       }
       @container fp3d (max-width: 700px) {
-        .fp3d-replay .fp3d-energy,
-        .fp3d-replay.fp3d-has-alerts .fp3d-energy {
+        .hs3d-replay .hs3d-energy,
+        .hs3d-replay.hs3d-has-alerts .hs3d-energy {
           top: 68px;
           max-width: calc(100% - 24px);
         }
-        .fp3d-replay .fp3d-alert-banner,
-        .fp3d-replay .fp3d-legend {
+        .hs3d-replay .hs3d-alert-banner,
+        .hs3d-replay .hs3d-legend {
           top: 116px;
         }
-        .fp3d-replay.fp3d-has-alerts .fp3d-legend {
+        .hs3d-replay.hs3d-has-alerts .hs3d-legend {
           top: 164px;
         }
       }
-      .fp3d-info {
+      .hs3d-info {
         grid-template-columns: auto;
         z-index: 5;
       }
-      .fp3d-swipe.fp3d-info b {
+      .hs3d-swipe.hs3d-info b {
         font-size: 15px;
       }
-      .fp3d-swipe span {
+      .hs3d-swipe span {
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-swipe b {
+      .hs3d-swipe b {
         grid-row: 2;
-        font: 700 22px var(--fp3d-title-font);
+        font: 700 22px var(--hs3d-title-font);
       }
-      .fp3d-swipe i {
+      .hs3d-swipe i {
         grid-row: 1 / 3;
         grid-column: 2;
         position: relative;
@@ -7936,48 +7936,48 @@ export class Fp3dView3d extends LitElement {
         background: rgba(127, 127, 127, 0.25);
         overflow: hidden;
       }
-      .fp3d-swipe em {
+      .hs3d-swipe em {
         position: absolute;
         left: 0;
         right: 0;
         bottom: 0;
-        background: var(--fp3d-warm);
+        background: var(--hs3d-warm);
       }
-      .fp3d-menu-backdrop {
+      .hs3d-menu-backdrop {
         position: absolute;
         inset: 0;
         z-index: 5;
       }
-      .fp3d-central-top {
+      .hs3d-central-top {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
       }
-      .fp3d-central-top > b {
+      .hs3d-central-top > b {
         font-size: 12px;
         letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-central-gear {
+      .hs3d-central-gear {
         padding: 4px 10px;
         font-size: 12px;
       }
       /* a module's sheet and the ⚙ settings: a glass box in the middle, over a dim backdrop */
-      .fp3d-sheet-backdrop {
+      .hs3d-sheet-backdrop {
         position: absolute;
         inset: 0;
         z-index: 7;
         background: rgba(4, 8, 16, 0.35);
       }
-      .fp3d-pop {
+      .hs3d-pop {
         width: min(560px, calc(100% - 24px));
       }
-      .fp3d-pop.fp3d-pop-wide {
+      .hs3d-pop.hs3d-pop-wide {
         width: min(960px, calc(100% - 24px));
       }
-      .fp3d-pop-big {
+      .hs3d-pop-big {
         display: block;
         width: 100%;
         max-height: calc(100vh - 160px);
@@ -7985,22 +7985,22 @@ export class Fp3dView3d extends LitElement {
         border-radius: 12px;
         background: #000;
       }
-      .fp3d-pop-groups {
+      .hs3d-pop-groups {
         display: flex;
         flex-direction: column;
         gap: 12px;
       }
-      .fp3d-pop-groups h4 {
+      .hs3d-pop-groups h4 {
         margin: 0 0 6px;
         font-size: 12px;
         letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: var(--fp3d-muted, #8fa0c0);
+        color: var(--hs3d-muted, #8fa0c0);
       }
-      .fp3d-pop-strong h4 {
-        color: var(--fp3d-accent, #37e0ff);
+      .hs3d-pop-strong h4 {
+        color: var(--hs3d-accent, #37e0ff);
       }
-      .fp3d-pop-row {
+      .hs3d-pop-row {
         display: grid;
         grid-template-columns: 96px 1fr;
         gap: 10px;
@@ -8009,24 +8009,24 @@ export class Fp3dView3d extends LitElement {
         border-left: 3px solid var(--cal, #37e0ff);
         margin-bottom: 4px;
       }
-      .fp3d-pop-lead {
+      .hs3d-pop-lead {
         font-variant-numeric: tabular-nums;
-        color: var(--fp3d-muted, #8fa0c0);
+        color: var(--hs3d-muted, #8fa0c0);
         font-size: 13px;
       }
-      .fp3d-pop-sum {
+      .hs3d-pop-sum {
         font-size: 15px;
       }
-      .fp3d-pop-sum small {
-        color: var(--fp3d-muted, #8fa0c0);
+      .hs3d-pop-sum small {
+        color: var(--hs3d-muted, #8fa0c0);
       }
-      .fp3d-pop-media,
-      .fp3d-pop-person {
+      .hs3d-pop-media,
+      .hs3d-pop-person {
         display: flex;
         gap: 16px;
         align-items: center;
       }
-      .fp3d-pop-cover {
+      .hs3d-pop-cover {
         width: 160px;
         height: 160px;
         object-fit: cover;
@@ -8034,69 +8034,69 @@ export class Fp3dView3d extends LitElement {
         background: #000;
         flex: none;
       }
-      .fp3d-pop-sym {
+      .hs3d-pop-sym {
         font-size: 72px;
         line-height: 1;
         flex: none;
       }
-      .fp3d-pop-mediatext {
+      .hs3d-pop-mediatext {
         display: flex;
         flex-direction: column;
         gap: 6px;
         min-width: 0;
       }
-      .fp3d-pop-mediatext b {
+      .hs3d-pop-mediatext b {
         font-size: 18px;
       }
-      .fp3d-pop-mediatext span {
-        color: var(--fp3d-muted, #8fa0c0);
+      .hs3d-pop-mediatext span {
+        color: var(--hs3d-muted, #8fa0c0);
       }
-      .fp3d-pop-ctl {
+      .hs3d-pop-ctl {
         display: flex;
         gap: 8px;
         margin-top: 6px;
       }
-      .fp3d-pop-rowlive .fp3d-pop-lead {
-        color: var(--fp3d-accent, #37e0ff);
+      .hs3d-pop-rowlive .hs3d-pop-lead {
+        color: var(--hs3d-accent, #37e0ff);
         font-weight: 700;
       }
-      .fp3d-pop-groups h4 {
+      .hs3d-pop-groups h4 {
         cursor: pointer;
       }
-      .fp3d-pop-sum em {
+      .hs3d-pop-sum em {
         display: block;
         font-style: normal;
         font-size: 13px;
-        color: var(--fp3d-muted, #8fa0c0);
+        color: var(--hs3d-muted, #8fa0c0);
         margin-top: 2px;
       }
-      .fp3d-pop-form {
+      .hs3d-pop-form {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
         align-items: center;
         margin-top: 6px;
       }
-      .fp3d-pop-in {
+      .hs3d-pop-in {
         flex: 1 1 140px;
         min-width: 0;
         padding: 8px 10px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: rgba(255, 255, 255, 0.06);
         color: inherit;
         font: inherit;
       }
-      .fp3d-pop-addbtn {
+      .hs3d-pop-addbtn {
         align-self: flex-start;
         margin-top: 4px;
       }
-      .fp3d-pop-todo {
+      .hs3d-pop-todo {
         display: flex;
         flex-direction: column;
         gap: 4px;
       }
-      .fp3d-pop-todoitem {
+      .hs3d-pop-todoitem {
         display: flex;
         gap: 12px;
         align-items: center;
@@ -8105,34 +8105,34 @@ export class Fp3dView3d extends LitElement {
         font-size: 16px;
         cursor: pointer;
       }
-      .fp3d-pop-todoitem:hover {
+      .hs3d-pop-todoitem:hover {
         background: rgba(255, 255, 255, 0.05);
       }
-      .fp3d-pop-todoitem input {
+      .hs3d-pop-todoitem input {
         width: 22px;
         height: 22px;
-        accent-color: var(--fp3d-accent, #37e0ff);
+        accent-color: var(--hs3d-accent, #37e0ff);
       }
-      .fp3d-pop-done span {
+      .hs3d-pop-done span {
         text-decoration: line-through;
-        color: var(--fp3d-muted, #8fa0c0);
+        color: var(--hs3d-muted, #8fa0c0);
       }
-      .fp3d-pop-people {
+      .hs3d-pop-people {
         display: flex;
         flex-direction: column;
         gap: 8px;
       }
-      .fp3d-pop-personrow {
+      .hs3d-pop-personrow {
         display: flex;
         gap: 12px;
         align-items: center;
         opacity: 0.6;
       }
-      .fp3d-pop-personrow.fp3d-pop-bright {
+      .hs3d-pop-personrow.hs3d-pop-bright {
         opacity: 1;
       }
-      .fp3d-pop-personrow img,
-      .fp3d-pop-initial {
+      .hs3d-pop-personrow img,
+      .hs3d-pop-initial {
         width: 48px;
         height: 48px;
         border-radius: 50%;
@@ -8144,47 +8144,47 @@ export class Fp3dView3d extends LitElement {
         font-weight: 700;
         flex: none;
       }
-      .fp3d-pop-personrow div {
+      .hs3d-pop-personrow div {
         display: flex;
         flex-direction: column;
       }
-      .fp3d-pop-personrow span {
-        color: var(--fp3d-muted, #8fa0c0);
+      .hs3d-pop-personrow span {
+        color: var(--hs3d-muted, #8fa0c0);
         font-size: 13px;
       }
-      .fp3d-pop-h {
+      .hs3d-pop-h {
         margin: 10px 0 4px;
         font-size: 12px;
         letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: var(--fp3d-muted, #8fa0c0);
+        color: var(--hs3d-muted, #8fa0c0);
       }
-      .fp3d-pop-line {
+      .hs3d-pop-line {
         display: flex;
         flex-wrap: wrap;
         gap: 6px 12px;
         align-items: baseline;
         font-size: 18px;
       }
-      .fp3d-pop-line span + span {
-        color: var(--fp3d-muted, #8fa0c0);
+      .hs3d-pop-line span + span {
+        color: var(--hs3d-muted, #8fa0c0);
         font-size: 14px;
       }
-      .fp3d-pop-line em,
-      .fp3d-pop-mediatext em {
+      .hs3d-pop-line em,
+      .hs3d-pop-mediatext em {
         font-style: normal;
-        color: var(--fp3d-accent, #37e0ff);
+        color: var(--hs3d-accent, #37e0ff);
         font-size: 14px;
       }
-      .fp3d-pop-waste {
+      .hs3d-pop-waste {
         margin: 0;
       }
-      .fp3d-pop-tiles {
+      .hs3d-pop-tiles {
         display: flex;
         gap: 10px;
         margin-top: 12px;
       }
-      .fp3d-pop-tiles div {
+      .hs3d-pop-tiles div {
         flex: 1;
         display: flex;
         flex-direction: column;
@@ -8194,17 +8194,17 @@ export class Fp3dView3d extends LitElement {
         border-radius: 12px;
         background: rgba(255, 255, 255, 0.05);
       }
-      .fp3d-pop-tiles span {
+      .hs3d-pop-tiles span {
         font-size: 26px;
       }
-      .fp3d-pop-tiles small {
-        color: var(--fp3d-muted, #8fa0c0);
+      .hs3d-pop-tiles small {
+        color: var(--hs3d-muted, #8fa0c0);
       }
-      .fp3d-pop-live {
+      .hs3d-pop-live {
         aspect-ratio: 16 / 9;
         overflow: hidden;
       }
-      .fp3d-sheet {
+      .hs3d-sheet {
         position: absolute;
         left: 50%;
         top: 50%;
@@ -8217,138 +8217,138 @@ export class Fp3dView3d extends LitElement {
         flex-direction: column;
         gap: 10px;
         padding: 14px 16px 16px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 18px;
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
+        box-shadow: var(--hs3d-shadow);
         backdrop-filter: blur(12px);
         z-index: 8;
       }
-      .fp3d-sheet header {
+      .hs3d-sheet header {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
         font-size: 16px;
       }
-      .fp3d-sheet-x {
+      .hs3d-sheet-x {
         width: 32px;
         height: 32px;
         border-radius: 50%;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: transparent;
         color: inherit;
         cursor: pointer;
       }
-      .fp3d-sheet-choice,
-      .fp3d-sheet-chips {
+      .hs3d-sheet-choice,
+      .hs3d-sheet-chips {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
       }
-      .fp3d-sheet-chip {
+      .hs3d-sheet-chip {
         min-height: 40px;
         padding: 0 14px;
         border-radius: 12px;
-        border: 1px solid var(--fp3d-line);
-        background: color-mix(in srgb, var(--fp3d-accent, #37e0ff) 10%, transparent);
+        border: 1px solid var(--hs3d-line);
+        background: color-mix(in srgb, var(--hs3d-accent, #37e0ff) 10%, transparent);
         color: inherit;
         font: inherit;
         font-size: 14px;
         cursor: pointer;
       }
-      .fp3d-sheet-chip:hover {
-        border-color: var(--fp3d-accent, #37e0ff);
+      .hs3d-sheet-chip:hover {
+        border-color: var(--hs3d-accent, #37e0ff);
       }
-      .fp3d-sheet-row {
+      .hs3d-sheet-row {
         display: flex;
         gap: 6px;
       }
-      .fp3d-sheet-input {
+      .hs3d-sheet-input {
         flex: 1;
         min-width: 0;
         min-height: 38px;
         padding: 0 10px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: rgba(0, 0, 0, 0.18);
         color: inherit;
         font: inherit;
       }
-      .fp3d-sheet-lines p,
-      .fp3d-set-note {
+      .hs3d-sheet-lines p,
+      .hs3d-set-note {
         margin: 0;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-size: 12px;
       }
-      .fp3d-settings h4 {
+      .hs3d-settings h4 {
         margin: 6px 0 0;
         font-size: 12px;
         letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-set-check {
+      .hs3d-set-check {
         display: flex;
         align-items: center;
         gap: 8px;
         font-size: 14px;
       }
-      .fp3d-set-field {
+      .hs3d-set-field {
         display: grid;
         gap: 4px;
         font-size: 13px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-set-field select,
-      .fp3d-set-field textarea {
+      .hs3d-set-field select,
+      .hs3d-set-field textarea {
         font: inherit;
         font-size: 14px;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: rgba(0, 0, 0, 0.18);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 8px;
         padding: 6px 8px;
       }
-      .fp3d-sheet-gear {
+      .hs3d-sheet-gear {
         align-self: flex-start;
         border: 0;
         background: none;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font: inherit;
         font-size: 13px;
         padding: 4px 0;
         cursor: pointer;
       }
-      .fp3d-sheet-gear:hover {
-        color: var(--fp3d-accent);
+      .hs3d-sheet-gear:hover {
+        color: var(--hs3d-accent);
       }
-      .fp3d-set-module {
+      .hs3d-set-module {
         display: flex;
         flex-direction: column;
         gap: 8px;
         padding-top: 4px;
-        border-top: 1px solid var(--fp3d-line);
+        border-top: 1px solid var(--hs3d-line);
       }
-      .fp3d-note {
+      .hs3d-note {
         position: absolute;
         left: 50%;
-        bottom: calc(80px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(80px + var(--hs3d-bottom-inset, 0px));
         transform: translateX(-50%);
         max-width: calc(100% - 32px);
         padding: 8px 14px;
         border-radius: 999px;
-        background: var(--fp3d-chrome);
-        border: 1px solid var(--fp3d-line);
-        color: var(--fp3d-text);
+        background: var(--hs3d-chrome);
+        border: 1px solid var(--hs3d-line);
+        color: var(--hs3d-text);
         font-size: 13px;
-        box-shadow: var(--fp3d-shadow);
+        box-shadow: var(--hs3d-shadow);
         z-index: 9;
         pointer-events: none;
       }
       /* a tour's stop: what the view is looking at, large enough to read from across the room */
-      .fp3d-tour-stop {
+      .hs3d-tour-stop {
         position: absolute;
         left: 50%;
         top: calc(64px + env(safe-area-inset-top, 0px));
@@ -8366,17 +8366,17 @@ export class Fp3dView3d extends LitElement {
         z-index: 9;
         pointer-events: none;
       }
-      .fp3d-tour-step {
+      .hs3d-tour-step {
         margin-right: 10px;
         font-size: 13px;
         font-weight: 400;
         opacity: 0.7;
       }
       /* a camera's new detection as a small picture (#442) */
-      .fp3d-campop {
+      .hs3d-campop {
         position: absolute;
         right: 12px;
-        bottom: calc(var(--fp3d-bottom-inset, 0px) + 64px);
+        bottom: calc(var(--hs3d-bottom-inset, 0px) + 64px);
         z-index: 5;
         width: min(360px, 70vw);
         border-radius: 14px;
@@ -8385,7 +8385,7 @@ export class Fp3dView3d extends LitElement {
         border: 1px solid rgba(255, 120, 120, 0.6);
         box-shadow: 0 0 26px rgba(255, 80, 80, 0.35);
       }
-      .fp3d-campop-img {
+      .hs3d-campop-img {
         display: block;
         width: 100%;
         aspect-ratio: 16 / 9;
@@ -8394,13 +8394,13 @@ export class Fp3dView3d extends LitElement {
         background: #000;
         cursor: pointer;
       }
-      .fp3d-campop-img img {
+      .hs3d-campop-img img {
         width: 100%;
         height: 100%;
         object-fit: cover;
         display: block;
       }
-      .fp3d-campop-bar {
+      .hs3d-campop-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -8409,16 +8409,16 @@ export class Fp3dView3d extends LitElement {
         font-size: 13px;
         color: #ffd6d6;
       }
-      .fp3d-through {
+      .hs3d-through {
         position: absolute;
         inset: 0;
         z-index: 4;
         pointer-events: none;
       }
       /* the camera wall: a glass sheet over the scene with every camera's picture */
-      .fp3d-wall {
+      .hs3d-wall {
         position: absolute;
-        inset: 56px 12px calc(var(--fp3d-bottom-inset, 0px) + 12px);
+        inset: 56px 12px calc(var(--hs3d-bottom-inset, 0px) + 12px);
         z-index: 5;
         display: flex;
         flex-direction: column;
@@ -8430,18 +8430,18 @@ export class Fp3dView3d extends LitElement {
         box-shadow: 0 0 28px rgba(55, 224, 255, 0.25);
         overflow: auto;
       }
-      .fp3d-wall-head {
+      .hs3d-wall-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
         font-weight: 600;
         color: #e6fbff;
       }
-      .fp3d-wall-pro {
+      .hs3d-wall-pro {
         margin: 0;
         color: #ffd75a;
       }
-      .fp3d-wall-head .fp3d-wall-title {
+      .hs3d-wall-head .hs3d-wall-title {
         flex: 1;
         text-align: center;
         overflow: hidden;
@@ -8449,15 +8449,15 @@ export class Fp3dView3d extends LitElement {
         white-space: nowrap;
         padding: 0 8px;
       }
-      .fp3d-wall-title b {
+      .hs3d-wall-title b {
         color: #ff6b6b;
         font-weight: 600;
       }
-      .fp3d-wall-tools {
+      .hs3d-wall-tools {
         display: flex;
         gap: 6px;
       }
-      .fp3d-wall-big {
+      .hs3d-wall-big {
         flex: 1;
         min-height: 0;
         display: flex;
@@ -8467,20 +8467,20 @@ export class Fp3dView3d extends LitElement {
         overflow: hidden;
         background: #0a1426;
       }
-      .fp3d-wall-big img {
+      .hs3d-wall-big img {
         width: 100%;
         height: 100%;
         object-fit: contain;
       }
       /* the stream player: a bare card, as wide as the sheet allows for a 16:9 picture */
-      .fp3d-wall-big > hui-picture-entity-card,
-      .fp3d-wall-big > hui-error-card {
+      .hs3d-wall-big > hui-picture-entity-card,
+      .hs3d-wall-big > hui-error-card {
         width: min(100%, calc((100vh - 200px) * 16 / 9));
         --ha-card-background: transparent;
         --ha-card-border-width: 0;
         --ha-card-box-shadow: none;
       }
-      .fp3d-wall-grid {
+      .hs3d-wall-grid {
         flex: 1;
         display: grid;
         align-content: safe center;
@@ -8489,7 +8489,7 @@ export class Fp3dView3d extends LitElement {
         min-height: 0;
         overflow-y: auto;
       }
-      .fp3d-wall-cam {
+      .hs3d-wall-cam {
         position: relative;
         padding: 0;
         border: 1px solid rgba(160, 240, 255, 0.3);
@@ -8500,8 +8500,8 @@ export class Fp3dView3d extends LitElement {
         width: 100%;
         height: 100%;
       }
-      .fp3d-wall-cam img,
-      .fp3d-wall-none {
+      .hs3d-wall-cam img,
+      .hs3d-wall-none {
         width: 100%;
         height: 100%;
         object-fit: cover;
@@ -8510,11 +8510,11 @@ export class Fp3dView3d extends LitElement {
         justify-content: center;
         color: #8aa;
       }
-      .fp3d-wall-seen {
+      .hs3d-wall-seen {
         border-color: rgba(255, 80, 90, 0.9);
         box-shadow: 0 0 14px rgba(255, 60, 70, 0.5);
       }
-      .fp3d-wall-name {
+      .hs3d-wall-name {
         position: absolute;
         left: 0;
         right: 0;
@@ -8525,11 +8525,11 @@ export class Fp3dView3d extends LitElement {
         color: #e6fbff;
         background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
       }
-      .fp3d-wall-name b {
+      .hs3d-wall-name b {
         color: #ff6b6b;
         font-weight: 600;
       }
-      .fp3d-pro {
+      .hs3d-pro {
         position: absolute;
         left: 50%;
         top: 50%;
@@ -8542,19 +8542,19 @@ export class Fp3dView3d extends LitElement {
         width: min(320px, calc(100% - 60px));
         padding: 16px 18px;
         border-radius: 14px;
-        background: var(--fp3d-chrome-solid);
-        border: 1px solid var(--fp3d-accent);
+        background: var(--hs3d-chrome-solid);
+        border: 1px solid var(--hs3d-accent);
         box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
       }
-      .fp3d-pro div {
+      .hs3d-pro div {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
       }
-      .fp3d-pro a {
+      .hs3d-pro a {
         text-decoration: none;
       }
-      .fp3d-flash::after {
+      .hs3d-flash::after {
         content: "";
         position: absolute;
         inset: 0;
@@ -8562,35 +8562,35 @@ export class Fp3dView3d extends LitElement {
         background: rgba(225, 238, 255, 0.4);
         pointer-events: none;
       }
-      .fp3d-through-img {
+      .hs3d-through-img {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
         object-fit: cover;
-        opacity: var(--fp3d-blend);
+        opacity: var(--hs3d-blend);
       }
-      .fp3d-through-live {
+      .hs3d-through-live {
         display: flex;
         align-items: center;
         justify-content: center;
         pointer-events: none;
       }
-      .fp3d-through-live > * {
+      .hs3d-through-live > * {
         width: 100%;
         --ha-card-background: transparent;
         --ha-card-border-width: 0;
         --ha-card-box-shadow: none;
       }
-      .fp3d-through-img:fullscreen {
+      .hs3d-through-img:fullscreen {
         opacity: 1;
         object-fit: contain;
         background: #000;
       }
-      .fp3d-through-bar {
+      .hs3d-through-bar {
         position: absolute;
         left: 50%;
-        bottom: calc(var(--fp3d-bottom-inset, 0px) + 14px);
+        bottom: calc(var(--hs3d-bottom-inset, 0px) + 14px);
         transform: translateX(-50%);
         display: flex;
         align-items: center;
@@ -8598,73 +8598,73 @@ export class Fp3dView3d extends LitElement {
         max-width: calc(100% - 32px);
         padding: 8px 10px 8px 16px;
         border-radius: 999px;
-        background: var(--fp3d-chrome);
+        background: var(--hs3d-chrome);
         backdrop-filter: blur(12px);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         pointer-events: auto;
       }
-      .fp3d-through-name {
+      .hs3d-through-name {
         font-weight: 600;
         white-space: nowrap;
       }
       /* a small note that the picture is a still, so nobody wonders why it does not move */
-      .fp3d-still {
+      .hs3d-still {
         font-size: 11px;
         font-weight: 400;
         opacity: 0.65;
         white-space: nowrap;
         margin-left: 6px;
       }
-      .fp3d-through-bar input[type="range"] {
+      .hs3d-through-bar input[type="range"] {
         width: 140px;
-        accent-color: var(--fp3d-accent);
+        accent-color: var(--hs3d-accent);
       }
-      .fp3d-through-on :is(.fp3d-pin, .fp3d-dev, .fp3d-energy, .fp3d-legend, .fp3d-thumbs, .fp3d-scenes, .fp3d-find-btn, .fp3d-stats) {
+      .hs3d-through-on :is(.hs3d-pin, .hs3d-dev, .hs3d-energy, .hs3d-legend, .hs3d-thumbs, .hs3d-scenes, .hs3d-find-btn, .hs3d-stats) {
         display: none;
       }
-      fp3d-quick-menu {
+      hs3d-quick-menu {
         position: absolute;
         z-index: 6;
       }
-      .fp3d-dev-found {
-        animation: fp3d-found 0.6s ease-in-out 4;
+      .hs3d-dev-found {
+        animation: hs3d-found 0.6s ease-in-out 4;
       }
-      @keyframes fp3d-found {
+      @keyframes hs3d-found {
         50% {
           scale: 1.35;
-          filter: drop-shadow(0 0 12px var(--fp3d-accent));
+          filter: drop-shadow(0 0 12px var(--hs3d-accent));
         }
       }
-      .fp3d-legend {
+      .hs3d-legend {
         position: absolute;
         left: 12px;
         /* above the star button */
-        bottom: calc(104px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(104px + var(--hs3d-bottom-inset, 0px));
         display: grid;
         gap: 4px;
         min-width: 180px;
         padding: 8px 11px;
         border-radius: 12px;
-        background: var(--fp3d-chrome);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        box-shadow: var(--hs3d-shadow);
         font-size: 12px;
         pointer-events: none;
       }
-      .fp3d-legend-bar {
+      .hs3d-legend-bar {
         height: 8px;
         border-radius: 4px;
       }
-      .fp3d-legend-range {
+      .hs3d-legend-range {
         display: flex;
         justify-content: space-between;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-legend-none {
-        color: var(--fp3d-warm);
+      .hs3d-legend-none {
+        color: var(--hs3d-warm);
       }
       /* Energie Pro: the glass hologram beside the house */
-      .fp3d-holo {
+      .hs3d-holo {
         position: absolute;
         left: 0;
         top: 0;
@@ -8690,22 +8690,22 @@ export class Fp3dView3d extends LitElement {
         will-change: transform;
         transform-origin: 0 0;
       }
-      .fp3d-holo[hidden],
-      .fp3d-holo-link[hidden] {
+      .hs3d-holo[hidden],
+      .hs3d-holo-link[hidden] {
         display: none;
       }
       /* a device's card: smaller than the plant's */
       /* the now-playing card: cover, titles, transport and volume */
-      .fp3d-holo-media .fp3d-holo-head {
+      .hs3d-holo-media .hs3d-holo-head {
         cursor: pointer;
       }
-      .fp3d-holo-track {
+      .hs3d-holo-track {
         display: flex;
         align-items: center;
         gap: 10px;
         margin-top: 6px;
       }
-      .fp3d-holo-cover {
+      .hs3d-holo-cover {
         width: 46px;
         height: 46px;
         border-radius: 8px;
@@ -8713,26 +8713,26 @@ export class Fp3dView3d extends LitElement {
         flex: none;
         box-shadow: 0 0 12px rgba(55, 224, 255, 0.35);
       }
-      .fp3d-holo-cover-none {
+      .hs3d-holo-cover-none {
         display: grid;
         place-items: center;
         font-size: 22px;
         background: rgba(55, 224, 255, 0.15);
         color: #a8f0ff;
       }
-      .fp3d-holo-titles {
+      .hs3d-holo-titles {
         display: grid;
         gap: 2px;
         min-width: 0;
       }
-      .fp3d-holo-titles b {
+      .hs3d-holo-titles b {
         font-size: 14px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         max-width: 170px;
       }
-      .fp3d-holo-titles span {
+      .hs3d-holo-titles span {
         font-size: 12px;
         opacity: 0.8;
         white-space: nowrap;
@@ -8740,63 +8740,63 @@ export class Fp3dView3d extends LitElement {
         text-overflow: ellipsis;
         max-width: 170px;
       }
-      .fp3d-holo-media-controls {
+      .hs3d-holo-media-controls {
         display: flex;
         align-items: center;
         gap: 6px;
         margin-top: 8px;
       }
-      .fp3d-holo-media-controls button {
+      .hs3d-holo-media-controls button {
         width: 28px;
         height: 28px;
         border-radius: 50%;
         border: 1px solid rgba(160, 240, 255, 0.4);
         background: rgba(8, 16, 34, 0.6);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         cursor: pointer;
         font-size: 12px;
       }
-      .fp3d-holo-media-controls button:disabled {
+      .hs3d-holo-media-controls button:disabled {
         opacity: 0.3;
         cursor: default;
       }
-      .fp3d-holo-media-controls input[type="range"] {
+      .hs3d-holo-media-controls input[type="range"] {
         width: 70px;
-        accent-color: var(--fp3d-accent);
+        accent-color: var(--hs3d-accent);
       }
-      .fp3d-holo-car-main {
+      .hs3d-holo-car-main {
         display: flex;
         align-items: baseline;
         gap: 8px;
         margin-top: 4px;
       }
-      .fp3d-holo-car-main b {
+      .hs3d-holo-car-main b {
         font-size: 22px;
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-holo-car-main span {
+      .hs3d-holo-car-main span {
         font-size: 12px;
         opacity: 0.85;
       }
-      .fp3d-holo-car-bar {
+      .hs3d-holo-car-bar {
         height: 5px;
         margin-top: 6px;
         border-radius: 3px;
         background: rgba(160, 240, 255, 0.15);
         overflow: hidden;
       }
-      .fp3d-holo-car-bar i {
+      .hs3d-holo-car-bar i {
         display: block;
         height: 100%;
         border-radius: 3px;
         box-shadow: 0 0 8px currentColor;
       }
-      .fp3d-holo-meters {
+      .hs3d-holo-meters {
         display: flex;
         flex-wrap: wrap;
         gap: 2px 10px;
       }
-      .fp3d-holo-mrow {
+      .hs3d-holo-mrow {
         display: grid;
         grid-template-columns: 50px 64px 1fr;
         align-items: center;
@@ -8804,24 +8804,24 @@ export class Fp3dView3d extends LitElement {
         margin-top: 5px;
         font-size: 12px;
       }
-      .fp3d-holo-mrow span {
+      .hs3d-holo-mrow span {
         opacity: 0.8;
       }
-      .fp3d-holo-mrow b {
+      .hs3d-holo-mrow b {
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
-      .fp3d-holo-mrow i {
+      .hs3d-holo-mrow i {
         position: relative;
         height: 4px;
         border-radius: 2px;
         /* red – yellow – green (the ideal range in the middle) – yellow – red */
         background: linear-gradient(90deg, rgba(255, 77, 64, 0.35), rgba(255, 204, 64, 0.35) 25%, rgba(77, 255, 128, 0.45) 40%, rgba(77, 255, 128, 0.45) 60%, rgba(255, 204, 64, 0.35) 75%, rgba(255, 77, 64, 0.35));
       }
-      .fp3d-holo-mrow-none {
+      .hs3d-holo-mrow-none {
         visibility: hidden;
       }
-      .fp3d-holo-mrow em {
+      .hs3d-holo-mrow em {
         position: absolute;
         top: -2px;
         width: 8px;
@@ -8830,43 +8830,43 @@ export class Fp3dView3d extends LitElement {
         border-radius: 50%;
         box-shadow: 0 0 6px currentColor;
       }
-      .fp3d-holo-more {
+      .hs3d-holo-more {
         display: block;
         margin: 6px 0 0 auto;
         padding: 2px 9px;
-        border: 1px solid color-mix(in srgb, var(--fp3d-accent, #37e0ff) 45%, transparent);
+        border: 1px solid color-mix(in srgb, var(--hs3d-accent, #37e0ff) 45%, transparent);
         border-radius: 9px;
         background: transparent;
-        color: var(--fp3d-accent, #37e0ff);
-        font: 600 11px var(--fp3d-font);
+        color: var(--hs3d-accent, #37e0ff);
+        font: 600 11px var(--hs3d-font);
         cursor: pointer;
         pointer-events: auto;
       }
-      .fp3d-holo-mline {
+      .hs3d-holo-mline {
         margin-top: 5px;
         font-size: 12px;
         opacity: 0.85;
       }
       /* a bright style (Day, Homely, Architect's model, Pastel, Wood & paper): the darker glass of the module cards,
          so the light text stays readable over a light house and sky (#1126) */
-      .fp3d-bright .fp3d-holo:not(.fp3d-holo-plain) {
+      .hs3d-bright .hs3d-holo:not(.hs3d-holo-plain) {
         background: linear-gradient(140deg, rgba(40, 80, 130, 0.62) 0%, rgba(12, 28, 58, 0.78) 55%, rgba(8, 18, 40, 0.82) 100%);
       }
       /* a module's richer card: a state line, a second big value, a chain, cells, a hint */
-      .fp3d-holo.fp3d-holo-mod-wide {
+      .hs3d-holo.hs3d-holo-mod-wide {
         width: 236px;
         /* a denser card: darker glass, so its many small values stay readable over a bright room */
         background: linear-gradient(140deg, rgba(40, 80, 130, 0.62) 0%, rgba(12, 28, 58, 0.78) 55%, rgba(8, 18, 40, 0.82) 100%);
       }
-      .fp3d-holo-mod-wide .fp3d-holo-mrow {
+      .hs3d-holo-mod-wide .hs3d-holo-mrow {
         grid-template-columns: 74px 78px 1fr;
       }
-      .fp3d-holo-ping {
+      .hs3d-holo-ping {
         box-shadow:
-          0 0 0 2px var(--fp3d-accent, #37e0ff),
+          0 0 0 2px var(--hs3d-accent, #37e0ff),
           0 0 26px rgba(55, 224, 255, 0.55);
       }
-      .fp3d-holo-status {
+      .hs3d-holo-status {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -8878,40 +8878,40 @@ export class Fp3dView3d extends LitElement {
         background: color-mix(in srgb, var(--st, #37e0ff) 14%, transparent);
         border: 1px solid color-mix(in srgb, var(--st, #37e0ff) 45%, transparent);
       }
-      .fp3d-holo-status i {
+      .hs3d-holo-status i {
         font-style: normal;
       }
-      .fp3d-holo-status span {
+      .hs3d-holo-status span {
         margin-left: auto;
         font-size: 11px;
         color: inherit;
         opacity: 0.8;
         white-space: nowrap;
       }
-      .fp3d-holo-mod-main em {
+      .hs3d-holo-mod-main em {
         margin-left: auto;
         display: grid;
         justify-items: end;
         font-style: normal;
         line-height: 1.1;
       }
-      .fp3d-holo-mod-main em b {
+      .hs3d-holo-mod-main em b {
         font-size: 18px;
       }
-      .fp3d-holo-mod-main em small {
+      .hs3d-holo-mod-main em small {
         font-size: 10.5px;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.04em;
       }
-      .fp3d-holo-chain {
+      .hs3d-holo-chain {
         display: flex;
         align-items: stretch;
         gap: 3px;
         margin-top: 7px;
       }
-      .fp3d-holo-chain > div,
-      .fp3d-holo-cells > div {
+      .hs3d-holo-chain > div,
+      .hs3d-holo-cells > div {
         flex: 1;
         min-width: 0;
         display: grid;
@@ -8920,39 +8920,39 @@ export class Fp3dView3d extends LitElement {
         background: rgba(255, 255, 255, 0.05);
         border: 1px solid rgba(160, 240, 255, 0.16);
       }
-      .fp3d-holo-chain small,
-      .fp3d-holo-cells small {
+      .hs3d-holo-chain small,
+      .hs3d-holo-cells small {
         font-size: 10px;
         opacity: 0.75;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      .fp3d-holo-chain b,
-      .fp3d-holo-cells b {
+      .hs3d-holo-chain b,
+      .hs3d-holo-cells b {
         font-size: 12.5px;
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
-      .fp3d-holo-chain s {
+      .hs3d-holo-chain s {
         align-self: center;
         text-decoration: none;
         opacity: 0.6;
         font-size: 11px;
       }
-      .fp3d-holo-chain-note {
+      .hs3d-holo-chain-note {
         margin-top: 3px;
         font-size: 11px;
         text-align: right;
         opacity: 0.9;
       }
-      .fp3d-holo-cells {
+      .hs3d-holo-cells {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 4px;
         margin-top: 7px;
       }
-      .fp3d-holo-hint {
+      .hs3d-holo-hint {
         margin-top: 6px;
         padding: 4px 7px;
         border-radius: 7px;
@@ -8961,38 +8961,38 @@ export class Fp3dView3d extends LitElement {
         background: color-mix(in srgb, var(--hint, #ffc04d) 13%, transparent);
         border-left: 3px solid var(--hint, #ffc04d);
       }
-      .fp3d-holo-mrow-fill {
+      .hs3d-holo-mrow-fill {
         background: rgba(160, 240, 255, 0.14) !important;
         overflow: hidden;
       }
-      .fp3d-holo-mrow-fill s {
+      .hs3d-holo-mrow-fill s {
         display: block;
         height: 100%;
         border-radius: 2px;
         box-shadow: 0 0 6px currentColor;
       }
-      .fp3d-holo-spark-label {
+      .hs3d-holo-spark-label {
         margin-top: 6px;
         font-size: 10.5px;
         opacity: 0.7;
       }
-      .fp3d-holo-spark-label + .fp3d-holo-spark {
+      .hs3d-holo-spark-label + .hs3d-holo-spark {
         margin-top: 1px;
       }
-      .fp3d-holo-spark {
+      .hs3d-holo-spark {
         display: block;
         width: 100%;
         height: 22px;
         margin-top: 6px;
       }
-      .fp3d-holo-spark polyline {
+      .hs3d-holo-spark polyline {
         fill: none;
         stroke-width: 1.6;
         vector-effect: non-scaling-stroke;
         stroke-linejoin: round;
       }
       /* a module's chips (Pool Pro: ball valves and the six-way valve, set by hand) */
-      .fp3d-holo-chips {
+      .hs3d-holo-chips {
         display: grid;
         gap: 4px;
         margin-top: 4px;
@@ -9000,8 +9000,8 @@ export class Fp3dView3d extends LitElement {
         overflow-y: auto;
         pointer-events: auto;
       }
-      .fp3d-holo-chip,
-      .fp3d-holo-chip-row button {
+      .hs3d-holo-chip,
+      .hs3d-holo-chip-row button {
         font: inherit;
         font-size: 11.5px;
         color: inherit;
@@ -9012,52 +9012,52 @@ export class Fp3dView3d extends LitElement {
         cursor: pointer;
         text-align: left;
       }
-      .fp3d-holo-chip {
+      .hs3d-holo-chip {
         display: grid;
         grid-template-columns: 14px 1fr auto;
         gap: 6px;
         align-items: center;
       }
-      .fp3d-holo-chip i {
+      .hs3d-holo-chip i {
         font-style: normal;
         color: #ff6b5a;
       }
-      .fp3d-holo-chip.fp3d-holo-on i {
+      .hs3d-holo-chip.hs3d-holo-on i {
         color: #4dff9a;
       }
-      .fp3d-holo-chip small {
+      .hs3d-holo-chip small {
         opacity: 0.75;
       }
-      .fp3d-holo-valve-pos {
+      .hs3d-holo-valve-pos {
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
       }
-      .fp3d-holo-on {
-        border-color: var(--fp3d-accent) !important;
-        color: var(--fp3d-accent) !important;
+      .hs3d-holo-on {
+        border-color: var(--hs3d-accent) !important;
+        color: var(--hs3d-accent) !important;
       }
-      .fp3d-holo-vol {
+      .hs3d-holo-vol {
         font-size: 11px;
         opacity: 0.8;
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-holo-dev {
+      .hs3d-holo-dev {
         width: 184px;
         padding: 10px 12px 9px;
       }
       /* tablet level: no blur and no sheen, the glass is painted */
-      .fp3d-holo-plain {
+      .hs3d-holo-plain {
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
         background: rgba(12, 26, 50, 0.9);
       }
-      .fp3d-holo-plain .fp3d-holo-sheen,
-      .fp3d-holo-plain .fp3d-holo-scan {
+      .hs3d-holo-plain .hs3d-holo-sheen,
+      .hs3d-holo-plain .hs3d-holo-scan {
         display: none;
       }
       /* the thin line from the solar field up to the card, with a dot on the field */
-      .fp3d-holo-link {
+      .hs3d-holo-link {
         position: absolute;
         inset: 0;
         width: 100%;
@@ -9066,36 +9066,36 @@ export class Fp3dView3d extends LitElement {
         pointer-events: none;
         overflow: visible;
       }
-      .fp3d-holo-link line {
+      .hs3d-holo-link line {
         stroke: rgba(160, 240, 255, 0.75);
         stroke-width: 1.2;
         filter: drop-shadow(0 0 3px rgba(55, 224, 255, 0.8));
       }
-      .fp3d-holo-link circle {
+      .hs3d-holo-link circle {
         fill: #cffaff;
         stroke: rgba(55, 224, 255, 0.8);
         stroke-width: 2;
         filter: drop-shadow(0 0 4px rgba(55, 224, 255, 0.9));
       }
-      .fp3d-holo-min {
+      .hs3d-holo-min {
         width: 150px;
       }
-      .fp3d-holo-sheen {
+      .hs3d-holo-sheen {
         position: absolute;
         inset: 0;
         background: linear-gradient(115deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 68%, rgba(255, 255, 255, 0.07) 100%);
         pointer-events: none;
       }
-      .fp3d-holo-scan {
+      .hs3d-holo-scan {
         position: absolute;
         inset: 0;
         background: repeating-linear-gradient(0deg, rgba(160, 240, 255, 0.06) 0 1px, transparent 1px 4px);
         pointer-events: none;
       }
-      .fp3d-holo-body {
+      .hs3d-holo-body {
         position: relative;
       }
-      .fp3d-holo-head {
+      .hs3d-holo-head {
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -9104,29 +9104,29 @@ export class Fp3dView3d extends LitElement {
         color: #8ff0ff;
         text-transform: uppercase;
       }
-      .fp3d-holo-live {
+      .hs3d-holo-live {
         color: #5dffb0;
       }
-      .fp3d-holo-big {
+      .hs3d-holo-big {
         display: flex;
         align-items: baseline;
         gap: 9px;
         margin: 6px 0 1px;
       }
-      .fp3d-holo-big b {
+      .hs3d-holo-big b {
         font-size: 26px;
         color: #ffe27a;
         text-shadow: 0 0 12px rgba(255, 210, 80, 0.85);
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-holo-big span,
-      .fp3d-holo-sub {
+      .hs3d-holo-big span,
+      .hs3d-holo-sub {
         color: #aee9ff;
       }
-      .fp3d-holo-sub {
+      .hs3d-holo-sub {
         margin-bottom: 6px;
       }
-      .fp3d-holo-plants {
+      .hs3d-holo-plants {
         display: grid;
         grid-template-columns: auto auto;
         justify-content: space-between;
@@ -9135,78 +9135,78 @@ export class Fp3dView3d extends LitElement {
         font-size: 11px;
         color: #aee9ff;
       }
-      .fp3d-holo-plants b {
+      .hs3d-holo-plants b {
         color: #ffe27a;
         text-align: right;
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-holo-sub b,
-      .fp3d-holo-cell b,
-      .fp3d-holo-foot b {
+      .hs3d-holo-sub b,
+      .hs3d-holo-cell b,
+      .hs3d-holo-foot b {
         color: #fff;
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-holo-curve {
+      .hs3d-holo-curve {
         display: block;
         margin-bottom: 7px;
         filter: drop-shadow(0 0 4px rgba(255, 215, 90, 0.7));
       }
-      .fp3d-holo-grid {
+      .hs3d-holo-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 6px;
       }
-      .fp3d-holo-cell {
+      .hs3d-holo-cell {
         border-left: 2px solid #aee9ff;
         padding-left: 6px;
       }
-      .fp3d-holo-cell span {
+      .hs3d-holo-cell span {
         font-size: 11px;
       }
-      .fp3d-holo-bat {
+      .hs3d-holo-bat {
         border-left-color: #5dffb0;
       }
-      .fp3d-holo-bat span {
+      .hs3d-holo-bat span {
         color: #5dffb0;
       }
-      .fp3d-holo-exp {
+      .hs3d-holo-exp {
         border-left-color: #4ff6ff;
       }
-      .fp3d-holo-exp span {
+      .hs3d-holo-exp span {
         color: #4ff6ff;
       }
-      .fp3d-holo-imp {
+      .hs3d-holo-imp {
         border-left-color: #ff6fb0;
       }
-      .fp3d-holo-imp span {
+      .hs3d-holo-imp span {
         color: #ff8fc4;
       }
-      .fp3d-holo-house {
+      .hs3d-holo-house {
         border-left-color: #a9c0ff;
       }
-      .fp3d-holo-wb {
+      .hs3d-holo-wb {
         border-left-color: #63c9ff;
       }
-      .fp3d-holo-bar {
+      .hs3d-holo-bar {
         margin-top: 8px;
         height: 5px;
         border-radius: 3px;
         background: rgba(160, 240, 255, 0.16);
         overflow: hidden;
       }
-      .fp3d-holo-bar div {
+      .hs3d-holo-bar div {
         height: 100%;
         background: linear-gradient(90deg, #5dffb0, #4ff6ff);
         box-shadow: 0 0 8px rgba(80, 240, 255, 0.8);
       }
-      .fp3d-holo-foot {
+      .hs3d-holo-foot {
         display: flex;
         justify-content: space-between;
         margin-top: 3px;
         font-size: 10px;
         color: #aee9ff;
       }
-      .fp3d-energy {
+      .hs3d-energy {
         position: absolute;
         left: 12px;
         top: 10px;
@@ -9216,117 +9216,117 @@ export class Fp3dView3d extends LitElement {
         max-width: calc(100% - 24px);
         pointer-events: none;
       }
-      .fp3d-energy-item {
+      .hs3d-energy-item {
         display: grid;
         padding: 5px 11px 6px;
         border-radius: 12px;
-        background: var(--fp3d-chrome);
-        border-left: 3px solid var(--fp3d-line);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        border-left: 3px solid var(--hs3d-line);
+        box-shadow: var(--hs3d-shadow);
         backdrop-filter: blur(6px);
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-energy-item span {
+      .hs3d-energy-item span {
         font-size: 11px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-energy-item b {
-        font: 700 15px var(--fp3d-title-font);
+      .hs3d-energy-item b {
+        font: 700 15px var(--hs3d-title-font);
       }
-      .fp3d-energy-total {
+      .hs3d-energy-total {
         border-left-color: #6fd8ff;
       }
-      .fp3d-energy-grid {
+      .hs3d-energy-grid {
         border-left-color: #37e0ff;
       }
-      .fp3d-energy-export,
-      .fp3d-energy-solar {
+      .hs3d-energy-export,
+      .hs3d-energy-solar {
         border-left-color: #ffc633;
       }
-      .fp3d-energy-battery {
+      .hs3d-energy-battery {
         border-left-color: #59ff8c;
       }
-      .fp3d-flow-toggle {
+      .hs3d-flow-toggle {
         pointer-events: auto;
         cursor: pointer;
         border: 0;
-        border-left: 3px solid var(--fp3d-line);
+        border-left: 3px solid var(--hs3d-line);
         color: inherit;
         text-align: left;
         font: inherit;
       }
-      .fp3d-flow-toggle[aria-pressed="true"] {
-        border-left-color: var(--fp3d-accent);
+      .hs3d-flow-toggle[aria-pressed="true"] {
+        border-left-color: var(--hs3d-accent);
       }
-      .fp3d-flow-toggle span {
+      .hs3d-flow-toggle span {
         display: none;
       }
-      .fp3d-flow-toggle b {
+      .hs3d-flow-toggle b {
         opacity: 0.4;
         filter: grayscale(1);
       }
-      .fp3d-flow-toggle[aria-pressed="true"] b {
+      .hs3d-flow-toggle[aria-pressed="true"] b {
         opacity: 1;
         filter: none;
       }
-      .fp3d-energy-tariff {
+      .hs3d-energy-tariff {
         border-left-color: #b98cff;
       }
       /* narrow stages (portrait tablets, phones): the energy values scroll in one row */
       @container fp3d (max-width: 900px) {
-        .fp3d-energy {
+        .hs3d-energy {
           flex-wrap: nowrap;
           overflow-x: auto;
           scrollbar-width: none;
           pointer-events: auto;
         }
-        .fp3d-legend {
+        .hs3d-legend {
           bottom: auto;
           top: 62px;
         }
-        .fp3d-has-alerts .fp3d-legend {
+        .hs3d-has-alerts .hs3d-legend {
           top: 110px;
         }
       }
       /* the view's own controls on the right (#285); the room panel opens there, so they make way for it */
-      .fp3d-side-right :is(.fp3d-thumbs, .fp3d-find-btn, .fp3d-central-btn, .fp3d-central, .fp3d-eye-clean, .fp3d-find, .fp3d-legend) {
+      .hs3d-side-right :is(.hs3d-thumbs, .hs3d-find-btn, .hs3d-central-btn, .hs3d-central, .hs3d-eye-clean, .hs3d-find, .hs3d-legend) {
         left: auto;
         right: 12px;
       }
-      .fp3d-side-right .fp3d-eye {
+      .hs3d-side-right .hs3d-eye {
         left: auto;
         right: 56px;
       }
-      .fp3d-side-right.fp3d-panel-open :is(.fp3d-thumbs, .fp3d-find-btn, .fp3d-central-btn, .fp3d-central, .fp3d-eye-clean, .fp3d-find, .fp3d-legend) {
+      .hs3d-side-right.hs3d-panel-open :is(.hs3d-thumbs, .hs3d-find-btn, .hs3d-central-btn, .hs3d-central, .hs3d-eye-clean, .hs3d-find, .hs3d-legend) {
         display: none;
       }
       /* a room sheet covers the lower half: the view's own controls step aside */
       @container fp3d ((max-width: 700px) or ((orientation: portrait) and (max-width: 1000px))) {
-        .fp3d-panel-open :is(.fp3d-find-btn, .fp3d-find, .fp3d-thumbs, .fp3d-legend, .fp3d-stats, .fp3d-scenes) {
+        .hs3d-panel-open :is(.hs3d-find-btn, .hs3d-find, .hs3d-thumbs, .hs3d-legend, .hs3d-stats, .hs3d-scenes) {
           display: none;
         }
       }
       @media (pointer: coarse) {
-        .fp3d-find-close {
+        .hs3d-find-close {
           width: 40px;
           height: 40px;
           right: 1px;
           bottom: 1px;
         }
-        .fp3d-dev {
+        .hs3d-dev {
           padding: 6px;
         }
-        .fp3d-pin {
+        .hs3d-pin {
           padding: 8px 12px;
         }
       }
-      .fp3d-dev-full .fp3d-dev-text {
+      .hs3d-dev-full .hs3d-dev-text {
         display: inline;
       }
-      .fp3d-dev-name:empty {
+      .hs3d-dev-name:empty {
         display: none;
       }
-      .fp3d-dev-name {
+      .hs3d-dev-name {
         position: absolute;
         top: calc(100% + 3px);
         left: 50%;
@@ -9340,68 +9340,68 @@ export class Fp3dView3d extends LitElement {
         font-size: 10.5px;
         font-weight: 600;
         line-height: 1.35;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: rgba(10, 16, 32, 0.72);
         pointer-events: none;
       }
-      .fp3d-dev-sel {
-        outline: 2px solid var(--fp3d-accent);
+      .hs3d-dev-sel {
+        outline: 2px solid var(--hs3d-accent);
         outline-offset: 2px;
       }
-      .fp3d-dev-on {
+      .hs3d-dev-on {
         color: #2a1a00;
         border-color: transparent;
-        background: var(--fp3d-glow, var(--fp3d-warm));
-        box-shadow: 0 0 16px var(--fp3d-glow, var(--fp3d-warm));
+        background: var(--hs3d-glow, var(--hs3d-warm));
+        box-shadow: 0 0 16px var(--hs3d-glow, var(--hs3d-warm));
       }
-      .fp3d-dev-on .fp3d-dev-icon {
+      .hs3d-dev-on .hs3d-dev-icon {
         background: rgba(255, 255, 255, 0.28);
       }
-      .fp3d-dev-on .fp3d-dev-text {
+      .hs3d-dev-on .hs3d-dev-text {
         color: #2a1a00;
       }
-      .fp3d-dev-na {
+      .hs3d-dev-na {
         opacity: 0.45;
       }
-      .fp3d-dev-dim {
+      .hs3d-dev-dim {
         opacity: 0.35;
       }
-      .fp3d-dev[hidden],
-      .fp3d-pin[hidden] {
+      .hs3d-dev[hidden],
+      .hs3d-pin[hidden] {
         display: none;
       }
-      .fp3d-pin-active {
-        background: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
+      .hs3d-pin-active {
+        background: var(--hs3d-accent);
+        color: var(--hs3d-accent-text);
         border-color: transparent;
         box-shadow: 0 0 18px rgba(55, 224, 255, 0.45);
       }
-      .fp3d-stats b {
-        color: var(--fp3d-accent);
+      .hs3d-stats b {
+        color: var(--hs3d-accent);
         font-weight: 700;
       }
-      .fp3d-stats {
+      .hs3d-stats {
         padding: 4px 9px;
         border-radius: 8px;
-        background: var(--fp3d-chrome);
+        background: var(--hs3d-chrome);
         position: absolute;
         right: 10px;
-        bottom: calc(8px + var(--fp3d-bottom-inset, 0px));
+        bottom: calc(8px + var(--hs3d-bottom-inset, 0px));
         font-size: 11.5px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-variant-numeric: tabular-nums;
         pointer-events: none;
       }
-      .fp3d-error {
+      .hs3d-error {
         position: absolute;
         inset: auto 16px 16px;
-        color: var(--fp3d-danger);
+        color: var(--hs3d-danger);
       }
     `,
   ];
 }
 
-if (!customElements.get("fp3d-view3d")) customElements.define("fp3d-view3d", Fp3dView3d);
+if (!customElements.get("hs3d-view3d")) customElements.define("hs3d-view3d", Fp3dView3d);
 
 /** Power as "850 W" or "1,2 kW". */
 /** A water_heater entity on a pack's heater: "Eco · 48 °C" and whether it is on (not off or gone), #645. */
@@ -9434,9 +9434,9 @@ function markerHeight(f: Furniture): number {
 }
 
 /** Where a style set from outside (an action, a voice command) is kept on this device. */
-const STYLE_OVERRIDE_KEY = "neonplan3d.style_override";
+const STYLE_OVERRIDE_KEY = "homestudio.style_override";
 
-const MODULE_FULL_KEY = "neonplan3d.module_full";
+const MODULE_FULL_KEY = "homestudio.module_full";
 
 function readModuleFull(): string[] {
   try {

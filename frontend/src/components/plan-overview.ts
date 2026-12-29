@@ -34,28 +34,28 @@ export class Fp3dPlanOverview extends LitElement {
 
   protected render() {
     const unit = String(this.hass?.config?.unit_system?.temperature ?? "°C");
-    return html`<div class="fp3d-po-veil" @click=${(e: Event) => e.target === e.currentTarget && this.fire("close")}>
-      <section class="fp3d-po" role="dialog" aria-label=${this.t("plan_all")}>
+    return html`<div class="hs3d-po-veil" @click=${(e: Event) => e.target === e.currentTarget && this.fire("close")}>
+      <section class="hs3d-po" role="dialog" aria-label=${this.t("plan_all")}>
         <header>
           <h2>${this.t("plan_all")}</h2>
-          <button class="fp3d-btn" aria-label=${this.t("close")} @click=${() => this.fire("close")}>✕</button>
+          <button class="hs3d-btn" aria-label=${this.t("close")} @click=${() => this.fire("close")}>✕</button>
         </header>
-        <div class="fp3d-po-grid">
+        <div class="hs3d-po-grid">
           ${this.plans.map((p) => {
             const b = this.buildings.get(p.id);
             const s = b && this.hass ? planSummary(this.hass, b) : null;
-            return html`<button class="fp3d-po-tile ${s?.alerts.length ? "fp3d-po-alert" : ""} ${p.id === this.current ? "fp3d-po-current" : ""}" @click=${() => this.fire("plan-pick", { plan: p.id })}>
-              <span class="fp3d-po-head"><span class="fp3d-po-icon">${planIcon(p)}</span><strong>${planLabel(this.hass, this.plans, p.id)}</strong></span>
+            return html`<button class="hs3d-po-tile ${s?.alerts.length ? "hs3d-po-alert" : ""} ${p.id === this.current ? "hs3d-po-current" : ""}" @click=${() => this.fire("plan-pick", { plan: p.id })}>
+              <span class="hs3d-po-head"><span class="hs3d-po-icon">${planIcon(p)}</span><strong>${planLabel(this.hass, this.plans, p.id)}</strong></span>
               ${s
-                ? html`<span class="fp3d-po-facts">
+                ? html`<span class="hs3d-po-facts">
                       <span>${this.t(s.rooms === 1 ? "floor_rooms_one" : "floor_rooms", { n: s.rooms })}</span>
                       <span title=${this.t("plan_lights_on")}>💡 ${s.lightsOn}</span>
                       ${s.open ? html`<span title=${this.t("plan_open_now")}>${this.t("plan_open_n", { n: s.open })}</span>` : nothing}
                       ${s.playing ? html`<span>♪ ${s.playing}</span>` : nothing}
                       ${s.temp !== null ? html`<span>🌡 ${formatNumber(this.hass, s.temp, 1)} ${unit}</span>` : nothing}
                     </span>
-                    ${s.alerts.slice(0, 3).map((a) => html`<span class="fp3d-po-warn">⚠ ${alertText(this.hass, b!, a)}</span>`)}`
-                : html`<span class="fp3d-po-facts">…</span>`}
+                    ${s.alerts.slice(0, 3).map((a) => html`<span class="hs3d-po-warn">⚠ ${alertText(this.hass, b!, a)}</span>`)}`
+                : html`<span class="hs3d-po-facts">…</span>`}
             </button>`;
           })}
         </div>
@@ -67,7 +67,7 @@ export class Fp3dPlanOverview extends LitElement {
     tokens,
     controls,
     css`
-      .fp3d-po-veil {
+      .hs3d-po-veil {
         position: fixed;
         inset: 0;
         z-index: 30;
@@ -76,14 +76,14 @@ export class Fp3dPlanOverview extends LitElement {
         padding: 16px;
         background: rgba(0, 0, 0, 0.55);
       }
-      .fp3d-po {
+      .hs3d-po {
         width: min(920px, 100%);
         max-height: 90vh;
         overflow: auto;
         padding: 16px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 16px;
-        background: var(--fp3d-chrome-solid);
+        background: var(--hs3d-chrome-solid);
       }
       header {
         display: flex;
@@ -93,55 +93,55 @@ export class Fp3dPlanOverview extends LitElement {
       }
       h2 {
         margin: 0;
-        font-family: var(--fp3d-title-font);
+        font-family: var(--hs3d-title-font);
         font-size: 20px;
       }
-      .fp3d-po-grid {
+      .hs3d-po-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
         gap: 12px;
       }
-      .fp3d-po-tile {
+      .hs3d-po-tile {
         display: grid;
         align-content: start;
         gap: 8px;
         min-height: 120px;
         padding: 14px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 14px;
         background: rgba(255, 255, 255, 0.03);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font: inherit;
         text-align: left;
         cursor: pointer;
       }
-      .fp3d-po-tile:hover,
-      .fp3d-po-current {
-        border-color: var(--fp3d-accent);
-        box-shadow: 0 0 18px -6px var(--fp3d-accent);
+      .hs3d-po-tile:hover,
+      .hs3d-po-current {
+        border-color: var(--hs3d-accent);
+        box-shadow: 0 0 18px -6px var(--hs3d-accent);
       }
-      .fp3d-po-alert {
-        border-color: var(--fp3d-alert, #ff4d6d);
-        box-shadow: 0 0 20px -6px var(--fp3d-alert, #ff4d6d);
+      .hs3d-po-alert {
+        border-color: var(--hs3d-alert, #ff4d6d);
+        box-shadow: 0 0 20px -6px var(--hs3d-alert, #ff4d6d);
       }
-      .fp3d-po-head {
+      .hs3d-po-head {
         display: flex;
         align-items: center;
         gap: 8px;
         font-size: 16px;
       }
-      .fp3d-po-icon {
+      .hs3d-po-icon {
         font-size: 24px;
       }
-      .fp3d-po-facts {
+      .hs3d-po-facts {
         display: flex;
         flex-wrap: wrap;
         gap: 6px 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-size: 13px;
       }
-      .fp3d-po-warn {
-        color: var(--fp3d-alert, #ff4d6d);
+      .hs3d-po-warn {
+        color: var(--hs3d-alert, #ff4d6d);
         font-size: 13px;
         font-weight: 600;
       }
@@ -149,4 +149,4 @@ export class Fp3dPlanOverview extends LitElement {
   ];
 }
 
-if (!customElements.get("fp3d-plan-overview")) customElements.define("fp3d-plan-overview", Fp3dPlanOverview);
+if (!customElements.get("hs3d-plan-overview")) customElements.define("hs3d-plan-overview", Fp3dPlanOverview);

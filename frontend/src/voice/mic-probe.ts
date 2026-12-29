@@ -1,4 +1,4 @@
-// Microphone probe ("?fp3d_mic=1" in the address): does talking to NeonPlan work on this device? It checks step by step
+// Microphone probe ("?hs3d_mic=1" in the address): does talking to NeonPlan work on this device? It checks step by step
 // what a wall tablet needs – a secure page, the microphone, a level, Home Assistant's Assist with speech to text –
 // records one sentence, lets Assist write it down and shows which room NeonPlan would open for it. Nothing is
 // switched: the pipeline ends after speech to text.
@@ -304,4 +304,4 @@ export class MicProbe extends LitElement {
   `;
 }
 
-if (!customElements.get("fp3d-mic-probe")) customElements.define("fp3d-mic-probe", MicProbe);
+if (!customElements.get("hs3d-mic-probe")) customElements.define("hs3d-mic-probe", MicProbe);

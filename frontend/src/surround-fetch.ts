@@ -1,5 +1,5 @@
 // Fetching the neighbourhood from OpenStreetMap (see surroundings.ts): the Overpass query, reading its answer into
-// map metres, and asking the public servers again when they are busy. A bundle of its own (neonplan3d-osm.js) that
+// map metres, and asking the public servers again when they are busy. A bundle of its own (homestudio-osm.js) that
 // only loads when an admin fetches the map. Map data © OpenStreetMap contributors, under the Open Database Licence.
 
 export { placeUnderPlan } from "./surround-align.ts";
