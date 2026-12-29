@@ -9,6 +9,8 @@ import type { NowMode } from "./components/now-list.ts";
 import "./components/phone-shell.ts";
 import type { Fp3dPhoneShell } from "./components/phone-shell.ts";
 import type { NavMoreItem } from "./components/phone-nav.ts";
+import { loadHeatEditor } from "./load-heat-editor.ts";
+import type { SiteThermalPipe } from "./thermal-model.ts";
 import { loadEditor } from "./load-editor.ts";
 import "./components/plan-overview.ts";
 import "./components/plan-picker.ts";
@@ -32,14 +34,14 @@ import { setCustomStyles } from "./looks.ts";
 import { keepInRoom, snapToWall } from "./geometry/snap.ts";
 import { furnitureName } from "./furniture-names.ts";
 import { confirmEntities, defaultHeight, entityName, kindOf } from "./devices.ts";
-import { canLift, zonesOf, type LampMount } from "./model.ts";
+import { normalizeBuilding, canLift, zonesOf, type LampMount } from "./model.ts";
 import { mountBase, packsVersion } from "./packs.ts";
 import { hasFeature, labOn, registerUrl, released, UNRELEASED } from "./features.ts";
 import { mountLocateLab } from "./locate-lab.ts";
 import { directorOnHere } from "./director.ts";
 import { loadVoice, micProbeDone, screenName, voiceOnHere } from "./load-voice.ts";
 import type { ClockPos } from "./card-config.ts";
-import { getLicense, MAIN_PLAN, unseenOffers, unseenUpdates } from "./api.ts";
+import { fetchBuilding, saveBuilding, getLicense, MAIN_PLAN, unseenOffers, unseenUpdates } from "./api.ts";
 import { markPrintSeen, printDot, printSeen } from "./print.ts";
 import { TimeTravel } from "./load-timetravel.ts";
 import type { HistorySpec } from "./timetravel/types.ts";
@@ -49,7 +51,7 @@ import type { FloorStack, Quality, WallMode } from "./viewer/viewer3d.ts";
 /** The corners of the clock, as arrows in the view menu (the full name is the button's title). */
 const CLOCK_ARROW: Record<Exclude<ClockPos, "off">, string> = { tl: "↖", tr: "↗", bl: "↙", br: "↘" };
 
-type Mode = "view" | "editor" | "extensions" | "dashboard";
+type Mode = "view" | "editor" | "extensions" | "dashboard" | "heat";
 
 /** View preferences belong to the device (a wall tablet wants other settings than a desktop). */
 const prefs = {
@@ -134,6 +136,9 @@ export class Floorplan3dPanel extends LitElement {
   declare route: unknown;
   declare panel: unknown;
   private declare _mode: Mode;
+  private heatEditorReady = false;
+  private heatEditorError = "";
+  private heatSaving = false;
   /** Shop offers not seen yet (a dot on the extensions tab). */
   private declare _newOffers: number;
   /** Supporters who have not opened the extensions page since NeonPlan Print came: a "new" dot on its tab. */
@@ -342,13 +347,66 @@ export class Floorplan3dPanel extends LitElement {
 
   private setMode(mode: Mode): void {
     if (mode === this._mode) return;
+    if (this._mode === "heat") {
+      const editor = this.renderRoot.querySelector("homestudio-heat-site") as (HTMLElement & {hasUnsavedChanges?:boolean;busy?:boolean}) | null;
+      if (this.heatSaving || editor?.busy) return;
+      if (editor?.hasUnsavedChanges && !window.confirm("Ungespeicherte Leitung verwerfen?")) return;
+    }
     if (this._mode === "dashboard" && (this.shadowRoot?.querySelector("homestudio-dashboard-editor") as (HTMLElement & {hasUnsavedChanges?:boolean}) | null)?.hasUnsavedChanges &&
         !window.confirm("Ungespeicherte Dashboard-Änderungen verwerfen?")) return;
     this.tt.stop();
-    if (mode === "view") void this.data.flush();
+    if (mode === "view" || mode === "heat") void this.data.flush();
     this._mode = mode;
     if (mode === "extensions") this.printOpened();
-    if (mode !== "dashboard") countView(mode);
+    if (mode === "heat") this.beginHeatEditor();
+    else if (mode !== "dashboard") countView(mode);
+  }
+
+  private beginHeatEditor = (): void => {
+    this.heatEditorError = "";
+    void loadHeatEditor().then(() => {
+      this.heatEditorReady = true;
+      this.requestUpdate();
+    }, error => {
+      this.heatEditorError = String(error?.message ?? error);
+      this.requestUpdate();
+    });
+    this.requestUpdate();
+  };
+
+  private saveHeatNetwork = async (next: SiteThermalPipe[], old: SiteThermalPipe[]): Promise<void> => {
+    if (!this.isAdmin || this.heatSaving || this._mode !== "heat") throw Error("Speichern derzeit nicht möglich.");
+    const hass = this.hass;
+    this.heatSaving = true;
+    try {
+      await this.data.flush();
+      if (this.data.saveState === "error" || this.data.draft) throw Error("Bitte zuerst die ungespeicherten Gebäudeänderungen prüfen.");
+      const module = await loadHeatEditor();
+      await module.hsHeatWrite({
+        read: () => fetchBuilding(hass, MAIN_PLAN),
+        write: (updated, revision) => saveBuilding(hass, updated, MAIN_PLAN, revision),
+        old, next,
+        refresh: async building => {
+          if (this.data.planId === MAIN_PLAN) await this.data.refresh();
+          else {
+            this.watch.others = new Map(this.watch.others).set(MAIN_PLAN, normalizeBuilding(building));
+            this.requestUpdate();
+          }
+        },
+      });
+    } finally {
+      this.heatSaving = false;
+    }
+  };
+
+  private openHeatingBuilding = (plan: string): void => {
+    this.setMode("editor");
+    if (this._mode === "editor") this.pickPlan(plan);
+  };
+
+  private renderHeatEditor() {
+    if (!this.heatEditorReady) return html`<p class="hs3d-message">${this.heatEditorError ? html`${this.heatEditorError} <button @click=${this.beginHeatEditor}>Erneut versuchen</button>` : "Wärmestudio lädt …"}</p>`;
+    return html`<homestudio-heat-site .hass=${this.hass} .plans=${this.data.plans} .buildings=${this.planBuildings()} .site=${this.siteBuilding()} .saveNetwork=${this.saveHeatNetwork} .openBuilding=${this.openHeatingBuilding}></homestudio-heat-site>`;
   }
 
   private onRoomTap(e: CustomEvent<{ floorId: string; roomId: string | null }>): void {
@@ -672,6 +730,8 @@ export class Floorplan3dPanel extends LitElement {
 
   /** To the property view: the buildings together, from above. */
   private showSite(): void {
+    this.setMode("view");
+    if (this._mode !== "view") return;
     if (this.tt.active) this.tt.stop();
     this._site = true;
     this._floorId = null;
@@ -703,6 +763,7 @@ export class Floorplan3dPanel extends LitElement {
 
   /** Show another floor plan: its edits are saved first, the view starts in its house view. */
   private pickPlan(plan: string): void {
+    if (this.heatSaving) return;
     if (this._site) {
       this._site = false;
       this._floorId = null;
@@ -878,6 +939,7 @@ export class Floorplan3dPanel extends LitElement {
             ? html`<div class="hs3d-seg" role="tablist">
                 <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>${this.t("view")}</button>
                 <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>${this.t("editor")}</button>
+                <button role="tab" aria-pressed=${this._mode === "heat"} @click=${() => this.setMode("heat")}>Wärme</button>
                 <button role="tab" aria-pressed=${this._mode === "dashboard"} @click=${() => this.setMode("dashboard")}>Dashboard</button>
                 <button role="tab" class="hs3d-tab-ext" aria-pressed=${this._mode === "extensions"} @click=${() => this.setMode("extensions")}>
                   ✦ ${this.t("ext_tab")}${this._readyPacks
@@ -1104,7 +1166,7 @@ export class Floorplan3dPanel extends LitElement {
         ${this._clean && this._mode === "view" ? nothing : this.renderNotices()}
         ${this.data.error && !b ? html`<p class="hs3d-message">${this.t("load_error")}: ${this.data.error}</p>` : nothing}
         ${!b && !this.data.error ? html`<p class="hs3d-message">${this.t("loading")}</p>` : nothing}
-        ${this._mode === "dashboard" && this.isAdmin ? html`<homestudio-dashboard-editor .hass=${this.hass} .editing=${true}></homestudio-dashboard-editor>` : b
+        ${this._mode === "dashboard" && this.isAdmin ? html`<homestudio-dashboard-editor .hass=${this.hass} .editing=${true}></homestudio-dashboard-editor>` : this._mode === "heat" && this.isAdmin ? this.renderHeatEditor() : b
           ? this._mode === "editor" && this.isAdmin
             ? this.renderEditor(b)
             : this._mode === "extensions" && this.isAdmin

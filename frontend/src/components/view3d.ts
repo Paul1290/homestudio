@@ -135,6 +135,7 @@ import { OSM_COPYRIGHT } from "../surroundings.ts";
 import { coverPositionable, lightAbilities } from "./quick-menu.ts";
 import "./quick-menu.ts";
 import { load3d } from "../load3d.ts";
+import { hasThermal, thermalEntities, loadThermal, type ThermalMode } from "../load-thermal.ts";
 import { loadFun } from "../load-fun.ts";
 import { loadWalk } from "../load-walk.ts";
 import { detectionKind, scaleGlow, buildMarkers, cameraMotionSensors, openMoreInfo, setCameraSensors, stateText, toggleEntity } from "../markers.ts";
@@ -312,6 +313,7 @@ export class Fp3dView3d extends LitElement {
     weather: { type: Boolean },
     sunFx: { attribute: false },
     weatherEntityId: { attribute: false },
+    thermalMode: { attribute: false },
     studioWeather: { attribute: false },
     studioTransparent: { attribute: false },
     studioStartFloor: { attribute: false },
@@ -495,6 +497,8 @@ export class Fp3dView3d extends LitElement {
   declare sunFx: boolean;
   /** The weather entity to use (null: the first one). */
   declare weatherEntityId: string | null;
+  declare thermalMode: ThermalMode;
+  private thermalPending = new WeakSet<FloorplanViewer>();
   declare studioWeather: boolean;
   declare studioTransparent: boolean;
   declare studioStartFloor: string | null;
@@ -818,6 +822,7 @@ export class Fp3dView3d extends LitElement {
     this.sunFx = true;
     this.weatherEntityId = null;
     this.studioWeather = false;
+    this.thermalMode = "normal";
     this.studioTransparent = false;
     this.studioStartFloor = null;
     this._flash = false;
@@ -1245,6 +1250,7 @@ export class Fp3dView3d extends LitElement {
     if (changed.has("building") || changed.has("packs") || changed.has("petsOn")) void this.syncPets();
     if (changed.has("building") || changed.has("packs") || changed.has("ghostOn")) void this.syncGhost();
     if (changed.has("studioTransparent")) v.setStudioTransparent(this.studioTransparent);
+    if (changed.has("thermalMode")) this.syncDevices(true);
     if ((changed.has("startView") && changed.get("startView") !== undefined) || changed.has("studioStartFloor")) {
       v.setStartView(this.startViewOf(), this.studioStartFloor);
       if (this.atStart() || this.studioStartFloor === this.floorId) v.resetView();
@@ -1318,6 +1324,19 @@ export class Fp3dView3d extends LitElement {
    * when a watched entity changed (or the building). Openings are matched with entities again when
    * the building or the entity registry changes.
    */
+  private syncThermal(v: FloorplanViewer, b: Building, states: HomeAssistant["states"]): void {
+    if(v.thermalHooks){v.thermalHooks.update(states,this.thermalMode);return;}
+    if(!hasThermal(b)||this.thermalMode==="off"||this.thermalPending.has(v))return;
+    this.thermalPending.add(v);
+    void loadThermal(v).then(hooks=>{
+      if(this.viewer!==v||!this.isConnected)return;
+      v.thermalHooks=hooks;
+      hooks.sync();
+      hooks.update(this.hass?.states??{},this.thermalMode);
+    }).catch(error=>console.error("HomeStudio: Wärmedarstellung konnte nicht geladen werden",error))
+      .finally(()=>this.thermalPending.delete(v));
+  }
+
   private syncDevices(force: boolean, timed = false): void {
     const v = this.viewer;
     // pieces hidden by their condition have no light or pin either
@@ -1338,6 +1357,7 @@ export class Fp3dView3d extends LitElement {
         warnings: this.alertSrc ? alertEntities(this.alertSrc) : [],
         weatherEntityId: this.weatherEntityId,
       });
+      this.watched = [...new Set([...this.watched,...thermalEntities(b)])];
       if (anyModule()) this.watched = [...new Set([...this.watched, ...moduleWatched(this.sceneHost(hass, b))])];
       // the helper that picks the style: its change alone redraws the house (#1170)
       const styleHelper = this.styleEntity || b.settings.style_entity;
@@ -1834,6 +1854,7 @@ export class Fp3dView3d extends LitElement {
     this.watchWinter(winter);
     v.setFlows(this.dimmed ? energyFlows : [...energyFlows, ...pool.flows, ...lineFlows(lines), ...(b.energy.ventilation_flows ? ventilationFlows(b.floors, hass.states, this.roomId) : [])]);
     v.setPipes(pool.tubes);
+    this.syncThermal(v,b,hass.states);
     v.setPatches([
       ...this.scene.filter((p): p is Extract<ScenePiece, { kind: "patch" }> => p.kind === "patch").map((p) => ({ floorId: p.floorId, points: p.points, y: p.y, color: p.color, opacity: this.dimmed ? p.opacity * 0.4 : p.opacity, ...(p.glow ? { glow: true } : {}) })),
       ...lawnSnow(b, snow),

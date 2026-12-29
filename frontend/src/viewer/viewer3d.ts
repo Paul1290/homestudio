@@ -6,7 +6,7 @@
 // animated independently.
 
 import type { HassEntity } from "../types.ts";
-import { AdditiveBlending, CustomBlending, DstColorFactor, OneMinusDstColorFactor, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, RingGeometry, Fog, CircleGeometry, Box3, CanvasTexture, ClampToEdgeWrapping, Color, BackSide, DoubleSide, FrontSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MultiplyBlending, OrthographicCamera, PerspectiveCamera, Points, PointsMaterial, PlaneGeometry, Raycaster, RepeatWrapping, Scene, SRGBColorSpace, TextureLoader, type Texture, Float32BufferAttribute, Uint32BufferAttribute, DynamicDrawUsage, BufferGeometry as Geometry, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, type Material, BufferGeometry } from "three";
+import { Sprite, SpriteMaterial, AdditiveBlending, CustomBlending, DstColorFactor, OneMinusDstColorFactor, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, RingGeometry, Fog, CircleGeometry, Box3, CanvasTexture, ClampToEdgeWrapping, Color, BackSide, DoubleSide, FrontSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MultiplyBlending, OrthographicCamera, PerspectiveCamera, Points, PointsMaterial, PlaneGeometry, Raycaster, RepeatWrapping, Scene, SRGBColorSpace, TextureLoader, type Texture, Float32BufferAttribute, Uint32BufferAttribute, DynamicDrawUsage, BufferGeometry as Geometry, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, type Material, BufferGeometry } from "three";
 import type { Building, Floor, Furniture, Room, StartView, Vec2 } from "../model.ts";
 import { markLit, recolorLamps, SHADE_SENTINEL, shadeFactors } from "./lamp-colors.ts";
 import { centroid, GANG_TYPES, labelPoint, gateSpans, outdoorSurface, outdoorTopAt, outdoorZones, pointInPolygon, openingStyle, setTerrain, WALL_LAMP_Y, zonesOf } from "../model.ts";
@@ -30,6 +30,13 @@ export type { WalkState } from "./walk.ts"; // walking geometry and camera load 
 /** three.js classes lent to the fun packs' bundle (so it carries no copy of three.js). */
 export const funLib = { Group, Mesh, MeshBasicMaterial, CanvasTexture, Color, PlaneGeometry, BufferGeometry: Geometry, Float32BufferAttribute, DoubleSide };
 
+export const thermalLib = {...funLib,Vector3,Sprite,SpriteMaterial,SRGBColorSpace,Raycaster};
+export interface ThermalHooks {
+  clear(): void;
+  sync(): void;
+  update(states: Record<string,unknown>,mode: "normal"|"focus"|"off"): void;
+  step(now:number,dt:number): boolean;
+}
 export type { PipeTube };
 import { groundUnder, isCooktopZone, mountBase, packItem, packMotion, packSpinAxis, setPacks, type FurniturePack } from "../packs.ts";
 import { withVehicles } from "../parking.ts";
@@ -690,6 +697,8 @@ export class FloorplanViewer {
   private solarLevels = new Map<string, number>();
   private solarActive = false;
   private roofO = 0;
+  thermalMode: "normal"|"focus"|"off" = "normal";
+  thermalHooks: ThermalHooks | null = null;
   /** The roof stays put while the camera comes close (no lift, no fade): the editor's roof tool, or a choice of the viewer. */
   private keepRoof = false;
   private hideRoof = false;
@@ -2824,6 +2833,7 @@ export class FloorplanViewer {
   }
 
   private clear(): void {
+    this.thermalHooks?.clear();
     // robots share one geometry: keep them out of the floor groups while those are disposed
     for (const r of this.robots.values()) r.group.removeFromParent();
     for (const f of this.fans.values()) f.group.removeFromParent();
@@ -3464,6 +3474,7 @@ export class FloorplanViewer {
       });
     }
     this.floorMap = new Map(this.floors.map((f) => [f.floor.id, f]));
+    this.thermalHooks?.sync();
     for (const fv of this.floors) {
       this.buildFridges(fv);
       this.buildPipes(fv);
@@ -3790,44 +3801,45 @@ export class FloorplanViewer {
     fv.group.position.y = fv.floor.elevation + fv.y;
     fv.group.visible = fv.o > 0.02;
     // a multiply layer cannot fade, so it goes with the first step; the tablet level leaves it out
-    fv.shadowMesh.visible = fv.o > 0.98 && !this.lowQuality;
+    fv.shadowMesh.visible = fv.o > 0.98 && !this.lowQuality && this.thermalMode !== "focus";
     if (Math.abs(fv.appliedO - fv.o) < 1e-3) return;
     fv.appliedO = fv.o;
     const m = fv.materials;
-    const solid = fv.o > 0.999;
+    const opacity = fv.o * (this.thermalMode === "focus" ? .19 : 1);
+    const solid = opacity > 0.999;
     for (const mat of [m.floor, m.wall, m.frames, m.blinds, m.lamps]) {
       if (mat.transparent === solid) {
         mat.transparent = !solid;
         mat.depthWrite = solid;
         mat.needsUpdate = true;
       }
-      mat.opacity = fv.o;
+      mat.opacity = opacity;
     }
-    m.pattern.opacity = fv.o;
-    m.glow.opacity = fv.o;
-    m.lines.opacity = fv.o * (this.style.id.startsWith("studio_") ? 0.30 : 1);
+    m.pattern.opacity = opacity;
+    m.glow.opacity = opacity;
+    m.lines.opacity = opacity * (this.style.id.startsWith("studio_") ? 0.30 : 1);
     // a natural style's glass is a light tint (glassLook): fading keeps its own opacity (#1081)
-    m.glass.opacity = fv.o * glassOpacity(m.glass);
-    m.glassWall.opacity = fv.o;
-    m.flow.opacity = fv.o;
-    m.solarLive.opacity = fv.o;
-    m.lamps.opacity = fv.o;
-    m.halos.opacity = fv.o;
-    m.cones.opacity = fv.o;
-    m.screens.opacity = fv.o;
+    m.glass.opacity = opacity * glassOpacity(m.glass);
+    m.glassWall.opacity = opacity;
+    m.flow.opacity = opacity;
+    m.solarLive.opacity = opacity;
+    m.lamps.opacity = opacity;
+    m.halos.opacity = opacity;
+    m.cones.opacity = opacity;
+    m.screens.opacity = opacity;
     for (const mat of [m.earth, m.earthWell]) {
       if (mat.transparent === solid) {
         mat.transparent = !solid;
         mat.depthWrite = solid;
         mat.needsUpdate = true;
       }
-      mat.opacity = fv.o;
+      mat.opacity = opacity;
     }
-    m.earthLines.opacity = fv.o;
+    m.earthLines.opacity = opacity;
     for (const pic of fv.screenPics.values()) {
       const mat = pic.mesh.material as MeshBasicMaterial;
-      mat.transparent = fv.o < 0.999;
-      mat.opacity = fv.o;
+      mat.transparent = opacity < 0.999;
+      mat.opacity = opacity;
     }
   }
 
@@ -6260,7 +6272,8 @@ export class FloorplanViewer {
     const robotsMoving = this.stepRobots(now);
     const fansTurning = this.stepFans(now);
     const liveMoving = this.stepLive(now);
-    const weatherMoving = this.stepWeather(now);
+    const thermalMoving = this.thermalHooks?.step(now,dt);
+    const weatherMoving = this.stepWeather(now) || thermalMoving;
     const moving = cameraMoving || floorsMoving || openingsMoving || flashing || roofMoving || morphMoving;
     const busy: string[] = [];
     // a finger or the mouse turning the view draws frames too, though no inertia runs yet

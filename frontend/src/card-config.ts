@@ -153,6 +153,7 @@ export interface CardConfig {
   motion_trail?: boolean;
   /** Weather outside the house: rain, snow, fog, clouds, sun and moon (default on). */
   /** Dashboard's internal camera and background options; standard cards are unchanged. */
+  thermal_mode?: "normal"|"focus"|"off";
   studio_overview?: boolean;
   studio_transparent?: boolean;
   studio_weather?: boolean;

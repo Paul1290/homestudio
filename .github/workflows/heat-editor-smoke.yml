@@ -13,6 +13,13 @@ on:
       - frontend/src/load-dashboard.ts
       - frontend/src/dashboard-entry.js
       - frontend/src/site-thermal-geometry.ts
+      - frontend/src/site-thermal-editor.js
+      - frontend/src/load-heat-editor.ts
+      - frontend/src/load-thermal.ts
+      - frontend/src/viewer/thermal-*.js
+      - frontend/src/viewer/viewer3d.ts
+      - frontend/src/components/view3d.ts
+      - frontend/src/panel.ts
       - frontend/build.mjs
       - frontend/src/dashboard-layout.ts
       - frontend/sync-dashboard-runtime.mjs

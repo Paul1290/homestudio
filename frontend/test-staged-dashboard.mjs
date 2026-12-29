@@ -31,7 +31,24 @@ try {
       {id:"home",title:"Home",presentation:"free",widgets:[{id:"clock",kind:"clock",title:"Uhr",bounds:{x:5,y:5,width:30,height:20}}]},
       {id:"house",title:"Haus",presentation:"overview",widgets:[{id:"house",kind:"building",planId:"main",title:"Haus",bounds:{x:0,y:0,width:100,height:100},view:{quality:"low",theme:"studio_atelier",weather:false}}]}
     ]};
-    window.hass={...original,user:{...original.user,is_admin:true},callWS:async msg=>msg.type==="homestudio/dashboard/get"?{revision:1,layout}:original.callWS(msg)};
+    window.hass={...original,user:{...original.user,is_admin:true},states:{...original.states,
+      "sensor.test_tank":{entity_id:"sensor.test_tank",state:"62",attributes:{unit_of_measurement:"°C"}},
+      "switch.test_pump":{entity_id:"switch.test_pump",state:"on",attributes:{}}
+    },callWS:async msg=>{
+      if(msg.type==="homestudio/dashboard/get")return {revision:1,layout};
+      if(msg.type==="homestudio/building/save"){
+        window.savedNetwork=structuredClone(msg.building.settings.homestudio_site_thermal);window.savedBase=msg.base_revision;
+        return original.callWS(msg);
+      }
+      const result=await original.callWS(msg);
+      if(msg.type==="homestudio/building/get"&&result?.building){
+        const b=structuredClone(result.building),floor=b.floors[0],point=floor.rooms[0].points[0];
+        floor.thermal={tanks:[{id:"test_tank",name:"Test-Pufferspeicher",x:point[0]+1,y:0,z:point[1]+1,diameter:1,height:2,top:"sensor.test_tank",middle:"",bottom:"",ports:[{id:"supply",name:"Vorlauf",role:"supply",angle:90,height:80}]}],
+          pipes:[{id:"test_pipe",name:"Vorlauf",role:"supply",diameter:.05,entity:"switch.test_pump",points:[{x:point[0]+1,y:1,z:point[1]+1},{x:point[0]+3,y:1,z:point[1]+1}]}]};
+        return {...result,building:b};
+      }
+      return result;
+    }};
     document.body.replaceChildren();document.body.style.cssText="margin:0;height:100vh;width:100%";
     window.host=document.createElement("homestudio-dashboard-editor");
     host.hass=hass;host.editing=true;document.body.append(host);
@@ -52,6 +69,41 @@ try {
     return {rooms:ov.targets.filter(t=>t.kind==="room").length,project:ov.viewer.studioProject===ov.project,transparent:ov.viewer.studioTransparent,drawCalls:ov.viewer.renderer.info.render.calls};
   });
   assert.ok(result.rooms>0&&result.drawCalls>0&&result.project&&result.transparent,JSON.stringify(result));
-  assert.deepEqual(errors,[]);
+  await page.waitForFunction(()=>{
+    const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
+    const layers=viewer.thermalHooks?.layers;
+    return layers?.size&&[...layers.values()].some(l=>l.tanks[0]?.target[2]===62&&l.flows.length>0);
+  },{timeout:30000});
+  assert.equal(requested.filter(u=>u.includes("/homestudio-thermal.js?")).length,1);
+  const thermal=await page.evaluate(()=>{
+    const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
+    const layer=[...viewer.thermalHooks.layers.values()][0];
+    viewer.thermalHooks.update(hass.states,"off");
+    const hidden=!layer.group.visible;
+    viewer.thermalHooks.update(hass.states,"focus");
+    return {hidden,mode:viewer.thermalMode,flows:layer.flows.length,temperature:layer.tanks[0].target[2]};
+  });
+  assert.equal(thermal.hidden,true);assert.equal(thermal.mode,"focus");assert.equal(thermal.temperature,62);
+  assert.equal(requested.some(u=>u.includes("/homestudio-heat-editor.js?")),false);
+  await page.evaluate(()=>{host.remove();window.host=document.createElement("homestudio-panel");host.hass=hass;document.body.append(host);});
+  await page.waitForFunction(()=>host.data?.building&&host.data?.plans?.length>1);
+  await page.evaluate(()=>host.setMode("heat"));
+  await page.waitForFunction(()=>host.shadowRoot?.querySelector("homestudio-heat-site")?.ready);
+  assert.equal(requested.filter(u=>u.includes("/homestudio-heat-editor.js?")).length,1);
+  const heatResult=await page.evaluate(async()=>{
+    const ed=host.shadowRoot.querySelector("homestudio-heat-site");
+    await ed.updateComplete;
+    const c=ed.catalog,a=c.ports.find(p=>p.ref.plan==="main"),b=c.ports.find(p=>p.ref.plan!=="main");
+    if(!a||!b)throw Error("Missing ports for staged property heat editor");
+    ed.newPipe("supply");ed.choose("from",a.key);ed.choose("to",b.key);
+    await ed.updateComplete;
+    if(!ed.shadowRoot.querySelector("svg.map"))throw Error("Heat map missing");
+    const points=ed.draftPipe.points.length;
+    await ed.save();await ed.updateComplete;
+    return {points,saved:window.savedNetwork?.length,base:window.savedBase,message:ed._message};
+  });
+  assert.ok(heatResult.points>=2&&heatResult.saved===1&&Number.isFinite(heatResult.base)&&heatResult.message==="Leitung gespeichert.",JSON.stringify(heatResult));
+  console.log("Staged property heat editor and revision-checked save passed:",JSON.stringify(heatResult));
+  assert.deepEqual(errors,[]);console.log("Staged thermal model, flow and focus mode passed:",JSON.stringify(thermal));
   console.log("Staged lazy dashboard editor, live panel and 3D overview passed:",JSON.stringify(result));
 }finally{await browser.close();server.close();}

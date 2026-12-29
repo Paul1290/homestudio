@@ -103,12 +103,20 @@ branch is not published to HACS until the remaining gates pass.
 - Thermal model fields and property composition now preserve local tank/pipe
   positions, rotation, prefixed IDs and resolved cross-building connections.
   Tests check invisible buildings, real 3D pipe lengths and nonmutation.
-  The full thermal 3D renderer and editor still need migration; the source
-  candidate cannot replace the installable bundle until then.
+  The staged 3D renderer now includes the maintained thermal tank, pipe,
+  temperature badge, sensor, pump and flow implementation. The thermal code
+  and its primitive geometry load separately on demand (23.6 KiB); the
+  standard viewer stays under its 940 KiB limit (939.6 KiB). The staged
+  browser test exercises live temperature and flow, off and focus modes.
+- The existing property-level heat-network editor is now maintained in a
+  separate on-demand module (24.6 KiB), with the shared catalogue and
+  geometry. It checks the main plan's revision and lock before writing and
+  preserves unrelated plan settings. The editor does not load on dashboard
+  startup. The local in-building heat editor has not yet been ported.
 
 ## Still outstanding
 
-- Migrate the remaining thermal rendering/editor and historical 3D/editor
+- Migrate the remaining in-building thermal editor and historical 3D/editor
   features, including the dashboard's heat-specific controls. Verify the
   staged candidate against the entire existing browser regression suite.
 - Prove the full rebuilt main/editor/viewer bundles can replace the committed

@@ -657,6 +657,7 @@ export class Floorplan3dCard extends LitElement {
                 else clearTimeout(this.cleanTimer);
               }}
               .weather=${c?.weather !== false}
+              .thermalMode=${c?.thermal_mode ?? "normal"}
               .studioWeather=${c?.studio_weather === true}
               .studioTransparent=${c?.studio_transparent === true}
               .studioStartFloor=${c?.studio_start_floor ?? null}

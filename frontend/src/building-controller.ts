@@ -373,6 +373,12 @@ export class BuildingController implements ReactiveController {
     this.host.requestUpdate();
   }
 
+  /** Refresh after a revision-checked write by another editor. */
+  async refresh(): Promise<void> {
+    await this.flush();
+    if (!this.pending && !this.saving && this.saveState !== "error") await this.reload();
+  }
+
   private async reload(): Promise<void> {
     if (!this.hass) return;
     const plan = this.planId;
