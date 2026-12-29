@@ -2062,7 +2062,7 @@ export class FloorplanViewer {
     const cloud = w?.cloud ?? 0;
     const night = !sun || sun.elevation < -3;
     // by night the real sky draws the moon in its phase: no second, flat moon in 3D
-    if (!sun || !w || w.disc === false || cloud > 0.85 || (!night && sun.elevation < 1) || this.realSkyOn()) {
+    if (this.studioTransparent || !sun || !w || w.disc === false || cloud > 0.85 || (!night && sun.elevation < 1) || this.realSkyOn()) {
       this.skyDisc.visible = false;
       return;
     }
@@ -2576,12 +2576,26 @@ export class FloorplanViewer {
   }
 
   resetView(): void {
+    this.keepNext = false;
     this.fit(700);
   }
 
   /** The camera the house view opens with (null: fitted from the front left). */
-  setStartView(view: StartView | null): void {
+  private studioStartFloor: string | null = null;
+  private studioTransparent = false;
+  studioProject: (() => void) | null = null;
+
+  setStartView(view: StartView | null, floor: string | null = null): void {
     this.startView = view;
+    this.studioStartFloor = floor;
+  }
+  setStudioTransparent(on: boolean): void {
+    if (this.studioTransparent === on) return;
+    this.studioTransparent = on;
+    this.placeRealSky();
+    this.placeGround();
+    this.placeSky();
+    this.invalidate();
   }
 
   /**
@@ -2778,7 +2792,7 @@ export class FloorplanViewer {
 
   private realSkyOn(): boolean {
     const b = this.building;
-    return !!b && b.settings.sky !== false && !b.settings.backdrop?.kind && this.style.base !== "blueprint";
+    return !this.studioTransparent && !!b && b.settings.sky !== false && !b.settings.backdrop?.kind && this.style.base !== "blueprint";
   }
 
   private placeRealSky(): void {
@@ -4971,7 +4985,7 @@ export class FloorplanViewer {
     this.invalidate();
   }
 
-  private fit(duration: number): void {
+  private fit(duration: number, focusFloor = false): void {
     const box = new Box3();
     for (const fv of this.activeFloors()) {
       const y0 = fv.floor.elevation + fv.ty;
@@ -4999,9 +5013,9 @@ export class FloorplanViewer {
     // distance but looks from the same side, so the house never turns round when a floor is opened
     const house = this.floorId === null;
     // a floor may have a start view of its own (#182): it opens from that side and distance
-    const own = !house ? (this.floorMap.get(this.floorId!)?.floor.start_view ?? null) : null;
+    const own = !house ? (this.studioStartFloor === this.floorId && this.startView ? this.startView : this.floorMap.get(this.floorId!)?.floor.start_view ?? null) : null;
     const start = own ?? this.startView;
-    const useRadius = !!start && (house || !!own);
+    const useRadius = !focusFloor && !!start && (house || !!own);
     if (start && useRadius) this.controls.maxRadius = Math.max(this.controls.maxRadius, start.radius * 1.5);
     // the start view's framing (#206): the point it looks at, counted from the opened floor
     const at = useRadius ? start!.target : null;
@@ -5034,7 +5048,7 @@ export class FloorplanViewer {
       for (const bd of around.buildings) for (const [x, z] of bd.p) if (Math.hypot(x - mid.x, z - mid.z) < 50) box.expandByPoint(new Vector3(x, 0, z));
     }
     // the neon grid belongs to the neon looks: not under the light looks, nor under real materials
-    this.ground.visible = !box.isEmpty() && !this.lowQuality && this.theme !== "day" && !this.style.natural && !this.nearOn;
+    this.ground.visible = !this.studioTransparent && !box.isEmpty() && !this.lowQuality && this.theme !== "day" && !this.style.natural && !this.nearOn;
     if (box.isEmpty()) return;
     if (this.ground.visible && !this.groundTexture) {
       this.groundTexture = makeGroundTexture();
@@ -6286,6 +6300,7 @@ export class FloorplanViewer {
       this.labelsDirty = false;
       this.updateLabels();
       this.sky.viewChanged();
+      this.studioProject?.();
     }
     // everything that keeps drawing (also the energy flow, effects, robots) shows in the frame rate
     this.reportStats(now, busy);

@@ -2,6 +2,7 @@
 // building for the 3D view – each moved and turned to its place, its ids prefixed with its plan so nothing collides.
 // Floors at the same height are drawn as one (the garden house's ground floor beside the house's). Read only: a tap
 // on a room maps back to its plan and room.
+import { hsHeatCatalog, hsHeatResolve } from "./site-thermal-geometry.ts";
 import type { PlanSite } from "./api.ts";
 import type { Building, Floor, RoofSection, Vec2 } from "./model.ts";
 import { roofSectionsFromRooms, turnSectionAbout } from "./roof-sections.ts";
@@ -41,6 +42,16 @@ export function placeFloor(f: Floor, plan: string, site: PlanSite): Floor {
   return {
     ...f,
     id: id(f.id),
+    thermal: f.thermal ? {
+      tanks:f.thermal.tanks.map(t=>{
+        const [x,z]=mv([t.x,t.z]);
+        return {...t,id:id(t.id),x,z,rotation:((t.rotation??0)-site.rot+360)%360,ports:t.ports.map(port=>({...port}))};
+      }),
+      pipes:f.thermal.pipes.map(pipe=>({...pipe,id:id(pipe.id),points:pipe.points.map(point=>{
+        const [x,z]=mv([point.x,point.z]);
+        return {...point,x,z,port:point.port?id(point.port):undefined};
+      })})),
+    } : undefined,
     rooms: f.rooms.map((r) => ({ ...r, id: id(r.id), points: r.points.map(mv), start_view: null })),
     openings: f.openings.map((o) => ({ ...o, id: id(o.id), room_id: id(o.room_id), wall: o.wall ? id(o.wall) : o.wall })),
     furniture: f.furniture.map((m) => {
@@ -101,6 +112,7 @@ export function composeSite(main: Building, others: readonly SitePlan[]): Buildi
       same.rooms.push(...placed.rooms);
       same.openings.push(...placed.openings);
       same.furniture.push(...placed.furniture);
+      if(placed.thermal)same.thermal={tanks:[...(same.thermal?.tanks??[]),...placed.thermal.tanks],pipes:[...(same.thermal?.pipes??[]),...placed.thermal.pipes]};
       same.placements.push(...placed.placements);
       same.outdoor.push(...placed.outdoor);
       same.walls = [...(same.walls ?? []), ...(placed.walls ?? [])];
@@ -118,5 +130,5 @@ export function composeSite(main: Building, others: readonly SitePlan[]): Buildi
   const sections = [...own, ...others.filter((p) => p.site?.on && hasRooms(p.building)).flatMap((p) => roofSectionsOf(p.building).map((x) => placeSection(x, p.id, p.site!)))];
   const roof = { ...main.settings.roof, type: "custom" as const, sections, solar };
   // the property has no house start view (it would frame the main house only) and no card templates of its own
-  return { ...main, floors, card_templates: [], settings: { ...main.settings, start_view: null, roof } };
+  return { ...main, floors, siteThermalPipes:hsHeatResolve(main.settings.homestudio_site_thermal,hsHeatCatalog(main,others)), card_templates: [], settings: { ...main.settings, start_view: null, roof } };
 }

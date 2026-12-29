@@ -1,3 +1,4 @@
+import type { ThermalFloor,SiteThermalPipe,ResolvedSiteThermalPipe } from "./thermal-model.ts";
 // Data model shared by editor, 3D view and backend (see custom_components/homestudio/schema.py).
 // Units are metres; x grows to the right, z grows downwards (as in the 2D editor).
 
@@ -437,6 +438,7 @@ export interface Background {
 }
 
 export interface Floor {
+  thermal?: ThermalFloor;
   id: string;
   name: string;
   elevation: number;
@@ -753,6 +755,7 @@ export const PET_FURS_OF: Record<Pet["kind"], readonly string[]> = {
 export const DOG_BREEDS = ["dachshund", "pug", "terrier", "labrador", "shepherd"] as const;
 
 export interface BuildingSettings extends StylePlan {
+  homestudio_site_thermal?: SiteThermalPipe[];
   /** The outside of the house in the homely styles ("#rrggbb", null = like the walls). */
   facade_color?: string | null;
   /** Own styles: built-in ones adjusted and named (listed with the others everywhere). */
@@ -1375,6 +1378,8 @@ export interface PresenceLink {
 }
 
 export interface Building {
+  /** Resolved only in the read-only property view; never persisted. */
+  siteThermalPipes?: ResolvedSiteThermalPipe[];
   version: 1;
   floors: Floor[];
   settings: BuildingSettings;

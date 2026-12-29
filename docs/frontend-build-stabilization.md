@@ -92,17 +92,25 @@ branch is not published to HACS until the remaining gates pass.
   reattached. Native cards now release stale DOM and rebuild on reconnection.
   Browser tests cover these lifecycles plus the existing dashboard editor,
   overview and responsive layout.
-- These source modules are still connected through a temporary bridge in the
-  committed main bundle. They are not yet loaded by the standalone source
-  build: card methods, projection and thermal rendering dependencies must
-  be migrated first. The future dashboard chunk should load on demand,
-  preserving the normal viewer's startup budget.
+- The standalone source build now loads the maintained dashboard via a
+  hashed, on-demand 134.1 KiB module. Public panel/editor/card wrappers
+  forward Home Assistant properties and config after loading. The regular
+  viewer does not request the dashboard module.
+- The source card supports overview model events, temporary building
+  selection, camera framing, transparent stages and live projected labels.
+  The browser regression renders the rebuilt dashboard and house with
+  19 rooms; main and viewer remain within the original size budgets.
+- Thermal model fields and property composition now preserve local tank/pipe
+  positions, rotation, prefixed IDs and resolved cross-building connections.
+  Tests check invisible buildings, real 3D pipe lengths and nonmutation.
+  The full thermal 3D renderer and editor still need migration; the source
+  candidate cannot replace the installable bundle until then.
 
 ## Still outstanding
 
-- Migrate the dashboard card and viewer dependency methods, lazy-load the
-  maintained dashboard modules in the source build, and migrate the remaining
-  thermal, editor and 3D changes.
+- Migrate the remaining thermal rendering/editor and historical 3D/editor
+  features, including the dashboard's heat-specific controls. Verify the
+  staged candidate against the entire existing browser regression suite.
 - Prove the full rebuilt main/editor/viewer bundles can replace the committed
   bundles using the browser and Home Assistant integration tests. **Do not
   publish a HACS release before this succeeds.**

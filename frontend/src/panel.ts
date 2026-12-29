@@ -49,7 +49,7 @@ import type { FloorStack, Quality, WallMode } from "./viewer/viewer3d.ts";
 /** The corners of the clock, as arrows in the view menu (the full name is the button's title). */
 const CLOCK_ARROW: Record<Exclude<ClockPos, "off">, string> = { tl: "↖", tr: "↗", bl: "↙", br: "↘" };
 
-type Mode = "view" | "editor" | "extensions";
+type Mode = "view" | "editor" | "extensions" | "dashboard";
 
 /** View preferences belong to the device (a wall tablet wants other settings than a desktop). */
 const prefs = {
@@ -342,11 +342,13 @@ export class Floorplan3dPanel extends LitElement {
 
   private setMode(mode: Mode): void {
     if (mode === this._mode) return;
+    if (this._mode === "dashboard" && (this.shadowRoot?.querySelector("homestudio-dashboard-editor") as (HTMLElement & {hasUnsavedChanges?:boolean}) | null)?.hasUnsavedChanges &&
+        !window.confirm("Ungespeicherte Dashboard-Änderungen verwerfen?")) return;
     this.tt.stop();
     if (mode === "view") void this.data.flush();
     this._mode = mode;
     if (mode === "extensions") this.printOpened();
-    countView(mode);
+    if (mode !== "dashboard") countView(mode);
   }
 
   private onRoomTap(e: CustomEvent<{ floorId: string; roomId: string | null }>): void {
@@ -842,7 +844,7 @@ export class Floorplan3dPanel extends LitElement {
         ${this._micProbe && this.hass ? html`<hs3d-mic-probe .hass=${this.hass} .building=${b} @close=${() => ((this._micProbe = false), micProbeDone())}></hs3d-mic-probe>` : nothing}
         ${(this._clean || this.phoneOn) && this._mode === "view" ? nothing : html`<header class="hs3d-header">
           <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
-          <h1>NeonPlan 3D</h1>
+          <h1>HomeStudio</h1>
           ${this.data.plans.length > 1 || (this.isAdmin && this.data.plans.length > 0)
             ? html`<hs3d-plan-picker
                 .hass=${this.hass}
@@ -876,6 +878,7 @@ export class Floorplan3dPanel extends LitElement {
             ? html`<div class="hs3d-seg" role="tablist">
                 <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>${this.t("view")}</button>
                 <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>${this.t("editor")}</button>
+                <button role="tab" aria-pressed=${this._mode === "dashboard"} @click=${() => this.setMode("dashboard")}>Dashboard</button>
                 <button role="tab" class="hs3d-tab-ext" aria-pressed=${this._mode === "extensions"} @click=${() => this.setMode("extensions")}>
                   ✦ ${this.t("ext_tab")}${this._readyPacks
                     ? html`<span class="hs3d-badge" title=${this.t("ext_badge_ready_hint")}>⬇ ${this.t("ext_badge_ready", { n: this._readyPacks })}</span>`
@@ -1101,7 +1104,7 @@ export class Floorplan3dPanel extends LitElement {
         ${this._clean && this._mode === "view" ? nothing : this.renderNotices()}
         ${this.data.error && !b ? html`<p class="hs3d-message">${this.t("load_error")}: ${this.data.error}</p>` : nothing}
         ${!b && !this.data.error ? html`<p class="hs3d-message">${this.t("loading")}</p>` : nothing}
-        ${b
+        ${this._mode === "dashboard" && this.isAdmin ? html`<homestudio-dashboard-editor .hass=${this.hass} .editing=${true}></homestudio-dashboard-editor>` : b
           ? this._mode === "editor" && this.isAdmin
             ? this.renderEditor(b)
             : this._mode === "extensions" && this.isAdmin

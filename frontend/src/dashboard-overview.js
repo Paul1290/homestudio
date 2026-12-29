@@ -237,7 +237,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         e.key !== "/" ||
         !this.offsetWidth ||
         this.hostPanel?.editing ||
-        this.hostPanel?.localName !== "homestudio-dashboard-panel"
+        !["homestudio-dashboard-panel","hs3d-dashboard-panel"].includes(this.hostPanel?.localName)
       )
         return;
       if (e.composedPath().some((el) => el.isContentEditable || ["textarea", "select", "input"].includes(el.localName)))

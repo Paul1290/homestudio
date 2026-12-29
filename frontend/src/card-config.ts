@@ -152,6 +152,12 @@ export interface CardConfig {
   /** Motion trail: where motion was reported in the last half hour, with times (default off). */
   motion_trail?: boolean;
   /** Weather outside the house: rain, snow, fog, clouds, sun and moon (default on). */
+  /** Dashboard's internal camera and background options; standard cards are unchanged. */
+  studio_overview?: boolean;
+  studio_transparent?: boolean;
+  studio_weather?: boolean;
+  studio_start_floor?: string | null;
+  floor_navigation?: boolean;
   weather?: boolean;
   /** The weather entity to use (default: the first one). */
   weather_entity?: string;

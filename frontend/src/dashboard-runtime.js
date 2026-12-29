@@ -10,7 +10,7 @@ export function defineDashboardRuntime({
   loadLayout: B_, loadPlans: Zo, loadBuilding: hn, errorText: gr,
   resolveProfile: dm, gaugePercent: cm, parseCardConfig: hm,
   widgetId: Ya, widgetTitle: pm, widgetKinds: mm, widgetIcons: um,
-  viewFlags: N_, looks: Rn, translate: P, icon: hs40Icon,
+  viewFlags: N_, looks: Rn, translate: P, icon: hs40Icon, prefix = "homestudio",
 }) {
 class DashboardStudio extends ne {
   static properties = { hass: { attribute: false }, editing: { type: Boolean }, _layout: { state: true }, _page: { state: true }, _selected: { state: true }, _device: { state: true }, _actual: { state: true }, _preview: { state: true }, _dirty: { state: true }, _busy: { state: true }, _error: { state: true }, _plans: { state: true }, _catalog: { state: true }, _time: { state: true }, _overrides: { state: true }, _inspectorTab: { state: true }, _snap: { state: true }, _grid: { state: true }, _sideWidth: { state: true }, _historyVersion: { state: true }, _cameraWidget: { state: true }, _frameScale: { state: true } };
@@ -254,10 +254,10 @@ class DashboardStudio extends ne {
   }
   hsSetColor(value) {
     const color = hs40Color(value);
-    if (this.canEdit && this.localName === "homestudio-dashboard-editor" && color && color !== this.hsColor) this.edit((l) => l.background = color);
+    if (this.canEdit && this.localName === prefix + "-dashboard-editor" && color && color !== this.hsColor) this.edit((l) => l.background = color);
   }
   hsChooseColor() {
-    if (!this.canEdit || this.localName !== "homestudio-dashboard-editor") return y;
+    if (!this.canEdit || this.localName !== prefix + "-dashboard-editor") return y;
     const current = this.hsColor;
     return f`<section class="hs-schemes"><h3>Dashboard-Farben</h3><p>Für alle Seiten und Geräte. Mit „Speichern“ übernehmen.</p><div class="hs-choices">${hs40Presets.map(([label, seed, accent]) => f`<button class="hs-sample" aria-pressed=${current === seed} @click=${() => this.hsSetColor(seed)}><span class="hs-paint" style=${"background:" + seed + ";color:" + accent}><i></i></span>${label}</button>`)}</div>
       <label class="hs-custom">Eigene Farbe <span>${current.toUpperCase()}</span><input aria-label="Eigene Farbe" type="color" .value=${current} @change=${(e) => this.hsSetColor(e.target.value)}></label></section>`;
@@ -311,7 +311,7 @@ class DashboardStudio extends ne {
       try { mode = localStorage.getItem(this.hsOverviewKey(page)); } catch {}
     }
     return dashboardPresentation(page, {
-      embedded: this.localName === "homestudio-dashboard-card",
+      embedded: this.localName === prefix + "-dashboard-card",
       session: mode === "free" || mode === "overview" ? mode : undefined,
     }) === "overview";
   }
@@ -840,7 +840,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
 
   `;
 };
-customElements.get("homestudio-dashboard-editor") || customElements.define("homestudio-dashboard-editor", DashboardStudio);
+customElements.get(prefix + "-dashboard-editor") || customElements.define(prefix + "-dashboard-editor", DashboardStudio);
 class DashboardPanel extends DashboardStudio {
   _kioskOverride = null;
   get kioskActive() {
@@ -871,7 +871,7 @@ class DashboardPanel extends DashboardStudio {
     Object.assign(this.style, { position: on ? "fixed" : "", inset: on ? "0" : "", zIndex: on ? "2147483000" : "", width: on ? "100vw" : "", height: on ? (CSS.supports("height", "100dvh") ? "100dvh" : "100vh") : "calc(100vh - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px))", background: on ? "var(--primary-background-color, #101827)" : "" });
   }
 };
-customElements.get("homestudio-dashboard-panel") || customElements.define("homestudio-dashboard-panel", DashboardPanel);
+customElements.get(prefix + "-dashboard-panel") || customElements.define(prefix + "-dashboard-panel", DashboardPanel);
 class DashboardCard extends DashboardStudio {
   static getStubConfig() {
     return { type: "custom:homestudio-dashboard-card" };
@@ -883,5 +883,5 @@ class DashboardCard extends DashboardStudio {
     return 12;
   }
 };
-customElements.get("homestudio-dashboard-card") || customElements.define("homestudio-dashboard-card", DashboardCard);
+customElements.get(prefix + "-dashboard-card") || customElements.define(prefix + "-dashboard-card", DashboardCard);
 }

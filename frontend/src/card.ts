@@ -60,6 +60,7 @@ export class Floorplan3dCard extends LitElement {
     _config: { state: true },
     _upright: { state: true },
     _roomId: { state: true },
+    hsPlan: { state: true },
     _walking: { state: true },
     _phoneMode: { state: true },
     _solo: { state: true },
@@ -92,6 +93,7 @@ export class Floorplan3dCard extends LitElement {
   private declare _solo: boolean | null;
   /** The configured start room was applied once the building arrived. */
   private roomApplied = false;
+  declare hsPlan: string | null;
   /** Floor chosen in the card (null: the house; undefined: none chosen, the configured floor applies). */
   private declare _floorId: string | null | undefined;
   /** Choices made with the card's own switches (null: as configured). */
@@ -130,6 +132,7 @@ export class Floorplan3dCard extends LitElement {
   constructor() {
     super();
     this._roomId = null;
+    this.hsPlan = null;
     this._walking = false;
     this._phoneMode = "bar";
     // null: this device has not chosen – the card's own default counts (`phone_solo`)
@@ -213,10 +216,18 @@ export class Floorplan3dCard extends LitElement {
       this.armIdle();
       return;
     }
+    if (this._config?.studio_overview) {
+      this.hsPlan = null;
+      this.dispatchEvent(new CustomEvent("studio-home", {bubbles:true, composed:true}));
+    }
     this.tt.stop();
     this._roomId = this.homeRoom();
     this._floorId = undefined;
-    this.view3d()?.resetView();
+    void this.updateComplete.then(async () => {
+      const view = this.view3d() as (HTMLElement & { updateComplete?: Promise<unknown>; resetView(): void }) | null;
+      await view?.updateComplete;
+      view?.resetView();
+    });
     if (this._config?.idle_orbit) this._orbit = true;
   }
 
@@ -351,6 +362,7 @@ export class Floorplan3dCard extends LitElement {
     // the floor plan comes first: the template is looked up in it
     if (config.plan !== this.yamlPlan) {
       this.yamlPlan = config.plan;
+      this.hsPlan = null;
       this.roomApplied = false;
       this._floorId = undefined;
       this._roomId = null;
@@ -376,6 +388,7 @@ export class Floorplan3dCard extends LitElement {
     if (differs("floor")) this._floorId = undefined;
     if (differs("room") || differs("rooms")) this.roomApplied = false;
     if (differs("rooms")) this._floorId = undefined;
+    if (differs("rooms") || differs("floor") || differs("studio_overview")) this.hsPlan = null;
     if (differs("walls")) this._walls = savedWalls();
     if (differs("heatmap")) this._heat = null;
     if (differs("explode")) this._explode = null;
@@ -477,7 +490,7 @@ export class Floorplan3dCard extends LitElement {
   /** One level up: room -> floor -> house. */
   /** The floor shown now: the one chosen, else the configured one; a single floor is always shown. */
   private currentFloor(): string | null {
-    const b = this.data.building;
+    const b = this.hsShownPlan();
     const chosen = this._floorId === undefined ? (this._config?.floor ?? null) : this._floorId;
     // a card for some rooms: their floor (with rooms on several floors the house of them, or the one chosen)
     const rooms = this.roomFloors;
@@ -495,11 +508,26 @@ export class Floorplan3dCard extends LitElement {
     return this._config?.plan === "site";
   }
 
+  /** The property can temporarily isolate a selected building, without changing the saved plan. */
+  private hsShownPlan(): Building | null {
+    if (!this.isSite) return this.data.building ?? null;
+    if (this.hsPlan && this._config?.studio_overview && !this.roomsLocked && !this._config.floor &&
+        this.data.plans.some(p => p.id === this.hsPlan && (p.id === MAIN_PLAN || p.site?.on))) {
+      const active = this.watch.all(this.data).get(this.hsPlan);
+      if (active) return active;
+    }
+    return this.watch.site(this.data) ?? this.data.building ?? null;
+  }
+
   protected updated(): void {
     if (this.isSite && this.data.plans.length > 1) this.watch.watch(this.hass, this.data);
     // the walk button steps aside for the card's own buttons at the top right, as wide as they really are: a
     // dashboard button with a long label ("Zum Energiefluss") reached over it (#1146)
     const view = this.shadowRoot?.querySelector("hs3d-view3d") as HTMLElement | null;
+    if (this._config?.studio_overview) {
+      view?.setAttribute("studio-overview", "");
+      this.dispatchEvent(new CustomEvent("studio-model", {bubbles:true, composed:true, detail:this}));
+    } else view?.removeAttribute("studio-overview");
     if (view) {
       const left = Math.min(...[...(this.shadowRoot?.querySelectorAll<HTMLElement>(".hs3d-card-full") ?? [])].map((el) => el.offsetLeft), Infinity);
       const right = Number.isFinite(left) ? Math.max(104, view.clientWidth - left + 8) : 104;
@@ -509,7 +537,7 @@ export class Floorplan3dCard extends LitElement {
 
   protected render() {
     if (this.hass && !languageReady(this.hass.language)) return nothing;
-    const b = this.isSite ? (this.watch.site(this.data) ?? this.data.building) : this.data.building;
+    const b = this.hsShownPlan();
     const height = this._config?.height ?? 420;
     const c = this._config;
     // the configured room opens once, when the building is there; the kiosk return brings it back
@@ -629,6 +657,9 @@ export class Floorplan3dCard extends LitElement {
                 else clearTimeout(this.cleanTimer);
               }}
               .weather=${c?.weather !== false}
+              .studioWeather=${c?.studio_weather === true}
+              .studioTransparent=${c?.studio_transparent === true}
+              .studioStartFloor=${c?.studio_start_floor ?? null}
               .weatherEntityId=${c?.weather_entity ?? null}
               .dimmed=${this._night}
               .autoOrbit=${this._orbit}

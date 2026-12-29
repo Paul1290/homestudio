@@ -312,6 +312,9 @@ export class Fp3dView3d extends LitElement {
     weather: { type: Boolean },
     sunFx: { attribute: false },
     weatherEntityId: { attribute: false },
+    studioWeather: { attribute: false },
+    studioTransparent: { attribute: false },
+    studioStartFloor: { attribute: false },
     _flash: { state: true },
     _proHint: { state: true },
     selectedFurniture: { attribute: false },
@@ -492,6 +495,9 @@ export class Fp3dView3d extends LitElement {
   declare sunFx: boolean;
   /** The weather entity to use (null: the first one). */
   declare weatherEntityId: string | null;
+  declare studioWeather: boolean;
+  declare studioTransparent: boolean;
+  declare studioStartFloor: string | null;
   /** A lightning flash lights the stage for a moment. */
   private declare _flash: boolean;
   /** A Pro feature was asked for without the Pro pack: a hint with the shop link. */
@@ -811,6 +817,9 @@ export class Fp3dView3d extends LitElement {
     this.weather = true;
     this.sunFx = true;
     this.weatherEntityId = null;
+    this.studioWeather = false;
+    this.studioTransparent = false;
+    this.studioStartFloor = null;
     this._flash = false;
     this._proHint = null;
     this.showEnergy = true;
@@ -1107,6 +1116,7 @@ export class Fp3dView3d extends LitElement {
           this.replay?.setQuality(this.quality, low);
         },
       });
+      this.viewer.setStudioTransparent(this.studioTransparent);
       this.viewer.setWallMode(this.wallMode);
       this.viewer.setKeepView(this.keepView);
       this.viewer.setAngleLock(this.angleLock);
@@ -1131,7 +1141,7 @@ export class Fp3dView3d extends LitElement {
       this.shownPacks = packsVersion();
       if (this.building) {
         this.shownStartView = JSON.stringify(this.startViewOf());
-        this.viewer.setStartView(this.startViewOf());
+        this.viewer.setStartView(this.startViewOf(), this.studioStartFloor);
         this.viewer.setBuilding(this.shownBuilding()!);
         this.maybeFlyIn();
       }
@@ -1216,7 +1226,7 @@ export class Fp3dView3d extends LitElement {
       const start = JSON.stringify(this.startViewOf());
       const startChanged = this.shownStartView !== undefined && this.shownStartView !== start;
       this.shownStartView = start;
-      v.setStartView(this.startViewOf());
+      v.setStartView(this.startViewOf(), this.studioStartFloor);
       v.setBuilding(this.shownBuilding()!);
       if (startChanged && this.atStart()) v.resetView();
       this.maybeFlyIn();
@@ -1234,9 +1244,10 @@ export class Fp3dView3d extends LitElement {
     }
     if (changed.has("building") || changed.has("packs") || changed.has("petsOn")) void this.syncPets();
     if (changed.has("building") || changed.has("packs") || changed.has("ghostOn")) void this.syncGhost();
-    if (changed.has("startView") && changed.get("startView") !== undefined) {
-      v.setStartView(this.startViewOf());
-      if (this.atStart()) v.resetView();
+    if (changed.has("studioTransparent")) v.setStudioTransparent(this.studioTransparent);
+    if ((changed.has("startView") && changed.get("startView") !== undefined) || changed.has("studioStartFloor")) {
+      v.setStartView(this.startViewOf(), this.studioStartFloor);
+      if (this.atStart() || this.studioStartFloor === this.floorId) v.resetView();
     }
     if (changed.has("building") || changed.has("theme") || changed.has("floorThumbs") || changed.has("packs")) this.scheduleThumbs();
     // with symbols only in rooms, opening or closing a room changes which ones show
@@ -1282,7 +1293,7 @@ export class Fp3dView3d extends LitElement {
       this.listenReplay();
       if (!this.replay) this._info = null;
     }
-    if (changed.has("weather") || changed.has("weatherEntityId")) this.syncDevices(true);
+    if (changed.has("weather") || changed.has("weatherEntityId") || changed.has("studioWeather")) this.syncDevices(true);
     if (changed.has("quality") && changed.get("quality") !== undefined) {
       v.setQuality(this.quality);
       this._low = v.low;
@@ -1331,6 +1342,10 @@ export class Fp3dView3d extends LitElement {
       // the helper that picks the style: its change alone redraws the house (#1170)
       const styleHelper = this.styleEntity || b.settings.style_entity;
       if (styleHelper && !this.watched.includes(styleHelper)) this.watched = [...this.watched, styleHelper];
+      if (this.studioWeather) {
+        const extra = [weatherEntity(hass, this.weatherEntityId ?? b.settings.weather_entity), b.settings.rain_entity, "sun.sun"].filter((id): id is string => !!id);
+        this.watched = [...new Set([...this.watched, ...extra])];
+      }
       // winter: the fairy lights' own switch and the weather that brings the snow
       if (hasFeature("fun_winter")) {
         const extra = [winterOf(b).roof_entity, weatherEntity(hass, this.weatherEntityId ?? b.settings.weather_entity), "sun.sun"].filter((id): id is string => !!id);
@@ -1843,8 +1858,8 @@ export class Fp3dView3d extends LitElement {
     // the style follows the sun, the clock and the helper entity (setStyle ignores a style it already shows)
     v.setStyle(this.effectiveStyle());
     // the weather outside: clouds darken the sky, rain, snow and fog fall over the plot
-    const raw = this.weather && !this.dimmed && hasFeature("weather") ? weatherState(hass, weatherEntity(hass, this.weatherEntityId ?? b.settings.weather_entity), b.settings.rain_entity) : null;
-    const weather = raw ? limitEffects(raw, b.settings.weather_effects) : null;
+    const raw = this.weather && !this.dimmed && (this.studioWeather || hasFeature("weather")) ? weatherState(hass, weatherEntity(hass, this.weatherEntityId ?? b.settings.weather_entity), b.settings.rain_entity) : null;
+    const weather = raw ? limitEffects(raw, this.studioWeather ? ["rain","snow","fog","clouds","lightning","sky"] : b.settings.weather_effects) : null;
     this.cloud = weather?.cloud ?? 0;
     this._sky = (elevation === null ? 0 : Math.min(1, Math.max(0, (elevation + 4) / 16))) * (1 - 0.45 * this.cloud);
     // with the feature on, the viewer always gets the weather (the sun and moon disc shows on clear days too)
@@ -6263,6 +6278,7 @@ export class Fp3dView3d extends LitElement {
 
   /** The near style's background fades in over the far one while the house turns (under the canvas). */
   private renderZoomBackground() {
+    if (this.studioTransparent) return nothing;
     const m = this.morph;
     const bg = this.zoomDef()?.bg;
     if (!bg) return nothing;
@@ -6719,7 +6735,7 @@ export class Fp3dView3d extends LitElement {
     const styleBg = this.effectiveStyle().bg;
     const own = backdropCss(this.building?.settings.backdrop) ?? (styleBg ? `linear-gradient(180deg, ${styleBg[0]}, ${styleBg[1]})` : null);
     const pinK = this.pinSize === "small" ? 0.8 : this.pinSize === "large" ? 1.25 : 1;
-    const style = `--hs3d-pin-k:${pinK};--hs3d-room-scale:${roomScale(this.building)};--hs3d-sky:${mix(stage.night[0], stage.day[0])};--hs3d-ground:${mix(stage.night[1], stage.day[1])}${own ? `;background:${own}` : ""}`;
+    const style = `--hs3d-pin-k:${pinK};--hs3d-room-scale:${roomScale(this.building)};--hs3d-sky:${mix(stage.night[0], stage.day[0])};--hs3d-ground:${mix(stage.night[1], stage.day[1])}${this.studioTransparent ? ";background:transparent" : own ? `;background:${own}` : ""}`;
     return html`<div
       @touchstart=${this.keepTouch}
       @touchmove=${this.keepTouch}

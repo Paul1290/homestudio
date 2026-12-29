@@ -9,6 +9,11 @@ on:
       - frontend/src/dashboard-overview.js
       - frontend/sync-dashboard-support.mjs
       - frontend/test-overview.mjs
+      - frontend/test-staged-dashboard.mjs
+      - frontend/src/load-dashboard.ts
+      - frontend/src/dashboard-entry.js
+      - frontend/src/site-thermal-geometry.ts
+      - frontend/build.mjs
       - frontend/src/dashboard-layout.ts
       - frontend/sync-dashboard-runtime.mjs
       - custom_components/homestudio/frontend/homestudio*.js
@@ -32,4 +37,6 @@ jobs:
       - run: node test-dashboard-layout.mjs
         working-directory: frontend
       - run: node test-overview.mjs
+        working-directory: frontend
+      - run: npm run build && node test-staged-dashboard.mjs
         working-directory: frontend

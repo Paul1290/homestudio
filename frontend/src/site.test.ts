@@ -100,3 +100,28 @@ test("a building without rooms brings no roof to the property: sections left fro
   assert.ok(!secs.some((x) => x.id === "roof_old"), "the empty main plan's leftover sections");
   assert.ok(secs.some((x) => x.id.startsWith("pneu:")), "the new plan's own roof");
 });
+
+test("thermal tanks, local pipes and cross-building endpoints follow placed buildings without mutating plans", () => {
+  const h=house(),g=garden();
+  const tank = {id:"tank",name:"Speicher",x:1,y:0,z:2,diameter:1,height:2,top:"sensor.top",middle:"",bottom:"",
+    ports:[{id:"vl",name:"Vorlauf",height:100,angle:0,diameter:.05,role:"supply" as const}]};
+  h.floors[0].thermal={tanks:[tank],pipes:[]};
+  g.floors[0].thermal={tanks:[{...tank}],pipes:[{id:"local",name:"VL",role:"supply",diameter:.05,entity:"",points:[{x:1,y:2,z:2.6,port:"tank:vl"},{x:3,y:2,z:2.6}]}]};
+  h.settings.homestudio_site_thermal=[{id:"net",name:"Haus → Garten",role:"supply",diameter:.05,entity:"",
+    points:[{plan:"main",floor:"eg",tank:"tank",port:"vl"},{x:6,y:-.5,z:4},{plan:"pgarten",floor:"gh",tank:"tank",port:"vl"}]}];
+  const original=JSON.stringify({h,g});
+  const site={on:true,x:12,y:8,rot:90};
+  const b=composeSite(h,[{id:"pgarten",building:g,site}]);
+  const thermal=b.floors[0].thermal!;
+  assert.deepEqual(thermal.tanks.map(t=>t.id),["tank","pgarten:tank"]);
+  assert.deepEqual([thermal.tanks[1].x,thermal.tanks[1].z,thermal.tanks[1].rotation],[10,9,270]);
+  assert.equal(thermal.pipes[0].points[0].port,"pgarten:tank:vl");
+  const resolved=b.siteThermalPipes![0];
+  assert.equal(resolved.hsEndpoints.length,2);
+  assert.deepEqual(resolved.points[0],{x:1,y:2,z:2.6});
+  assert.ok(Math.abs(resolved.points[2].x-9.4)<1e-8);
+  assert.ok(Math.abs(resolved.points[2].z-9)<1e-8);
+  assert.equal(resolved.points[2].y,2);
+  assert.equal(composeSite(h,[{id:"pgarten",building:g,site:{...site,on:false}}]).siteThermalPipes!.length,0);
+  assert.equal(JSON.stringify({h,g}),original);
+});
