@@ -64,11 +64,15 @@ def test_dashboard_navigation_positions_and_actions_are_saved(position):
     [
         {"kind": "page", "pageId": "missing"},
         {"kind": "more-info", "entityId": "not_an_entity"},
+        {"kind": "more-info", "entityId": "sensor.temp\n"},
         {"kind": "navigate", "path": "//evil.example"},
         {"kind": "navigate", "path": "https://evil.example"},
         {"kind": "navigate", "path": "/\\evil"},
         {"kind": "navigate", "path": "/\nfoo"},
+        {"kind": "navigate", "path": "/lovelace\n"},
         {"kind": "service", "domain": "light"},
+        {"kind": "toggle", "entityId": "lock.front_door"},
+        {"kind": "scene", "entityId": "script.not_a_scene"},
     ],
 )
 def test_invalid_actions_are_rejected_everywhere(action):
@@ -91,3 +95,27 @@ def test_duplicate_navigation_items_and_conflicting_actions_are_rejected():
     value["pages"][0]["widgets"][0]["targetPageId"] = "home"
     with pytest.raises(vol.Invalid):
         validate_layout(value)
+
+
+@pytest.mark.parametrize("presentation", ["auto", "free", "overview"])
+def test_page_presentation_is_optional_and_persisted(presentation):
+    value = layout()
+    value["pages"][0]["presentation"] = presentation
+    assert validate_layout(value) == value
+
+
+def test_invalid_page_presentation_is_rejected():
+    value = layout()
+    value["pages"][0]["presentation"] = "unexpected"
+    with pytest.raises(vol.Invalid):
+        validate_layout(value)
+
+
+@pytest.mark.parametrize(
+    "action", [{"kind": "toggle", "entityId": "light.kitchen"}, {"kind": "scene", "entityId": "scene.evening"}]
+)
+def test_configured_device_actions_are_explicit_and_validated(action):
+    value = layout()
+    value["navigation"]["items"][0]["action"] = copy.deepcopy(action)
+    value["pages"][0]["widgets"][0]["action"] = copy.deepcopy(action)
+    assert validate_layout(value) == value

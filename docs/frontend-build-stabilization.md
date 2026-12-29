@@ -1,38 +1,80 @@
 # HomeStudio frontend build stabilization
 
-The 0.3.40 release bundles are currently the installable implementation. The
-TypeScript sources still use upstream namespaces and lack several changes
-introduced directly in the 0.3.39/0.3.40 bundles (including the dashboard layout).
-A source rebuild is NOT a replacement for the released bundles yet.
+## Release safety
+
+The 0.3.40 release bundles are the installable baseline. The TypeScript sources
+still contain upstream namespaces and lack historic HomeStudio changes that
+were introduced directly into the bundles. **A complete source rebuild is not
+yet a replacement for the shipped implementation.**
 
 Run `cd frontend && npm run build` to produce candidate bundles in
 `frontend/.build/frontend`. The committed integration files are not modified.
-CI still checks both the size/old-WebView budgets and byte-for-byte equality
-with the committed artifacts. Neither check may be bypassed to publish a release.
+CI checks both the original size/old-WebView budgets and byte-for-byte equality
+with the committed artifacts. Neither check is bypassed for a release. The
+branch is not published to HACS until the remaining gates pass.
 
-Progress: the 0.3.40 palette calculation now has typed source and regression tests
-(`frontend/src/dashboard-palette.ts`). It is not yet wired into a rebuilt dashboard.
+## 0.3.41 stability candidate
 
-Outstanding work:
-- Move the released dashboard and editor changes into maintained source files.
-- Align runtime WebSocket, component and local-storage namespaces with HomeStudio,
-  preserving established backup and model formats where needed.
-- Investigate the 3D bundle size (948.3 KiB versus the existing 940 KiB budget).
-- Run the shipped dashboard/heat browser tests against the rebuilt candidate before
-  replacing the release bundles.
+### Dashboard and editor
 
-## Local 0.3.41 stability candidate
+- The dashboard editor/panel/card registration is now maintained in
+  `frontend/src/dashboard-runtime.js`. It uses the typed layout and palette
+  modules rather than duplicating their calculations. Run
+  `node frontend/sync-dashboard-runtime.mjs` after editing this component.
+  `--check` proves that **this migrated block** exactly matches the committed
+  bundle. A narrow dependency bridge still connects it to the existing main
+  runtime; this is not a substitute for the full source/artifact parity gate.
+- A page can explicitly use a free layout or the interactive house overview.
+  Existing pages without a presentation choice retain their legacy automatic
+  behaviour. Moving or resizing a widget switches its page to free layout.
+- The editor and preview use fixed logical display profiles (1440×810 PC,
+  1280×800 tablet, 390×844 phone), scaled to fit the available editor space.
+  Header, navigation, canvas and card positions use the same component tree.
+  The live screen uses the saved profile and its actual dimensions; a different
+  physical aspect ratio may still look different from these preview presets.
+- Navigation can dock on any of the four sides; its buttons can be added,
+  reordered, removed, renamed and assigned explicit page, entity detail, local
+  HA path, device toggle or scene actions. Backend and client validate the
+  action. The only directly toggled domains are light, switch, fan and
+  input_boolean; scenes are explicitly selected. No action runs in edit mode.
+- Newly created starter pages use Studio Atelier, an assembled house and a
+  four-card layout with a distinct phone arrangement. Existing saved house
+  styles, perspectives and positions are not migrated or overwritten.
+- Browser regressions cover rendering in all docking positions, scaled
+  editor/preview parity, free movement and responsive positions, configuration
+  and simulation of actions, save/reopen, and starter layout creation.
+
+### Performance and builds
 
 - Browser profiling of the shipped 0.3.40 bundle identified synchronous GPU
   readback during floor-thumbnail generation as a startup bottleneck. The
   candidate defers that work, yields between floors and cancels stale jobs;
   clean mode no longer generates hidden thumbnails. The source and shipped
-  bundles contain equivalent targeted changes. The first-frame timing from
-  headless software rendering is not a reliable laptop/tablet speed guarantee.
-- The optional Studio Atelier look uses a restrained architectural palette.
-- Responsive dashboard layout and navigation action validation now have
-  source/backend regression coverage. The live dashboard and editor do not
-  yet expose all of those new options.
-- Local checks: 780 frontend unit tests, 181 Python tests, type checking and
-  the overview/heat browser smoke tests passed. Release remains blocked by
-  source/artifact parity and the HACS repository checks.
+  bundles contain equivalent targeted changes. Headless software rendering is
+  not a reliable physical laptop/tablet speed guarantee.
+- Live dashboard layout polling runs every 30 seconds (previously every 5),
+  also refreshing on focus and saves. Hidden tabs do not poll.
+- The staged source build now loads the optional indoor walking/path-finding
+  code separately. The ordinary viewer is **938.9 KiB** (original budget
+  940 KiB, previously 948.3 KiB); the optional walk chunk is 18.9 KiB. No
+  existing budget was relaxed. The lazy-chunk contract has its own test.
+  This split is present in the staged source build, not yet the shipped
+  viewer, because the other historic bundle modifications must be migrated.
+- Lazy loader filenames now use HomeStudio names. All 18 additional language
+  source files are aligned byte-for-byte with the currently shipped language
+  files, preserving their existing translations and matching their cache hash.
+- The old bundle tests now verify actual content hashes instead of obsolete
+  version-only strings; checks for dashboard markup no longer depend on a
+  particular minifier-generated variable name.
+
+## Still outstanding
+
+- Complete migration of the remaining legacy dashboard support components,
+  overview, editor and 3D changes into maintained source.
+- Align remaining runtime WebSocket, component and local-storage namespaces,
+  preserving established backup and model formats where required.
+- Prove the full rebuilt main/editor/viewer bundles can replace the committed
+  bundles using the browser and Home Assistant integration tests. **Do not
+  publish a HACS release before this succeeds.**
+- Repository HACS validation: enable issues and suitable repository topics
+  (repository settings require the owner's access).

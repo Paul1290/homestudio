@@ -18463,7 +18463,7 @@ export class Fp3dEditor extends LitElement {
   ];
 }
 
-installArchitectureEditor(Fp3dEditor, {html, svg, storeImage, uid, prefix:"fp3d", viewTag:"fp3d-view3d", mainUrl:new URL("./neonplan3d.js", import.meta.url).href});
+installArchitectureEditor(Fp3dEditor, {html, svg, storeImage, uid, prefix:"fp3d", viewTag:"fp3d-view3d", mainUrl:new URL("./homestudio.js", import.meta.url).href});
 if (!customElements.get("fp3d-editor")) customElements.define("fp3d-editor", Fp3dEditor);
 
 // the extensions page is part of this bundle: the panel loads it the same way as the editor

@@ -22,6 +22,8 @@ const common = {
 };
 
 const viewerConfig = { ...common, entryPoints: ["src/viewer/viewer3d.ts"], outfile: `${out}/homestudio-3d.js` };
+// Walk and pathfinding are not needed for a normal house render.
+const walkConfig = { ...common, entryPoints: ["src/viewer/walk.ts"], outfile: `${out}/homestudio-walk.js` };
 // the card's visual editor only loads in the dashboard's card dialog
 // the language files (lang/*.json) are fetched with a hash of their content, so a new text is never stale
 const LANGS = ["fr", "es", "nl", "it", "hu", "da", "sv", "nb", "nn", "fi", "cs", "pl", "ro", "sl", "sk", "zh", "pt", "tr"];
@@ -51,13 +53,14 @@ const cardEditorConfig = { ...common, entryPoints: ["src/card-editor.ts"], outfi
 const version = JSON.parse(readFileSync("../custom_components/homestudio/manifest.json", "utf8")).version;
 // the editor is only needed by admins who open it, so it is a bundle of its own as well
 // (it draws furniture previews with the 3D bundle, so it knows that bundle's hash too; card templates use the card editor)
-const editorConfig = (viewerHash, locateHash, cardEditorHash, osmHash) => ({
+const editorConfig = (viewerHash, locateHash, cardEditorHash, osmHash, walkHash) => ({
   ...common,
   entryPoints: ["src/components/editor.ts"],
   outfile: `${out}/homestudio-editor.js`,
   plugins: [sharedI18n],
   define: {
     __FP3D_VIEWER_HASH__: JSON.stringify(viewerHash),
+    __HS_WALK_HASH__: JSON.stringify(walkHash),
     __FP3D_LANG_HASH__: JSON.stringify(langHash),
     __FP3D_LOCATE_HASH__: JSON.stringify(locateHash),
     __FP3D_CARD_EDITOR_HASH__: JSON.stringify(cardEditorHash),
@@ -81,12 +84,13 @@ const importConfig = { ...common, entryPoints: ["src/import/app.ts"], outfile: r
 // The main bundle loads the 3D bundle with a hash of its content in the URL, so a new 3D bundle is
 // never taken from the browser cache (the integration version only changes after a restart).
 // the frontend knows its own version, to notice a backend that still runs an older one
-const mainConfig = (viewerHash, editorHash, cardEditorHash, timeTravelHash, funHash, voiceHash, locateHash) => ({
+const mainConfig = (viewerHash, editorHash, cardEditorHash, timeTravelHash, funHash, voiceHash, locateHash, walkHash) => ({
   ...common,
   entryPoints: ["src/main.ts"],
   outfile: `${out}/homestudio.js`,
   define: {
     __FP3D_VIEWER_HASH__: JSON.stringify(viewerHash),
+    __HS_WALK_HASH__: JSON.stringify(walkHash),
     __FP3D_EDITOR_HASH__: JSON.stringify(editorHash),
     __FP3D_CARD_EDITOR_HASH__: JSON.stringify(cardEditorHash),
     __FP3D_TIMETRAVEL_HASH__: JSON.stringify(timeTravelHash),
@@ -201,24 +205,25 @@ function copyFonts() {
 // 3D 928 KB on 2026-11-21: a finger or the mouse on a pin, a name or a glass card turns and zooms the house (#1248, #1271)
 // 3D 940 KB on 2026-11-23: the fixes of 4.0.2 (camera cones over steps, a terrace's row on the map, robots across floors)
 // locate 170 KB on 2026-11-25: it carries the wall maths of the plan, which grew by the rule for walls in line (#1326) – it had stood at 160.0
-const BUDGET = { "homestudio.js": 870 * 1024, "homestudio-fun.js": 40 * 1024, "homestudio-voice.js": 60 * 1024, "homestudio-locate.js": 170 * 1024, "homestudio-osm.js": 20 * 1024, "homestudio-timetravel.js": 120 * 1024, "homestudio-3d.js": 940 * 1024, "homestudio-editor.js": 1160 * 1024, "homestudio-card-editor.js": 340 * 1024 };
+const BUDGET = { "homestudio.js": 870 * 1024, "homestudio-fun.js": 40 * 1024, "homestudio-voice.js": 60 * 1024, "homestudio-locate.js": 170 * 1024, "homestudio-osm.js": 20 * 1024, "homestudio-timetravel.js": 120 * 1024, "homestudio-3d.js": 940 * 1024, "homestudio-walk.js": 40 * 1024, "homestudio-editor.js": 1160 * 1024, "homestudio-card-editor.js": 340 * 1024 };
 
 copyFonts();
 if (watch) {
   // in watch mode the hash is not tracked; a dev reload fetches the bundle anyway
-  for (const c of [viewerConfig, editorConfig("dev", "dev", "dev", "dev"), cardEditorConfig, timeTravelConfig, funConfig, voiceConfig, locateConfig, osmConfig, mainConfig("dev", "dev", "dev", "dev", "dev", "dev", "dev")]) await (await context(c)).watch();
+  for (const c of [viewerConfig, walkConfig, editorConfig("dev", "dev", "dev", "dev", "dev"), cardEditorConfig, timeTravelConfig, funConfig, voiceConfig, locateConfig, osmConfig, mainConfig("dev", "dev", "dev", "dev", "dev", "dev", "dev", "dev")]) await (await context(c)).watch();
 } else {
   await build(viewerConfig);
+  await build(walkConfig);
   await build(locateConfig);
   await build(osmConfig);
   await build(cardEditorConfig);
-  const editor = editorConfig(hashOf(viewerConfig.outfile), hashOf(locateConfig.outfile), hashOf(cardEditorConfig.outfile), hashOf(osmConfig.outfile));
+  const editor = editorConfig(hashOf(viewerConfig.outfile), hashOf(locateConfig.outfile), hashOf(cardEditorConfig.outfile), hashOf(osmConfig.outfile), hashOf(walkConfig.outfile));
   await build(editor);
   await build(timeTravelConfig);
   await build(funConfig);
   await build(voiceConfig);
   await build(importConfig);
-  await build(mainConfig(hashOf(viewerConfig.outfile), hashOf(editor.outfile), hashOf(cardEditorConfig.outfile), hashOf(timeTravelConfig.outfile), hashOf(funConfig.outfile), hashOf(voiceConfig.outfile), hashOf(locateConfig.outfile)));
+  await build(mainConfig(hashOf(viewerConfig.outfile), hashOf(editor.outfile), hashOf(cardEditorConfig.outfile), hashOf(timeTravelConfig.outfile), hashOf(funConfig.outfile), hashOf(voiceConfig.outfile), hashOf(locateConfig.outfile), hashOf(walkConfig.outfile)));
   let over = false;
   // old Fire-tablet WebViews (Chrome before 91, e.g. Fully Kiosk on a Fire 7) throw on an optional call with spread
   // arguments, `a?.b(...x)` – the roof failed there; lowering the target for it would cost ~11 KB, so it is banned

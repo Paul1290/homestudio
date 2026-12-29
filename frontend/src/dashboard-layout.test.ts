@@ -30,8 +30,32 @@ test("button actions have validated local targets and never accept external or e
   assert.ok(isDashboardAction({kind:"page",pageId:"heat"},pages));
   assert.ok(isDashboardAction({kind:"more-info",entityId:"sensor.temp"},pages));
   assert.ok(isDashboardAction({kind:"navigate",path:"/lovelace/energy"},pages));
+  assert.ok(isDashboardAction({kind:"toggle",entityId:"light.kitchen"},pages));
+  assert.ok(isDashboardAction({kind:"scene",entityId:"scene.evening"},pages));
   for (const action of [
-    {kind:"page",pageId:"missing"}, {kind:"more-info",entityId:"garbage"}, {kind:"service",domain:"lock"},
-    ...["//evil.test","https://evil.test","javascript:alert(1)","/\\evil","/\nfoo"].map(path=>({kind:"navigate",path})),
+    {kind:"page",pageId:"missing"}, {kind:"more-info",entityId:"garbage"}, {kind:"more-info",entityId:"sensor.temp\n"}, {kind:"service",domain:"lock"}, {kind:"toggle",entityId:"lock.front_door"}, {kind:"scene",entityId:"script.not_a_scene"},
+    ...["//evil.test","https://evil.test","javascript:alert(1)","/\\evil","/\nfoo","/lovelace\n"].map(path=>({kind:"navigate",path})),
   ]) assert.equal(isDashboardAction(action,pages),false);
+});
+
+import { dashboardPresentation, dashboardNavigation } from "./dashboard-layout.ts";
+
+test("explicit free layout is never replaced with automatic 3D overview", () => {
+  const page = { id: "home", title: "Home", widgets: [{kind:"building"}, {kind:"clock"}] };
+  assert.equal(dashboardPresentation(page), "overview");
+  assert.equal(dashboardPresentation(page, {embedded:true}), "free");
+  assert.equal(dashboardPresentation({...page, presentation:"free"}), "free");
+  assert.equal(dashboardPresentation({...page, presentation:"overview"}, {embedded:true}), "overview");
+  assert.equal(dashboardPresentation({...page, presentation:"free"}, {session:"overview"}), "overview");
+  assert.equal(dashboardPresentation({...page, widgets:[]}, {session:"overview"}), "free");
+});
+
+test("custom navigation replaces auto pages and empty navigation hides the bar", () => {
+  const pages = [{id:"home",title:"Home"},{id:"heat",title:"Wärme"}];
+  assert.deepEqual(dashboardNavigation({pages}), {
+    position:"bottom", items:pages.map(p=>({id:p.id,title:p.title,action:{kind:"page",pageId:p.id}})),
+  });
+  const custom = {position:"left" as const, items:[]};
+  assert.deepEqual(dashboardNavigation({pages,navigation:custom}), custom);
+  assert.deepEqual(dashboardNavigation({pages:[pages[0]!]}), {position:"bottom",items:[]});
 });

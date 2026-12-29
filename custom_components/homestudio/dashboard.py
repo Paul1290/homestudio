@@ -108,13 +108,27 @@ _ACTION = vol.Any(
     vol.Schema(
         {
             vol.Required("kind"): "more-info",
-            vol.Required("entityId"): vol.All(str, vol.Length(max=255), vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$")),
+            vol.Required("entityId"): vol.All(str, vol.Length(max=255), vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+\Z")),
+        }
+    ),
+    vol.Schema(
+        {
+            vol.Required("kind"): "toggle",
+            vol.Required("entityId"): vol.All(
+                str, vol.Length(max=255), vol.Match(r"^(?:light|switch|fan|input_boolean)\.[a-z0-9_]+\Z")
+            ),
+        }
+    ),
+    vol.Schema(
+        {
+            vol.Required("kind"): "scene",
+            vol.Required("entityId"): vol.All(str, vol.Length(max=255), vol.Match(r"^scene\.[a-z0-9_]+\Z")),
         }
     ),
     vol.Schema(
         {
             vol.Required("kind"): "navigate",
-            vol.Required("path"): vol.All(str, vol.Length(max=512), vol.Match(r"^/(?!/)[^\\\x00-\x20]*$")),
+            vol.Required("path"): vol.All(str, vol.Length(max=512), vol.Match(r"^/(?!/)[^\\\x00-\x20]*\Z")),
         }
     ),
 )
@@ -186,6 +200,7 @@ _PAGE = vol.Schema(
         vol.Required("id"): _ID,
         vol.Required("title"): _TITLE,
         vol.Required("widgets"): vol.All([_WIDGET], vol.Length(max=80)),
+        vol.Optional("presentation"): vol.In(["auto", "free", "overview"]),
     }
 )
 _LAYOUT = vol.Schema(

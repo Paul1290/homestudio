@@ -25,8 +25,12 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Check migrated dashboard source matches shipped runtime
+        run: node sync-dashboard-runtime.mjs --check
       - name: Build and check budgets
         run: npm run build
+      - name: Verify staged lazy chunk contract
+        run: node test-built-chunks.mjs
       - name: Committed bundles are up to date
         if: ${{ !cancelled() }}
         run: diff -qr .build/frontend ../custom_components/homestudio/frontend

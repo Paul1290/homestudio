@@ -1,0 +1,20 @@
+// Run after npm run build. Test the staged lazy chunk contract without replacing
+// the installable bundles while source/artifact migrations are in progress.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+const dir = new URL("./.build/frontend/", import.meta.url);
+const file = name => new URL(name, dir);
+const hash = name => createHash("sha256").update(readFileSync(file(name))).digest("hex").slice(0,12);
+const viewer = await import(file("homestudio-3d.js").href);
+const walk = await import(file("homestudio-walk.js").href);
+assert.equal(typeof viewer.FloorMap, "undefined");
+assert.equal(typeof viewer.WalkCamera, "undefined");
+assert.equal(typeof walk.FloorMap, "function");
+assert.equal(typeof walk.WalkCamera, "function");
+for (const name of ["homestudio.js","homestudio-editor.js"]) {
+  const js = readFileSync(file(name),"utf8");
+  assert.ok(js.includes("homestudio-3d.js?v="+hash("homestudio-3d.js")), name + " must load the hashed HomeStudio viewer");
+  if (name === "homestudio.js") assert.ok(js.includes("homestudio-walk.js?v="+hash("homestudio-walk.js")), name + " must load the hashed walk chunk");
+}
+console.log("Staged viewer and on-demand walking chunk contract passed.");

@@ -3,12 +3,17 @@ on:
   push:
     paths:
       - frontend/test-heat-editor.mjs
+      - frontend/test-dashboard-layout.mjs
+      - frontend/src/dashboard-runtime.js
+      - frontend/src/dashboard-layout.ts
+      - frontend/sync-dashboard-runtime.mjs
       - custom_components/homestudio/frontend/homestudio*.js
       - .github/workflows/heat-editor-smoke.yml
   workflow_dispatch:
 jobs:
   browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,4 +24,6 @@ jobs:
       - run: npm ci
         working-directory: frontend
       - run: node test-heat-editor.mjs
+        working-directory: frontend
+      - run: node test-dashboard-layout.mjs
         working-directory: frontend

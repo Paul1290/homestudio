@@ -25,7 +25,7 @@ import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { pushGate } from "./outdoor.ts";
 import { pinKey } from "./pin-key.ts";
 // the walk through the house at eye height (lives with the viewer it drives)
-export { FloorMap, WalkCamera, type WalkState } from "./walk.ts";
+export type { WalkState } from "./walk.ts"; // walking geometry and camera load only when requested
 
 /** three.js classes lent to the fun packs' bundle (so it carries no copy of three.js). */
 export const funLib = { Group, Mesh, MeshBasicMaterial, CanvasTexture, Color, PlaneGeometry, BufferGeometry: Geometry, Float32BufferAttribute, DoubleSide };

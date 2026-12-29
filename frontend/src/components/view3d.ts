@@ -136,6 +136,7 @@ import { coverPositionable, lightAbilities } from "./quick-menu.ts";
 import "./quick-menu.ts";
 import { load3d } from "../load3d.ts";
 import { loadFun } from "../load-fun.ts";
+import { loadWalk } from "../load-walk.ts";
 import { detectionKind, scaleGlow, buildMarkers, cameraMotionSensors, openMoreInfo, setCameraSensors, stateText, toggleEntity } from "../markers.ts";
 import { activeSections, roofUnderAt, sectionAbove, sectionCutsBelow } from "../roof-sections.ts";
 import { centroid, furnitureFootprint, gangEntities, gangsOf, GANG_TYPES, STAIR_TYPES, TECH_TYPES, isLamp, setTerrain, poolFloorY, LAMP_MODEL, LIFT_SPOTS, outdoorGround, pointInPolygon, poolWaterY, spotDepth, surfaceHeight, zonesOf, type Building, type Floor, type Furniture, type Pet, type StartView } from "../model.ts";
@@ -4433,12 +4434,12 @@ export class Fp3dView3d extends LitElement {
     if (this.petsLoading) return;
     this.petsLoading = true;
     try {
-      const [fun, mod] = await Promise.all([loadFun(), load3d()]);
-      if (!this.viewer || this.pets) return;
+      const [fun, mod, walk] = await Promise.all([loadFun(), load3d(), loadWalk()]);
+      if (this.viewer !== v || this.building !== b || this.pets || !this.isConnected) return;
       this.petsFor = this.building;
       this.pets = fun.startPets({
         lib: mod.funLib,
-        FloorMap: mod.FloorMap,
+        FloorMap: walk.FloorMap,
         viewer: this.viewer as never,
         building: this.building!,
         pets: this.building?.settings.pets?.on !== false && this.petsOn !== false ? (this.building?.settings.pets?.list ?? []) : [],
@@ -4509,7 +4510,14 @@ export class Fp3dView3d extends LitElement {
     const byRoom = roomId ? withRooms.find((f) => f.rooms.some((r) => r.id === roomId)) : undefined;
     const floor = byRoom ?? withRooms.find((f) => f.id === this.floorId) ?? [...withRooms].sort((x, y) => Math.abs(x.elevation) - Math.abs(y.elevation))[0];
     if (!floor) return;
-    const mod = await load3d();
+    let mod: Awaited<ReturnType<typeof loadWalk>>;
+    try {
+      mod = await loadWalk();
+    } catch (err) {
+      console.error("HomeStudio: the walking feature could not load", err);
+      return;
+    }
+    if (this.viewer !== v || this.building !== b || this._walk || !this.isConnected) return;
     this._walk = { room: null, hint: true };
     this.walkChanged(true);
     await this.updateComplete;

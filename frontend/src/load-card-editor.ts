@@ -6,7 +6,7 @@ declare const __FP3D_CARD_EDITOR_HASH__: string;
 let loading: Promise<unknown> | undefined;
 
 export function loadCardEditor(): Promise<unknown> {
-  const url = new URL(`./neonplan3d-card-editor.js?v=${__FP3D_CARD_EDITOR_HASH__}`, new URL(import.meta.url)).href;
+  const url = new URL(`./homestudio-card-editor.js?v=${__FP3D_CARD_EDITOR_HASH__}`, new URL(import.meta.url)).href;
   loading ??= import(/* @vite-ignore */ url);
   return loading;
 }

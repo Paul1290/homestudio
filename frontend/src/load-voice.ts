@@ -8,7 +8,7 @@ declare const __FP3D_VOICE_HASH__: string;
 let loading: Promise<typeof VoiceBundle> | undefined;
 
 export function loadVoice(): Promise<typeof VoiceBundle> {
-  const url = new URL(`./neonplan3d-voice.js?v=${__FP3D_VOICE_HASH__}`, new URL(import.meta.url)).href;
+  const url = new URL(`./homestudio-voice.js?v=${__FP3D_VOICE_HASH__}`, new URL(import.meta.url)).href;
   loading ??= (import(/* @vite-ignore */ url) as Promise<typeof VoiceBundle>).catch((err) => {
     loading = undefined;
     throw err;
