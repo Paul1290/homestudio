@@ -126,15 +126,25 @@ branch is not published to HACS until the remaining gates pass.
 - Corrected an undefined texture-filter reference in the 3D thermal information
   cards and retained the selected building when changing overview display
   settings. The staged dashboard test exercises the actual rebuilt runtime.
-- The final source build, chunk integrity checks, size budgets and all 787
-  frontend unit tests passed. Main: 802.4 KiB; 3D: 939.7 KiB; editor: 1096.5 KiB.
+- Direct thermal selection now uses the actual visible 3D tank and pipe
+  meshes, including wall/roof occlusion. The live detail panel shows linked
+  temperature, flow and pump entities and the supply/return temperature
+  difference. Binary controls require a confirmation, reject unavailable
+  states, and are disabled for read-only cards and replay. The browser test
+  uses intercepted Home Assistant calls; it verifies selection, cancellation,
+  one confirmed command, read-only protection and closing the panel.
+- The staged source build, chunk integrity checks, size budgets and all 789
+  frontend unit tests passed. Main: 807.6 KiB; 3D: 939.9 KiB; editor: 1096.5 KiB.
+  The preceding candidate also passed the full staged dashboard and overview
+  browser tests, including mobile layout and custom palette persistence.
 
 ## Still outstanding
 
-- Restore direct 3D thermal object selection and the detail/control panel,
-  including read-only and replay safeguards. Audit remaining historic 3D/editor
-  behavior and verify the staged candidate against the entire browser regression
-  suite, including color persistence and orientation/navigation.
+- Audit remaining historic 3D/editor behavior, including the architecture
+  ground finish and the old detail panel's storage illustration. Replace the
+  legacy release-only bundle substring assertions with equivalent maintained
+  behavior tests before promoting the staged artifacts. Re-run all browser
+  and integration gates on the exact release candidate.
 - Prove the full rebuilt main/editor/viewer bundles can replace the committed
   bundles using the browser and Home Assistant integration tests. **Do not
   publish a HACS release before this succeeds.**

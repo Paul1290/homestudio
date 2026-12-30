@@ -31,11 +31,13 @@ export type { WalkState } from "./walk.ts"; // walking geometry and camera load 
 export const funLib = { Group, Mesh, MeshBasicMaterial, CanvasTexture, Color, PlaneGeometry, BufferGeometry: Geometry, Float32BufferAttribute, DoubleSide };
 
 export const thermalLib = {...funLib,Vector3,Sprite,SpriteMaterial,SRGBColorSpace,Raycaster};
+export type ThermalSelection = {floorId:string;kind:"tank"|"pipe";id:string;entity?:string};
 export interface ThermalHooks {
   clear(): void;
   sync(): void;
   update(states: Record<string,unknown>,mode: "normal"|"focus"|"off"): void;
   step(now:number,dt:number): boolean;
+  pick(ray:Raycaster):ThermalSelection|null;
 }
 export type { PipeTube };
 import { groundUnder, isCooktopZone, mountBase, packItem, packMotion, packSpinAxis, setPacks, type FurniturePack } from "../packs.ts";
@@ -91,6 +93,7 @@ export interface ViewerOptions {
   onBack?: () => void;
   /** Short tap on a device marker. */
   onDeviceTap?: (entityId: string, x: number, y: number) => void;
+  onThermalTap?: (hit:ThermalSelection)=>void;
   /** Double tap on a room of the opened floor (without it, a double tap goes one level back). */
   onRoomDoubleTap?: (floorId: string, roomId: string) => void;
   /** Long press on a device marker. */
@@ -5226,6 +5229,10 @@ export class FloorplanViewer {
       const p = fv ? this.floorPoint(fv, x, y) : null;
       cb(fv && p ? { floorId: fv.floor.id, x: p[0], z: p[1] } : null);
       return;
+    }
+    if(!this.furnish && this.options.onThermalTap){
+      const heat=this.thermalHooks?.pick(this.rayAt(x,y));
+      if(heat)return this.options.onThermalTap(heat);
     }
     let hit = this.pick(x, y, !this.tapOpens);
     if (this.tapOpens) {

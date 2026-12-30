@@ -29,13 +29,13 @@ try {
     const original=testHass;
     window.layout={version:1,startPageId:"home",displayLayout:"tablet",pages:[
       {id:"home",title:"Home",presentation:"free",widgets:[{id:"clock",kind:"clock",title:"Uhr",bounds:{x:5,y:5,width:30,height:20}}]},
-      {id:"house",title:"Haus",presentation:"overview",widgets:[{id:"house",kind:"building",planId:"main",title:"Haus",bounds:{x:0,y:0,width:100,height:100},view:{quality:"low",theme:"studio_atelier",weather:false}}]}
+      {id:"house",title:"Haus",presentation:"overview",widgets:[{id:"house",kind:"building",planId:"main",title:"Haus",bounds:{x:0,y:0,width:100,height:100},view:{quality:"low",theme:"studio_atelier",weather:false,view_only:false}}]}
     ]};
     window.hass={...original,user:{...original.user,is_admin:true},states:{...original.states,
       "sensor.test_tank":{entity_id:"sensor.test_tank",state:"62",attributes:{unit_of_measurement:"°C"}},
       "switch.test_pump":{entity_id:"switch.test_pump",state:"on",attributes:{}},
       "sensor.test_return":{entity_id:"sensor.test_return",state:"48",attributes:{unit_of_measurement:"°C"}}
-    },callWS:async msg=>{
+    },callService:async (...args)=>{ (window.heatCalls??=[]).push(args); },callWS:async msg=>{
       if(msg.type==="homestudio/dashboard/get")return {revision:1,layout};
       if(msg.type==="homestudio/building/save"){
         window.savedNetwork=structuredClone(msg.building.settings.homestudio_site_thermal);window.savedBase=msg.base_revision;
@@ -88,6 +88,41 @@ try {
     return {hidden,mode:viewer.thermalMode,flows:layer.flows.length,temperature:layer.tanks[0].target[2]};
   });
   assert.equal(thermal.hidden,true);assert.equal(thermal.mode,"focus");assert.equal(thermal.temperature,62);
+  await page.evaluate(()=>{
+    const ov=runtime().shadowRoot.querySelector("homestudio-overview");
+    const viewer=ov.viewer,[id,layer]=[...viewer.thermalHooks.layers][0],tank=layer.tanks[0].tank;
+    viewer.setFloor(id,false);viewer.setHideRoof(true);viewer.focus(id,tank.x,tank.z,1,null,{radius:4,phi:.25});
+    window.heatView=()=>ov.card.view3d();
+    window.pickHeat=()=>{
+      const body=layer.tanks[0].body,point=body.position.clone();body.getWorldPosition(point);point.project(viewer.camera);
+      const rect=viewer.renderer.domElement.getBoundingClientRect(),x=(point.x+1)*rect.width/2,y=(1-point.y)*rect.height/2;
+      const hit=viewer.thermalHooks.pick(viewer.rayAt(x,y));
+      return hit?.id==="test_tank"?{x,y}:null;
+    };
+  });
+  await page.waitForFunction(()=>pickHeat(),{timeout:30000});
+  await page.evaluate(()=>{
+    const {x,y}=pickHeat();
+    heatView().viewer.onTap(x,y);
+  });
+  await page.waitForFunction(()=>heatView().shadowRoot.querySelector(".hs3d-heat-detail")?.textContent.includes("14.0 K"));
+  const control=await page.evaluate(async()=>{
+    const view=heatView(),panel=()=>view.shadowRoot.querySelector(".hs3d-heat-detail"),
+      button=()=>[...panel().querySelectorAll("button")].find(b=>b.textContent.trim()==="Ausschalten");
+    window.confirm=()=>false;button().click();await view.updateComplete;
+    const denied=(window.heatCalls??[]).length===0;
+    window.confirm=()=>true;button().click();await view.updateComplete;
+    const calls=window.heatCalls??[];
+    view.thermalReadOnly=true;await view.updateComplete;
+    const readOnly=!button();
+    await view.hsHeatToggle("switch.test_pump","Pumpe");
+    panel().querySelector('[aria-label="Schließen"]').click();await view.updateComplete;
+    return {denied,readOnly,calls,closed:!panel()};
+  });
+  assert.ok(control.denied&&control.readOnly&&control.closed);
+  assert.deepEqual(control.calls,[["switch","turn_off",{entity_id:"switch.test_pump"}]]);
+  console.log("Staged 3D heat picking, live details, confirmation and read-only guard passed.");
+
   assert.equal(requested.some(u=>u.includes("/homestudio-heat-editor.js?")),false);
   await page.evaluate(()=>{host.remove();window.host=document.createElement("homestudio-panel");host.hass=hass;document.body.append(host);});
   await page.waitForFunction(()=>host.data?.building&&host.data?.plans?.length>1);

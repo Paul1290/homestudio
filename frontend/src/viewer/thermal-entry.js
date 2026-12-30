@@ -67,5 +67,24 @@ export function createThermalController(viewer, lib) {
     }
     return moving;
   };
-  return {clear,sync,update,step,layers};
+  const pick=ray=>{
+    if(mode==="off")return null;
+    const targets=[],metadata=new Map();
+    viewer.root.updateMatrixWorld(true);
+    for(const [floorId,layer] of layers){
+      if(!layer.group.visible||floorId!=="site"&&!viewer.floorMap.get(floorId)?.group.visible)continue;
+      layer.group.traverseVisible(obj=>{
+        if(!obj.isMesh&&!obj.isSprite)return;
+        let node=obj;
+        while(node&&!node.userData.hsThermal&&node!==layer.group)node=node.parent;
+        if(node?.userData.hsThermal){targets.push(obj);metadata.set(obj,{...node.userData.hsThermal,floorId});}
+      });
+    }
+    const blocked=occlusion();
+    for(const hit of ray.intersectObjects(targets,false)){
+      if(!blocked?.(hit.point))return metadata.get(hit.object);
+    }
+    return null;
+  };
+  return {clear,sync,update,step,pick,layers};
 }

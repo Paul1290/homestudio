@@ -137,6 +137,8 @@ import { coverPositionable, lightAbilities } from "./quick-menu.ts";
 import "./quick-menu.ts";
 import { load3d } from "../load3d.ts";
 import { hasThermal, thermalEntities, loadThermal, type ThermalMode } from "../load-thermal.ts";
+import { thermalDetails, thermalSwitchable } from "../thermal-details.ts";
+import type { ThermalSelection } from "../viewer/viewer3d.ts";
 import { loadFun } from "../load-fun.ts";
 import { loadWalk } from "../load-walk.ts";
 import { detectionKind, scaleGlow, buildMarkers, cameraMotionSensors, openMoreInfo, setCameraSensors, stateText, toggleEntity } from "../markers.ts";
@@ -315,6 +317,10 @@ export class Fp3dView3d extends LitElement {
     sunFx: { attribute: false },
     weatherEntityId: { attribute: false },
     thermalMode: { attribute: false },
+    thermalReadOnly: { attribute: false },
+    _hsHeatSelection: { state: true },
+    _hsHeatBusy: { state: true },
+    _hsHeatError: { state: true },
     studioWeather: { attribute: false },
     studioTransparent: { attribute: false },
     studioStartFloor: { attribute: false },
@@ -499,6 +505,10 @@ export class Fp3dView3d extends LitElement {
   /** The weather entity to use (null: the first one). */
   declare weatherEntityId: string | null;
   declare thermalMode: ThermalMode;
+  declare thermalReadOnly: boolean;
+  private declare _hsHeatSelection: ThermalSelection|null;
+  private declare _hsHeatBusy: string|null;
+  private declare _hsHeatError: string;
   private thermalPending = new WeakSet<FloorplanViewer>();
   private floorHeating: Awaited<ReturnType<typeof loadFloorHeating>> | null = null;
   private floorHeatingPending=false;
@@ -826,6 +836,7 @@ export class Fp3dView3d extends LitElement {
     this.weatherEntityId = null;
     this.studioWeather = false;
     this.thermalMode = "normal";
+    this.thermalReadOnly=false;this._hsHeatSelection=null;this._hsHeatBusy=null;this._hsHeatError="";
     this.studioTransparent = false;
     this.studioStartFloor = null;
     this._flash = false;
@@ -1086,6 +1097,7 @@ export class Fp3dView3d extends LitElement {
       host.addEventListener("pointerdown", (e) => {
         if (this._central && !(e.target as Element | null)?.closest?.(".hs3d-central, .hs3d-central-btn")) this._central = false;
         if (this._info) this._info = null;
+        if(this._hsHeatSelection)this._hsHeatSelection=null;
       });
       // a graphics chip that lost its context right at the start of this version before starts without the newer
       // effects (#827); only a loss within the first seconds while the page is shown is remembered
@@ -1101,6 +1113,7 @@ export class Fp3dView3d extends LitElement {
           floor.rooms.length === 1 ? translate(this.hass, "floor_rooms_one") : translate(this.hass, "floor_rooms", { n: floor.rooms.length }),
         onBack: () => this.fire("back", {}),
         onDeviceTap: (id, x, y) => this.onDeviceTap(id, x, y),
+        onThermalTap: hit=>this.onThermalTap(hit),
         onDeviceHold: (id, x, y) => this.onDeviceHold(id, x, y),
         onRoomDoubleTap: (floorId, roomId) => this.onRoomDoubleTap(floorId, roomId),
         onDeviceSwipe: (id, phase, dy, x, y) => this.onDeviceSwipe(id, phase, dy, x, y),
@@ -1229,6 +1242,7 @@ export class Fp3dView3d extends LitElement {
     const drawn = changed.has("building") && this.building ? planKey(this.building) : this.drawnPlan;
     const sameHouse = changed.has("building") && drawn === this.drawnPlan;
     this.drawnPlan = drawn;
+    if(this._hsHeatSelection && ((changed.has("building")&&!sameHouse)||changed.has("floorId")||changed.has("roomId")||changed.has("thermalMode")&&this.thermalMode==="off"))this._hsHeatSelection=null;
     if (changed.has("building") && this.building && !sameHouse) {
       // a new start view (just remembered in the editor) shows right away in the house view
       const start = JSON.stringify(this.startViewOf());
@@ -6758,6 +6772,48 @@ export class Fp3dView3d extends LitElement {
     next();
   }
 
+  private onThermalTap(hit:ThermalSelection):void {
+    if(this.thermalMode==="off"||this._walk)return;
+    this._menu=null;
+    this._hsHeatError="";
+    this._hsHeatSelection=hit;
+  }
+
+  private hsHeatSwitchable(id:string):boolean{
+    return thermalSwitchable(this.hass?.states??{},id,this.ro||this.thermalReadOnly);
+  }
+
+  private async hsHeatToggle(id:string,label:string):Promise<void>{
+    if(this._hsHeatBusy||!this.hsHeatSwitchable(id))return;
+    const state=this.hass.states[id].state;
+    if(!confirm(label+" wirklich "+(state==="on"?"ausschalten":"einschalten")+"?"))return;
+    if(!this.hsHeatSwitchable(id)||this.hass.states[id].state!==state)return;
+    this._hsHeatBusy=id;this._hsHeatError="";
+    try{
+      await this.hass.callService(id.split(".")[0],state==="on"?"turn_off":"turn_on",{entity_id:id});
+    }catch(e){this._hsHeatError=e instanceof Error?e.message:String(e);}
+    finally{this._hsHeatBusy=null;}
+  }
+
+  private hsRenderHeatPanel(){
+    const selected=this._hsHeatSelection;
+    if(!selected||this.thermalMode==="off"||this._walk)return nothing;
+    const b=this.shownBuilding();
+    if(!b)return nothing;
+    const detail=thermalDetails(b,selected,this.hass?.states??{});
+    if(!detail)return nothing;
+    const stop=(e:Event)=>e.stopPropagation();
+    return html`<section class="hs3d-heat-detail" aria-label="Wärme-Details" @pointerdown=${stop} @pointerup=${stop} @click=${stop} @wheel=${stop}>
+      <header><ha-icon icon=${detail.tank?"mdi:water-boiler":"mdi:pipe"}></ha-icon><h3>${detail.name}</h3><button aria-label="Schließen" @click=${()=>this._hsHeatSelection=null}>✕</button></header>
+      ${detail.delta?html`<div class="hs3d-heat-delta"><span>Spreizung</span><b>${detail.delta}</b></div>`:nothing}
+      ${detail.rows.map(row=>html`<div class="hs3d-heat-row"><span><small>${row.label}</small><b>${row.value}</b></span>
+        ${row.control&&this.hsHeatSwitchable(row.id)?html`<button ?disabled=${!!this._hsHeatBusy} @click=${()=>void this.hsHeatToggle(row.id,row.label)}>${this.hass.states[row.id].state==="on"?"Ausschalten":"Einschalten"}</button>`:nothing}
+        ${!this.ro&&!this.thermalReadOnly?html`<button aria-label=${row.label+" – Details"} @click=${()=>openMoreInfo(this,row.id)}>⋯</button>`:nothing}
+      </div>`)}
+      ${this._hsHeatError?html`<p role="alert">${this._hsHeatError}</p>`:nothing}
+    </section>`;
+  }
+
   protected render() {
     const sky = this._sky;
     const mix = (a: number[], b: number[]) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * sky)).join(",")})`;
@@ -6777,7 +6833,7 @@ export class Fp3dView3d extends LitElement {
       ${this.renderZoomBackground()}
       ${this._error ? html`<p class="hs3d-error">${this._error}</p>` : nothing} ${this.clean ? nothing : this.renderEnergy()} ${this.renderHologram()} ${this.clean ? nothing : this.renderLegend()}
       ${this.clean && this._find !== null && !this._walk ? this.renderFind() : nothing}
-      ${this.renderClock()} ${this.renderAlerts()} ${this.clean || this._walk ? nothing : html`${this.renderHousehold()} ${this.renderThumbs()} ${this.renderScenes()} ${this.renderFind()} ${this.renderCentral()}`} ${this.clean ? nothing : this.renderWalk()} ${this.renderSwipe()} ${this.renderInfo()} ${this.renderBinInfo()} ${this.renderGangMenu()} ${this.renderThrough()} ${this.renderCamPop()} ${this.renderCameraWall()} ${this.renderSheet()} ${this.renderModulePopup()} ${this.renderSettings()} ${this.renderNote()} ${this.renderTourStop()}
+      ${this.renderClock()} ${this.renderAlerts()} ${this.clean || this._walk ? nothing : html`${this.renderHousehold()} ${this.renderThumbs()} ${this.renderScenes()} ${this.renderFind()} ${this.renderCentral()}`} ${this.clean ? nothing : this.renderWalk()} ${this.renderSwipe()} ${this.renderInfo()} ${this.hsRenderHeatPanel()} ${this.renderBinInfo()} ${this.renderGangMenu()} ${this.renderThrough()} ${this.renderCamPop()} ${this.renderCameraWall()} ${this.renderSheet()} ${this.renderModulePopup()} ${this.renderSettings()} ${this.renderNote()} ${this.renderTourStop()}
       ${this.clean ? nothing : this.renderProHint()} ${this.renderMenu()} ${this.renderEye()} ${this.building?.settings.surroundings?.on && this.surroundings ? html`<a class="hs3d-osm-credit" href=${OSM_COPYRIGHT} target="_blank" rel="noopener">© OpenStreetMap</a>` : nothing}
       ${this.renderMic()} ${this.renderFlyIn()}
       ${this._spotHint ? html`<button class="hs3d-spot-hint" @click=${() => this.viewer?.pickSpot(null)}>📍 ${this._spotHint} <span aria-hidden="true">✕</span></button>` : nothing}
@@ -6804,6 +6860,20 @@ export class Fp3dView3d extends LitElement {
         position: relative;
         min-height: 200px;
       }
+      .hs3d-heat-detail {
+        position:absolute;z-index:90;top:12px;right:12px;max-height:calc(100% - 24px);width:min(330px,calc(100% - 24px));
+        overflow:auto;box-sizing:border-box;padding:16px;border:1px solid #71869b77;border-radius:20px;
+        background:linear-gradient(145deg,#223344f5,#111b29f5);backdrop-filter:blur(18px);color:#eaf2f8;
+        box-shadow:0 12px 35px #0006;pointer-events:auto;font:14px system-ui;
+      }
+      .hs3d-heat-detail header,.hs3d-heat-row,.hs3d-heat-delta{display:flex;gap:10px;align-items:center;}
+      .hs3d-heat-detail h3,.hs3d-heat-row>span,.hs3d-heat-delta>span{flex:1;min-width:0;overflow-wrap:anywhere;}
+      .hs3d-heat-detail h3{margin:0;font-size:17px;}
+      .hs3d-heat-row,.hs3d-heat-delta{padding:10px;margin-top:8px;border-radius:12px;background:#ffffff0b;border:1px solid #ffffff15;}
+      .hs3d-heat-row b,.hs3d-heat-row small{display:block;}
+      .hs3d-heat-row small{color:#a7bdcf;margin-bottom:3px;}
+      .hs3d-heat-detail button{border:1px solid #ffffff30;background:#ffffff12;color:inherit;border-radius:10px;padding:9px;cursor:pointer;min-height:40px;}
+      .hs3d-heat-detail button:disabled{opacity:.5;cursor:default;}
       /* a tag: light text on a solid dark plate, the bin's colour as its edge and a soft glow (coloured text – a
          blue paper bin's – was hard to read) */
       .hs3d-holo.hs3d-holo-bin {
