@@ -125,7 +125,7 @@ import { parkedVehicle, PRESENT_STATES, parkedVehicles, vehicleFurniture } from 
 import { TRAIL_ICON, TRAIL_WINDOW_MS, trailEvents, trailPoints, trailSources, trailTime, type HistoryRow } from "../trail.ts";
 import { limitEffects, weatherEntity, weatherState } from "../weather.ts";
 import { SHOW_PRESENCE } from "../flags.ts";
-import { hasFeature, manualUrl, projectionOn, released, shopUrl, type Feature } from "../features.ts";
+import { SHOW_UPSTREAM_SHOP, hasFeature, manualUrl, projectionOn, released, shopUrl, type Feature } from "../features.ts";
 import { searchIndex, searchItems, type SearchItem } from "../search.ts";
 import type { Shown } from "../voice/targets.ts";
 import { anyModule, moduleAlerts, moduleCards, moduleMenuSheets, modulePools, moduleRoomSheets, moduleScene, moduleSettings, modulesWithSettings, moduleVoice, moduleWatched, modulePopups, syncModules, type ModuleCard, type ModuleField, type ModuleHost, type ModuleSheet, type PlanCamera, type PopupSection, type ScenePiece, type SpokenAlert, type SpokenCar, type SpokenDevice, type SpokenOpening, type VoiceAnswer } from "../modules.ts";
@@ -6830,7 +6830,8 @@ export class Fp3dView3d extends LitElement {
     const styleBg = this.effectiveStyle().bg;
     const own = backdropCss(this.building?.settings.backdrop) ?? (styleBg ? `linear-gradient(180deg, ${styleBg[0]}, ${styleBg[1]})` : null);
     const pinK = this.pinSize === "small" ? 0.8 : this.pinSize === "large" ? 1.25 : 1;
-    const style = `--hs3d-pin-k:${pinK};--hs3d-room-scale:${roomScale(this.building)};--hs3d-sky:${mix(stage.night[0], stage.day[0])};--hs3d-ground:${mix(stage.night[1], stage.day[1])}${this.studioTransparent ? ";background:transparent" : own ? `;background:${own}` : ""}`;
+    const floorScale = Math.min(1.5, Math.max(.3, this.building?.settings.floor_label_scale ?? 1));
+    const style = `--hs3d-floor-scale:${floorScale};--hs3d-floor-text-scale:${.35+.65*floorScale};--hs3d-floor-info-display:${this.building?.settings.floor_label_info===false?"none":"block"};--hs3d-pin-k:${pinK};--hs3d-room-scale:${roomScale(this.building)};--hs3d-sky:${mix(stage.night[0], stage.day[0])};--hs3d-ground:${mix(stage.night[1], stage.day[1])}${this.studioTransparent ? ";background:transparent" : own ? `;background:${own}` : ""}`;
     return html`<div
       @touchstart=${this.keepTouch}
       @touchmove=${this.keepTouch}
@@ -6842,7 +6843,7 @@ export class Fp3dView3d extends LitElement {
       ${this._error ? html`<p class="hs3d-error">${this._error}</p>` : nothing} ${this.clean ? nothing : this.renderEnergy()} ${this.renderHologram()} ${this.clean ? nothing : this.renderLegend()}
       ${this.clean && this._find !== null && !this._walk ? this.renderFind() : nothing}
       ${this.renderClock()} ${this.renderAlerts()} ${this.clean || this._walk ? nothing : html`${this.renderHousehold()} ${this.renderThumbs()} ${this.renderScenes()} ${this.renderFind()} ${this.renderCentral()}`} ${this.clean ? nothing : this.renderWalk()} ${this.renderSwipe()} ${this.renderInfo()} ${this.hsRenderHeatPanel()} ${this.renderBinInfo()} ${this.renderGangMenu()} ${this.renderThrough()} ${this.renderCamPop()} ${this.renderCameraWall()} ${this.renderSheet()} ${this.renderModulePopup()} ${this.renderSettings()} ${this.renderNote()} ${this.renderTourStop()}
-      ${this.clean ? nothing : this.renderProHint()} ${this.renderMenu()} ${this.renderEye()} ${this.building?.settings.surroundings?.on && this.surroundings ? html`<a class="hs3d-osm-credit" href=${OSM_COPYRIGHT} target="_blank" rel="noopener">© OpenStreetMap</a>` : nothing}
+      ${!this.clean && SHOW_UPSTREAM_SHOP ? this.renderProHint() : nothing} ${this.renderMenu()} ${this.renderEye()} ${this.building?.settings.surroundings?.on && this.surroundings ? html`<a class="hs3d-osm-credit" href=${OSM_COPYRIGHT} target="_blank" rel="noopener">© OpenStreetMap</a>` : nothing}
       ${this.renderMic()} ${this.renderFlyIn()}
       ${this._spotHint ? html`<button class="hs3d-spot-hint" @click=${() => this.viewer?.pickSpot(null)}>📍 ${this._spotHint} <span aria-hidden="true">✕</span></button>` : nothing}
       ${this._announce ? html`<div class="hs3d-announce" role="status" @click=${() => (this._announce = null)}>📢 ${this._announce}</div>` : nothing}
@@ -7316,22 +7317,23 @@ export class Fp3dView3d extends LitElement {
       .hs3d-pin-floor {
         display: grid;
         justify-items: start;
-        gap: 1px;
-        padding: 8px 14px;
-        border-radius: 12px;
-        background: var(--hs3d-accent);
-        color: var(--hs3d-accent-text);
-        border-color: transparent;
-        box-shadow: 0 0 22px rgba(55, 224, 255, 0.28);
+        gap: calc(1px * var(--hs3d-floor-scale, 1));
+        padding: calc(7px * var(--hs3d-floor-scale, 1)) calc(12px * var(--hs3d-floor-scale, 1));
+        border-radius: calc(10px * var(--hs3d-floor-scale, 1));
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
+        border-color: color-mix(in srgb, currentColor 18%, transparent);
+        box-shadow: 0 3px 12px #0002;
       }
       .hs3d-pin-floor b {
-        font: 700 15px var(--hs3d-title-font);
-        letter-spacing: -0.01em;
+        font: 650 calc(15px * var(--hs3d-floor-text-scale, 1)) var(--hs3d-title-font);
       }
       .hs3d-pin-floor span {
-        font: 500 12px var(--hs3d-font);
+        display: var(--hs3d-floor-info-display, block);
+        font: 500 calc(12px * var(--hs3d-floor-text-scale, 1)) var(--hs3d-font);
         opacity: 0.78;
       }
+      .hs3d-pin-floor span:empty, :host([studio-overview]) .hs3d-pin-floor { display:none }
       .hs3d-dev {
         position: absolute;
         left: 0;

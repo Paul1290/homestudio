@@ -44,6 +44,7 @@ try {
       const result=await original.callWS(msg);
       if(msg.type==="homestudio/building/get"&&result?.building){
         const b=structuredClone(result.building),floor=b.floors[0],point=floor.rooms[0].points[0];
+        b.settings.floor_label_scale=.5;b.settings.floor_label_info=false;b.settings.floor_labels=false;
         floor.rooms[0].heating={mode:"loops",entity:"switch.test_pump",spacing:.18,width:.025,color:"#ff782e",brightness:.9,direction:"horizontal",pattern:"spiral",circuitCount:1};
         floor.thermal={tanks:[{id:"test_tank",name:"Test-Pufferspeicher",x:point[0]+1,y:0,z:point[1]+1,diameter:1,height:2,top:"sensor.test_tank",middle:"",bottom:"",infoCard:{enabled:true,supply:"sensor.test_tank",return:"sensor.test_return",showSupply:true,showReturn:true,showDelta:true,status:"switch.test_pump",showStatus:true},ports:[{id:"supply",name:"Vorlauf",role:"supply",angle:90,height:80}]}],
           pipes:[{id:"test_pipe",name:"Vorlauf",role:"supply",diameter:.05,entity:"switch.test_pump",points:[{x:point[0]+1,y:1,z:point[1]+1},{x:point[0]+3,y:1,z:point[1]+1}]}]};
@@ -56,12 +57,12 @@ try {
     host.hass=hass;host.editing=true;document.body.append(host);
     window.runtime=()=>host.shadowRoot?.querySelector("hs3d-dashboard-editor,hs3d-dashboard-panel,hs3d-dashboard-card");
   });
-  await page.waitForFunction(()=>runtime()?.page?.id==="home"&&runtime()?.shadowRoot.querySelector(".display-frame"));
+  await page.waitForFunction(()=>runtime()?.page?.id==="house"&&runtime()?.shadowRoot.querySelector(".display-frame"));
   assert.equal(requested.filter(u=>u.includes("/homestudio-dashboard.js?")).length,1);
   assert.equal(await page.evaluate(()=>runtime().canEdit),true);
   await page.evaluate(()=>{host.remove();window.host=document.createElement("homestudio-dashboard-panel");host.hass=hass;document.body.append(host);});
-  await page.waitForFunction(()=>runtime()?.page?.id==="home");
-  await page.evaluate(()=>{runtime()._page="house";});
+  await page.waitForFunction(()=>runtime()?.page?.id==="house");
+  assert.equal(await page.evaluate(()=>runtime()._layout.pages.length),2);
   await page.waitForFunction(()=>{
     const overview=runtime()?.shadowRoot?.querySelector("homestudio-overview");
     return overview?.viewer?.renderer?.info?.render?.calls>0&&overview.targets.some(t=>t.kind==="room");
@@ -139,6 +140,11 @@ try {
   assert.equal(requested.some(u=>u.includes("/homestudio-heat-editor.js?")),false);
   await page.evaluate(()=>{host.remove();window.host=document.createElement("homestudio-panel");host.hass=hass;document.body.append(host);});
   await page.waitForFunction(()=>host.data?.building&&host.data?.plans?.length>1);
+  await page.waitForFunction(()=>host.shadowRoot.querySelector("hs3d-view3d")?.viewer);
+  assert.ok(await page.evaluate(()=>!host.shadowRoot.querySelector(".hs3d-tab-ext") && !host.shadowRoot.querySelector("hs3d-extensions")));
+  await page.evaluate(()=>host.setMode("extensions"));
+  assert.equal(await page.evaluate(()=>host._mode),"view");
+  assert.ok(await page.evaluate(()=>{const v=host.shadowRoot.querySelector("hs3d-view3d");return v.building.settings.floor_labels===false&&v.building.settings.floor_label_scale===.5&&[...v.shadowRoot.querySelectorAll(".hs3d-pin-floor")].every(el=>el.hidden)}));
   await page.evaluate(()=>host.setMode("heat"));
   await page.waitForFunction(()=>host.shadowRoot?.querySelector("homestudio-heat-site")?.ready);
   assert.equal(requested.filter(u=>u.includes("/homestudio-heat-editor.js?")).length,1);

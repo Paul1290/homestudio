@@ -318,9 +318,9 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         this.scope = scope;
         if (
           this.selection &&
-          ((card._roomId && card._roomId !== this.selection.roomId) ||
-            (this.selection.floorId && this.selection.floorId !== card.currentFloor()) ||
-            (this.selection.kind === "room" && this.selection.roomId !== card._roomId))
+          ((card._roomId && card._roomId !== this.sceneRoom(this.selection)) ||
+            (this.selection.floorId && this.sceneFloor(this.selection) !== card.currentFloor()) ||
+            (this.selection.kind === "room" && this.sceneRoom(this.selection) !== card._roomId))
         )
           this.selection = null;
         this.requestUpdate();
@@ -427,17 +427,47 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const item = this.targets.find(
         (a) =>
           a.kind === "room" &&
-          (this.card.isSite && !this.card.hsPlan
-            ? (a.planId === "main" ? a.roomId : a.planId + ":" + a.roomId) === detail.roomId
-            : a.planId === (this.card.hsPlan ?? null) &&
-              a.roomId === detail.roomId &&
-              (!detail.floorId || a.floorId === detail.floorId)),
+          this.sceneRoom(a) === detail.roomId &&
+          (!detail.floorId || this.sceneFloor(a) === detail.floorId),
       );
       if (item) {
         event.stopPropagation();
         this.go(item);
       }
     };
+    sceneRoom(item) {
+      return item.roomId && this.card?.isSite && item.planId && item.planId !== "main" ? item.planId + ":" + item.roomId : item.roomId;
+    }
+    sceneFloor(item) {
+      if (!item.floorId || !this.card?.isSite || !item.planId || item.planId === "main") return item.floorId;
+      const source = this.card.watch.all(this.card.data).get(item.planId)?.floors.find(f => f.id === item.floorId);
+      const room = source?.rooms[0];
+      const id = item.planId + ":" + item.floorId;
+      // composeSite merges floors at the same level, prefixing their rooms.
+      const floors = this.card.hsShownPlan()?.floors ?? [];
+      return floors.find(f => f.id === id || room && f.rooms.some(r => r.id === item.planId + ":" + room.id))?.id ?? id;
+    }
+    scenePoint(item) {
+      if (!this.card?.isSite || !item.planId || item.planId === "main" || item.world) return item;
+      const site = this.card.data.plans.find(p => p.id === item.planId)?.site;
+      const angle = (site?.rot ?? 0) * Math.PI / 180;
+      return {...item, x: item.x*Math.cos(angle)-item.z*Math.sin(angle)+(site?.x??0), z: item.x*Math.sin(angle)+item.z*Math.cos(angle)+(site?.y??0)};
+    }
+    focusBuilding(viewer, item) {
+      const prefix = item.planId === "main" ? "" : item.planId + ":";
+      const belongs = id => prefix ? id.startsWith(prefix) : !id.includes(":");
+      const target = viewer.controls.view.target.clone(), size = target.clone();
+      let x0=Infinity,z0=Infinity,y0=Infinity,x1=-Infinity,z1=-Infinity,y1=-Infinity;
+      for(const fv of viewer.floors) for(const r of fv.floor.rooms) if(belongs(r.id)) for(const [x,z] of r.points) {
+        x0=Math.min(x0,x); z0=Math.min(z0,z); x1=Math.max(x1,x); z1=Math.max(z1,z);
+        y0=Math.min(y0,fv.floor.elevation+fv.ty); y1=Math.max(y1,fv.floor.elevation+fv.ty+fv.floor.height);
+      }
+      if(!Number.isFinite(x0)) return viewer.fit(650,true);
+      target.set((x0+x1)/2,y0+(y1-y0)*.45,(z0+z1)/2);
+      size.set(x1-x0,y1-y0,z1-z0);
+      viewer.controls.flyTo({target,radius:Math.max(4,viewer.distanceFor(size)*1.12)},650,true);
+      viewer.invalidate();
+    }
     async go(item) {
       if (!item || !this.card) return;
       const card = this.card,
@@ -455,8 +485,9 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         this.change({ view: { thermal_mode: "normal" } });
       card.touch();
       card.hsPlan = item.planId ?? null;
-      card._floorId = item.floorId ?? card._config.floor ?? null;
-      card._roomId = item.kind === "room" ? item.roomId : null;
+      const floorId = this.sceneFloor(item), roomId = this.sceneRoom(item), point = this.scenePoint(item);
+      card._floorId = floorId ?? card._config.floor ?? null;
+      card._roomId = item.kind === "room" ? roomId : null;
       card.roomApplied = true;
       card.requestUpdate();
       await this.hostPanel.updateComplete;
@@ -467,21 +498,22 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       await view?.updateComplete;
       for (let i = 0; i < 65 && this.isConnected && this.seq === ticket; i++) {
         const viewer = view?.viewer;
-        if (viewer && (!item.floorId || viewer.floorMap.has(item.floorId))) {
+        if (viewer && (!floorId || viewer.floorMap.has(floorId))) {
           if (item.world) {
             const target = viewer.controls.view.target.clone().set(item.x, item.y, item.z);
             viewer.controls.flyTo({ target, radius: 10, phi: 0.58 }, 650);
             viewer.invalidate();
           } else if (item.kind === "device" || item.kind === "heat") {
-            viewer.focus(item.floorId, item.x, item.z, item.y ?? 0, item.entity || null, {
+            viewer.focus(floorId, point.x, point.z, item.y ?? 0, item.entity || null, {
               radius: item.kind === "heat" ? 5 : 4.4,
               phi: 0.68,
             });
           } else if (item.kind === "room") {
-            const room = viewer.floorMap.get(item.floorId)?.floor.rooms.find((r) => r.id === item.roomId);
-            const span = room ? Math.max(...room.points.map(([x, z]) => Math.hypot(x - item.x, z - item.z))) : 3;
-            viewer.focus(item.floorId, item.x, item.z, 0.35, null, { radius: Math.max(4.6, span * 2.1), phi: 0.4 });
-          } else viewer.fit(650, true);
+            const room = viewer.floorMap.get(floorId)?.floor.rooms.find((r) => r.id === roomId);
+            const span = room ? Math.max(...room.points.map(([x, z]) => Math.hypot(x - point.x, z - point.z))) : 3;
+            viewer.focus(floorId, point.x, point.z, 0.35, null, { radius: Math.max(4.6, span * 2.1), phi: 0.4 });
+          } else if (card.isSite && item.planId && item.kind === "building") this.focusBuilding(viewer, item);
+          else viewer.fit(650, true);
           return;
         }
         await new Promise((resolve) => setTimeout(resolve, 80));
@@ -564,7 +596,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       if (this.group === "building") return this.targets.filter((i) => i.kind === "building");
       const level = this.card?.currentFloor();
       if (level && this.floors.length > 1 && this.group === "room")
-        return scope.filter((i) => i.kind === this.group && i.floorId === level);
+        return scope.filter((i) => i.kind === this.group && this.sceneFloor(i) === level);
       return scope.filter((i) => i.kind === this.group);
     }
     row(item) {
@@ -598,7 +630,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         search = !!this.query.trim(),
         floors = this.floors;
       const buildings = this.targets.filter((i) => i.kind === "building");
-      const level = floors.find((f) => f.floorId === this.card?.currentFloor());
+      const level = floors.find((f) => this.sceneFloor(f) === this.card?.currentFloor());
       const allRooms = this.targets.filter((i) => i.kind === "room");
       const choices = Object.keys(groups).filter(
         (k) => k === "building" || k === "room" || this.targets.some((i) => i.kind === k),
@@ -660,9 +692,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
               : nothing
           }
         </section>
-        <button class="free" @click=${() => this.hostPanel.hsToggleOverview(this.pageData, false)}>
-          ${icon("grid")}Freies Layout${icon("next")}
-        </button>
+        ${this.hostPanel.singleDashboard ? nothing : html`<button class="free" @click=${() => this.hostPanel.hsToggleOverview(this.pageData, false)}>${icon("grid")}Freies Layout${icon("next")}</button>`}
       </aside>`;
     }
     inspector() {
@@ -737,7 +767,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const model = {
         ...active,
         showRoof: interior ? false : active.showRoof,
-        view: { studio_transparent: true, surroundings: false, ...opts, studio_overview: true,
+        view: { studio_transparent: true, surroundings: false, ...opts, ...(this.hostPanel.canEdit?{view_only:true}:{}), studio_overview: true,
           room_names:wholeSite?this.overrides?.[active.id]?.view?.room_names===true:opts.room_names!==false,
           markers: wholeSite&&opts.markers==null?"none":opts.markers??"important" },
       };
@@ -745,19 +775,19 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         clock = this.pageData.widgets.some((w) => w.kind === "clock"),
         site = active.planId === "site";
       const plan = this.activePlan,
-        level = this.floors.find((f) => f.floorId === this.card?.currentFloor());
+        level = this.floors.find((f) => this.sceneFloor(f) === this.card?.currentFloor());
       const title = site ? "Grundstück" : plan?.name || "Mein Zuhause";
       const building = site && plan?.planId ? plan : null;
       const focused = item && (item.kind === "device" || item.kind === "heat");
       const heat = opts.thermal_mode === "focus";
       const places = this.targets.filter((t) => t.kind === "building" && t.planId && t.anchor);
       this.anchors =
-        site && !building && !this.card?._roomId && !this.card?._floorId && !focused && places.length > 1 ? places : [];
-      const pin = focused && !item.world && this.viewer?.floorMap.get(item.floorId);
-      if (pin)
-        this.anchors = [
-          { ...item, anchor: { x: item.x, y: item.y + pin.floor.elevation + pin.ty + 0.35, z: item.z }, focus: true },
-        ];
+        site && !this.card?._roomId && !this.card?._floorId && !focused && places.length > 1 ? places : [];
+      const pin = focused && !item.world && this.viewer?.floorMap.get(this.sceneFloor(item));
+      if (pin) {
+        const point = this.scenePoint(item);
+        this.anchors = [{ ...item, anchor: { x: point.x, y: (item.y??0) + pin.floor.elevation + pin.ty + 0.35, z: point.z }, focus: true }];
+      }
       const queryLabel = this.query.trim() || "Raum oder Gerät suchen";
       return html`<div class="shell ${inRoom?"room-open":""}" tabindex="-1" @keydown=${this.key}>
         <header>
@@ -790,7 +820,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
               @studio-home=${this.reset}
             ></homestudio-studio-building>
             <div class="pins">
-              ${this.anchors.map((a) => html`<button class=${a.focus ? "pin selected" : "pin"} @click=${() => this.go(a)}>${icon(a.focus ? "mark" : "building")}<span>${a.name}</span></button>`)}
+              ${this.anchors.map((a) => html`<button class=${a.focus || building?.planId === a.planId ? "pin selected" : "pin"} @click=${() => this.go(a)}>${icon(a.focus ? "mark" : "building")}<span>${a.name}</span></button>`)}
             </div>
             <div class="camera" ?hidden=${!!inRoom}>
               ${this.button("plus", "Vergrößern", () => this.camera("plus"))}${this.button("minus", "Verkleinern", () => this.camera("minus"))}
