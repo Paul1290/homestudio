@@ -1,3 +1,4 @@
+import { thermalPortPoint } from "./thermal-visuals.js";
 // The shared property catalogue is used by both the 3D view and dashboard.
 import type { Building } from "./model.ts";
 import type { PlanSite } from "./api.ts";
@@ -35,9 +36,8 @@ export function hsHeatCatalog(main:Building|null|undefined,others:readonly Plan[
       for(const tank of fl.thermal?.tanks??[]){
         const t:Tank={...move(tank.x,tank.z),plan:p.id,floor:fl.id,floorName:fl.name,tank:tank.id,name:tank.name,kind:tank.kind??"storage",diameter:tank.diameter,elevation:fl.elevation,y:fl.elevation+tank.y,ports:[]};
         for(const port of tank.ports??[]){
-          const angle=(port.angle+(tank.rotation??0))*Math.PI/180,r=tank.diameter/2+.1,ref={plan:p.id,floor:fl.id,tank:tank.id,port:port.id};
-          const localHeight=tank.y+tank.height*port.height/100+(tank.kind==="solar_thermal"?Math.cos(port.angle*Math.PI/180)*r*Math.tan((tank.pitch??0)*Math.PI/180):0);
-          const point={...move(tank.x+Math.sin(angle)*r,tank.z+Math.cos(angle)*r),y:fl.elevation+localHeight};
+          const ref={plan:p.id,floor:fl.id,tank:tank.id,port:port.id},local=thermalPortPoint(tank,port),localHeight=local.y;
+          const point={...move(local.x,local.z),y:fl.elevation+localHeight};
           const entry:Port={ref,key:hsHeatKey(ref),point,role:port.role,name:port.name,tankName:tank.name,floorName:fl.name,height:port.height,angle:((port.angle+(tank.rotation??0)-s.rot)%360+360)%360,localHeight};
           result.ports.push(entry);t.ports.push(entry);byPort.set(tank.id+":"+port.id,point);
         }

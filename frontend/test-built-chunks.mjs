@@ -10,6 +10,17 @@ const viewer = await import(file("homestudio-3d.js").href);
 const walk = await import(file("homestudio-walk.js").href);
 assert.equal(typeof viewer.FloorMap, "undefined");
 assert.equal(typeof viewer.WalkCamera, "undefined");
+assert.equal(typeof viewer.furniturePreview,"function");
+assert.equal(typeof viewer.furnitureFront,"function");
+// The actual bundled viewer must fade the roof accessories with the roof.
+const roof=Object.create(viewer.FloorplanViewer.prototype);
+for(const [k,visible] of [[0,false],[.03,false],[.5,true],[1,true]]){
+  roof.roofO=k*.94;roof.lightsMat={};roof.lightsHalo={};roof.fadeRoofLights();
+  assert.ok(Math.abs(roof.roofShown()-k)<1e-10);
+  assert.ok(Math.abs(roof.lightsMat.opacity-k)<1e-10);
+  assert.ok(Math.abs(roof.lightsHalo.opacity-.4*k)<1e-10);
+  assert.equal(roof.lightsMat.visible,visible);assert.equal(roof.lightsHalo.visible,visible);
+}
 assert.equal(typeof walk.FloorMap, "function");
 assert.equal(typeof walk.WalkCamera, "function");
 for (const name of ["homestudio.js","homestudio-editor.js","homestudio-card-editor.js","homestudio-3d.js","homestudio-walk.js","homestudio-dashboard.js","homestudio-thermal.js","homestudio-heat-editor.js","homestudio-floor-heating.js"]) {
@@ -51,3 +62,15 @@ console.log("Staged heat editor chunk, revision retry, conflict and lock checks 
 
 assert.ok(readFileSync(file("homestudio.js"),"utf8").includes("homestudio-floor-heating.js?v="+hash("homestudio-floor-heating.js")));
 assert.equal(typeof (await import(file("homestudio-floor-heating.js").href)).heatingPatches,"function");
+
+// Both lazy editors use the main translation API and supported architecture
+// styles. Every public chunk cache key is derived from actual bytes.
+const main=readFileSync(file("homestudio.js"),"utf8"),editor=readFileSync(file("homestudio-editor.js"),"utf8"),cardEditor=readFileSync(file("homestudio-card-editor.js"),"utf8");
+for(const [name,js] of [["main",main],["editor",editor],["card editor",cardEditor],["viewer",readFileSync(file("homestudio-3d.js"),"utf8")]]){
+  assert.ok(js.includes("studio_arch")&&js.includes("studio_dusk"),name);
+  if(name!=="viewer")assert.doesNotMatch(js,/NeonPlan/,name+" contains old branding");
+}
+for(const js of [editor,cardEditor])assert.ok(js.includes("globalThis.__homeStudioI18n"));
+for(const name of ["homestudio-editor.js","homestudio-card-editor.js","homestudio-timetravel.js","homestudio-fun.js","homestudio-voice.js","homestudio-locate.js"])assert.ok(main.includes(name+"?v="+hash(name)),name);
+for(const name of ["homestudio-card-editor.js","homestudio-locate.js","homestudio-osm.js"])assert.ok(editor.includes(name+"?v="+hash(name)),name);
+console.log("Bundled roof fades, shared translations, architecture styles and cache keys passed.");

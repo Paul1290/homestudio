@@ -2,6 +2,7 @@ import type { Building } from "./model.ts";
 import type { HomeAssistant } from "./types.ts";
 import type { ThermalSelection } from "./viewer/viewer3d.ts";
 import type { ThermalPipeBase } from "./thermal-model.ts";
+import { readTemperature,temperatureColor,hsHeaterActive } from "./thermal-visuals.js";
 
 export function thermalDetails(b:Building, selected:ThermalSelection, states:HomeAssistant["states"]){
   const thermal=b.floors.find(f=>f.id===selected.floorId)?.thermal;
@@ -33,14 +34,15 @@ export function thermalDetails(b:Building, selected:ThermalSelection, states:Hom
     if(!s||["","unknown","unavailable"].includes(s.state))return "–";
     return s.state==="on"?"An":s.state==="off"?"Aus":s.state+(s.attributes?.unit_of_measurement?" "+s.attributes.unit_of_measurement:"");
   };
-  const numeric=(id:string|undefined)=>{
-    const s=id?states[id]:undefined;
-    return s?.state.trim()&&Number.isFinite(Number(s.state))?Number(s.state):null;
-  };
-  const supply=tank?.infoCard?.supply,ret=tank?.infoCard?.return,flow=numeric(supply),back=numeric(ret);
-  const unit=supply?states[supply]?.attributes?.unit_of_measurement:undefined;
-  const delta=flow!==null&&back!==null&&ret&&unit===states[ret]?.attributes?.unit_of_measurement&&["°C","C","K",undefined].includes(unit as string|undefined)?(flow-back).toFixed(1)+" K":null;
-  return {name:tank?.name||pipe?.name||"Wärme",tank,rows:rows.map(r=>({...r,value:value(r.id)})),delta};
+  const temperature=(id:string|undefined)=>readTemperature(id?states[id]:undefined);
+  const supply=tank?.infoCard?.supply,ret=tank?.infoCard?.return,flow=temperature(supply),back=temperature(ret);
+  const delta=flow!==null&&back!==null?(flow-back).toFixed(1)+" K":null;
+  const layers=tank&&(!tank.kind||tank.kind==="storage")?[["Oben",tank.top],["Mitte",tank.middle],["Unten",tank.bottom]].map(([label,id])=>{
+    const t=temperature(id),color=temperatureColor(t).map(c=>Math.round(c*255));
+    return {label,value:id?value(id):"–",color:"rgb("+color.join(",")+")"};
+  }):null;
+  const heaters=tank?.heaters?.map((rod,i)=>({label:"Heizstab "+(i+1),height:Math.max(3,Math.min(93,rod.height)),active:hsHeaterActive(states[rod.entity]?.state)}))??[];
+  return {name:tank?.name||pipe?.name||"Wärme",tank,rows:rows.map(r=>({...r,value:value(r.id)})),delta,layers,heaters};
 }
 
 /** Only binary entities with a known current state can be actuated. */

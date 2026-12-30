@@ -1,4 +1,33 @@
 import { makeThermalLayer } from "./thermal-renderer.js";
+export function thermalOcclusion(viewer,Raycaster,layers,mode){
+    if(mode==="off"||!layers.size)return null;
+    const walls=new Map(),objects=[];
+    for(const f of viewer.floors){
+      if(!f.group.visible||f.o<=.02)continue;
+      if(f.wallMesh.visible){walls.set(f.wallMesh,f);objects.push(f.wallMesh);}
+      if(f.floorMesh.visible)objects.push(f.floorMesh);
+    }
+    if(viewer.roof?.group.visible)viewer.roof.group.traverseVisible(o=>{if(o.isMesh&&o.material?.opacity>.02)objects.push(o);});
+    const ray=new Raycaster(),origin=viewer.camera.position;
+    viewer.root.updateMatrixWorld(true);
+    return point=>{
+      const direction=point.clone().sub(origin),distance=direction.length();
+      if(distance<.08)return false;
+      ray.set(origin,direction.normalize());ray.far=distance-.035;
+      for(const hit of ray.intersectObjects(objects,false)){
+        const floor=walls.get(hit.object);
+        if(!floor)return true;
+        if(floor.geo.furnitureTris?.some(r=>hit.faceIndex>=r.start&&hit.faceIndex<r.end))continue;
+        const fold=hit.face?hit.object.geometry.getAttribute("fold")?.getX(hit.face.a)??-1:-1;
+        if(fold<0)return true;
+        const kind=Math.floor(fold/16),bucket=fold%16,standing=!!(floor.mask.standing.value&1<<bucket);
+        if(kind===4||kind===0&&!standing||[1,3].includes(kind)&&standing)continue;
+        if((floor.mask.glass.value&1<<bucket)&&(kind===0||kind===2))continue;
+        return true;
+      }
+      return false;
+    };
+}
 export function createThermalController(viewer, lib) {
   const Layer=makeThermalLayer(lib), {Vector3,Raycaster}=lib;
   const layers=new Map();
@@ -27,35 +56,7 @@ export function createThermalController(viewer, lib) {
     for(const layer of layers.values())layer.update(states,mode);
     viewer.invalidate();
   };
-  const occlusion=()=>{
-    if(mode==="off"||!layers.size)return null;
-    const walls=new Map(),objects=[];
-    for(const f of viewer.floors){
-      if(!f.group.visible||f.o<=.02)continue;
-      if(f.wallMesh.visible){walls.set(f.wallMesh,f);objects.push(f.wallMesh);}
-      if(f.floorMesh.visible)objects.push(f.floorMesh);
-    }
-    if(viewer.roof?.group.visible)viewer.roof.group.traverseVisible(o=>{if(o.isMesh&&o.material?.opacity>.02)objects.push(o);});
-    const ray=new Raycaster(),origin=viewer.camera.position;
-    viewer.root.updateMatrixWorld(true);
-    return point=>{
-      const direction=point.clone().sub(origin),distance=direction.length();
-      if(distance<.08)return false;
-      ray.set(origin,direction.normalize());ray.far=distance-.035;
-      for(const hit of ray.intersectObjects(objects,false)){
-        const floor=walls.get(hit.object);
-        if(!floor)return true;
-        if(floor.geo.furnitureTris?.some(r=>hit.faceIndex>=r.start&&hit.faceIndex<r.end))continue;
-        const fold=hit.face?hit.object.geometry.getAttribute("fold")?.getX(hit.face.a)??-1:-1;
-        if(fold<0)return true;
-        const kind=Math.floor(fold/16),bucket=fold%16,standing=!!(floor.mask.standing.value&1<<bucket);
-        if(kind===4||kind===0&&!standing||[1,3].includes(kind)&&standing)continue;
-        if((floor.mask.glass.value&1<<bucket)&&(kind===0||kind===2))continue;
-        return true;
-      }
-      return false;
-    };
-  };
+  const occlusion=()=>thermalOcclusion(viewer,Raycaster,layers,mode);
   const step=(now,dt)=>{
     if(!layers.size||mode==="off")return false;
     let moving=false;

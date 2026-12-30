@@ -347,7 +347,7 @@ export class Fp3dCardTemplates extends LitElement {
   }
 
   private changed(tpl: CardTemplate, e: CustomEvent<{ config: CardConfig }>): void {
-    // the dashboard's card dialog is not here: the change stays in NeonPlan's editor
+    // the dashboard's card dialog is not here: the change stays in HomeStudio's editor
     e.stopPropagation();
     const { type: _type, template: _template, ...config } = e.detail.config;
     this.shown = JSON.stringify([tpl.id, config]);
@@ -786,7 +786,7 @@ export class Fp3dCardTemplates extends LitElement {
           position: static;
         }
       }
-      /* the card editor follows Home Assistant's colours: here it takes NeonPlan's, fields dark and clear like the editor's */
+      /* the card editor follows Home Assistant's colours: here it takes HomeStudio's, fields dark and clear like the editor's */
       .hs3d-tpl-form {
         --primary-text-color: var(--hs3d-text);
         --secondary-text-color: var(--hs3d-soft);

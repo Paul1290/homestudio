@@ -2,10 +2,10 @@
 
 ## Release safety
 
-The 0.3.40 release bundles are the installable baseline. The TypeScript sources
-now use HomeStudio namespaces but still lack historic HomeStudio changes that
-were introduced directly into the bundles. **A complete source rebuild is not
-yet a replacement for the shipped implementation.**
+The released 0.3.40 integration remains the installable baseline until the
+0.3.41 candidate passes the complete browser, build, backend and publication
+gates. Historic changes were introduced directly into release bundles;
+the maintained implementation now includes the migrated runtime and geometry.
 
 Run `cd frontend && npm run build` to produce candidate bundles in
 `frontend/.build/frontend`. The committed integration files are not modified.
@@ -19,11 +19,9 @@ branch is not published to HACS until the remaining gates pass.
 
 - The dashboard editor/panel/card registration is now maintained in
   `frontend/src/dashboard-runtime.js`. It uses the typed layout and palette
-  modules rather than duplicating their calculations. Run
-  `node frontend/sync-dashboard-runtime.mjs` after editing this component.
-  `--check` proves that **this migrated block** exactly matches the committed
-  bundle. A narrow dependency bridge still connects it to the existing main
-  runtime; this is not a substitute for the full source/artifact parity gate.
+  modules rather than duplicating their calculations. The former temporary
+  patch bridge was removed: the dashboard runtime is now built with the
+  ordinary source build and loaded on demand.
 - A page can explicitly use a free layout or the interactive house overview.
   Existing pages without a presentation choice retain their legacy automatic
   behaviour. Moving or resizing a widget switches its page to free layout.
@@ -84,9 +82,8 @@ branch is not published to HACS until the remaining gates pass.
 
 - The weather forecast, embedded native HA card, building widget and
   interactive overview/map are now maintained in `dashboard-support.js` and
-  `dashboard-overview.js`. `sync-dashboard-support.mjs --check` verifies both
-  generated blocks in CI and the release workflow; the unrelated main
-  bundle remains untouched.
+  `dashboard-overview.js`. They compile into the on-demand dashboard
+  bundle; full byte-for-byte equality verifies the entire shipped build.
 - Weather widgets release forecast subscriptions when an entity disappears,
   ignore late callbacks after switching entities, and resubscribe when
   reattached. Native cards now release stale DOM and rebuild on reconnection.
@@ -138,15 +135,30 @@ branch is not published to HACS until the remaining gates pass.
   The preceding candidate also passed the full staged dashboard and overview
   browser tests, including mobile layout and custom palette persistence.
 
-## Still outstanding
+## Final source migration and candidate promotion
 
-- Audit remaining historic 3D/editor behavior, including the architecture
-  ground finish and the old detail panel's storage illustration. Replace the
-  legacy release-only bundle substring assertions with equivalent maintained
-  behavior tests before promoting the staged artifacts. Re-run all browser
-  and integration gates on the exact release candidate.
-- Prove the full rebuilt main/editor/viewer bundles can replace the committed
-  bundles using the browser and Home Assistant integration tests. **Do not
-  publish a HACS release before this succeeds.**
+- The architecture/dusk contact-shadow canvas and storage-detail
+  illustration are maintained source, including live heater state and
+  temperature conversion. The 3D viewer retains its previous strict size cap.
+- The local editor, property catalogue and 3D renderer now use one connector
+  geometry helper. The glass temperature-card layout and temperature/pump
+  helpers are shared, with direct regression tests for each historical case.
+- Removed the transitional scripts that patched minified dashboard bundles,
+  and the unused duplicate thermal runtime. The old release-script assertions
+  remain historical references: the active release gates instead run all
+  maintained source tests, direct legacy geometry/thermal checks, bundled
+  export/hash/roof-light checks and browser tests on the rebuilt candidate.
+- Only the stability-v0.3.41 browser workflow can promote generated frontend
+  artifacts. It tests the exact source build before copying it, requires
+  byte-for-byte equality and an unchanged branch head, and performs an
+  ordinary fast-forward commit. It does not publish, merge or create tags.
+  The release workflow repeats the build, equality, unit, browser and real
+  Home Assistant checks before packaging.
+
+## Before publication
+
+- Confirm the candidate workflow and exact promoted artifacts pass CI.
 - Repository HACS validation: enable issues and suitable repository topics
   (repository settings require the owner's access).
+- Only publish 0.3.41 after the release checks succeed. The old .40 release
+  stays available for rollback.

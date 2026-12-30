@@ -29,7 +29,7 @@ try {
     const original=testHass;
     window.layout={version:1,startPageId:"home",displayLayout:"tablet",pages:[
       {id:"home",title:"Home",presentation:"free",widgets:[{id:"clock",kind:"clock",title:"Uhr",bounds:{x:5,y:5,width:30,height:20}}]},
-      {id:"house",title:"Haus",presentation:"overview",widgets:[{id:"house",kind:"building",planId:"main",title:"Haus",bounds:{x:0,y:0,width:100,height:100},view:{quality:"low",theme:"studio_atelier",weather:false,view_only:false}}]}
+      {id:"house",title:"Haus",presentation:"overview",widgets:[{id:"house",kind:"building",planId:"main",title:"Haus",bounds:{x:0,y:0,width:100,height:100},view:{quality:"low",theme:"studio_arch",weather:false,view_only:false}}]}
     ]};
     window.hass={...original,user:{...original.user,is_admin:true},states:{...original.states,
       "sensor.test_tank":{entity_id:"sensor.test_tank",state:"62",attributes:{unit_of_measurement:"°C"}},
@@ -71,6 +71,18 @@ try {
     return {rooms:ov.targets.filter(t=>t.kind==="room").length,project:ov.viewer.studioProject===ov.project,transparent:ov.viewer.studioTransparent,drawCalls:ov.viewer.renderer.info.render.calls};
   });
   assert.ok(result.rooms>0&&result.drawCalls>0&&result.project&&result.transparent,JSON.stringify(result));
+  const ground=await page.evaluate(()=>{
+    const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
+    viewer.setStudioTransparent(false);viewer.placeGround();
+    const texture=viewer.ground.material.map;
+    viewer.placeGround();
+    const info={style:viewer.style.id,visible:viewer.ground.visible,width:texture?.image?.width,reused:viewer.ground.material.map===texture};
+    viewer.setStudioTransparent(true);
+    return info;
+  });
+  assert.deepEqual(ground,{style:"studio_arch",visible:true,width:512,reused:true});
+  console.log("Staged studio architecture contact shadow and texture caching passed.");
+
   await page.waitForFunction(()=>{
     const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
     const layers=viewer.thermalHooks?.layers;
@@ -106,6 +118,7 @@ try {
     heatView().viewer.onTap(x,y);
   });
   await page.waitForFunction(()=>heatView().shadowRoot.querySelector(".hs3d-heat-detail")?.textContent.includes("14.0 K"));
+  assert.equal(await page.evaluate(()=>heatView().shadowRoot.querySelectorAll(".hs3d-heat-levels>div").length),3);
   const control=await page.evaluate(async()=>{
     const view=heatView(),panel=()=>view.shadowRoot.querySelector(".hs3d-heat-detail"),
       button=()=>[...panel().querySelectorAll("button")].find(b=>b.textContent.trim()==="Ausschalten");

@@ -138,6 +138,7 @@ import "./quick-menu.ts";
 import { load3d } from "../load3d.ts";
 import { hasThermal, thermalEntities, loadThermal, type ThermalMode } from "../load-thermal.ts";
 import { thermalDetails, thermalSwitchable } from "../thermal-details.ts";
+import { groundCanvas } from "../ground-visuals.ts";
 import type { ThermalSelection } from "../viewer/viewer3d.ts";
 import { loadFun } from "../load-fun.ts";
 import { loadWalk } from "../load-walk.ts";
@@ -1114,6 +1115,7 @@ export class Fp3dView3d extends LitElement {
         onBack: () => this.fire("back", {}),
         onDeviceTap: (id, x, y) => this.onDeviceTap(id, x, y),
         onThermalTap: hit=>this.onThermalTap(hit),
+        groundCanvas,
         onDeviceHold: (id, x, y) => this.onDeviceHold(id, x, y),
         onRoomDoubleTap: (floorId, roomId) => this.onRoomDoubleTap(floorId, roomId),
         onDeviceSwipe: (id, phase, dy, x, y) => this.onDeviceSwipe(id, phase, dy, x, y),
@@ -4513,7 +4515,7 @@ export class Fp3dView3d extends LitElement {
         },
       });
     } catch (err) {
-      console.error("NeonPlan 3D: the pets failed to load", err);
+      console.error("HomeStudio: the pets failed to load", err);
     } finally {
       this.petsLoading = false;
     }
@@ -4544,7 +4546,7 @@ export class Fp3dView3d extends LitElement {
         night: () => this.hass?.states["sun.sun"]?.state === "below_horizon",
       });
     } catch (err) {
-      console.error("NeonPlan 3D: the ghost failed to load", err);
+      console.error("HomeStudio: the ghost failed to load", err);
     } finally {
       this.ghostLoading = false;
     }
@@ -5873,7 +5875,7 @@ export class Fp3dView3d extends LitElement {
       try {
         await job();
       } catch (err) {
-        console.warn("NeonPlan 3D: module sheet failed", err);
+        console.warn("HomeStudio: module sheet failed", err);
       }
     };
     const send = () => {
@@ -6805,6 +6807,12 @@ export class Fp3dView3d extends LitElement {
     const stop=(e:Event)=>e.stopPropagation();
     return html`<section class="hs3d-heat-detail" aria-label="Wärme-Details" @pointerdown=${stop} @pointerup=${stop} @click=${stop} @wheel=${stop}>
       <header><ha-icon icon=${detail.tank?"mdi:water-boiler":"mdi:pipe"}></ha-icon><h3>${detail.name}</h3><button aria-label="Schließen" @click=${()=>this._hsHeatSelection=null}>✕</button></header>
+      ${detail.layers?html`<div class="hs3d-heat-storage">
+        <div class="hs3d-heat-tank" style=${"background:linear-gradient("+detail.layers.map(l=>l.color).join(",")+")"} aria-hidden="true">
+          ${detail.heaters.map(h=>html`<i title=${h.label} class=${h.active?"active":""} style=${"bottom:"+h.height+"%"}></i>`)}
+        </div>
+        <div class="hs3d-heat-levels">${detail.layers.map(l=>html`<div><small>${l.label}</small><b>${l.value}</b></div>`)}</div>
+      </div>`:nothing}
       ${detail.delta?html`<div class="hs3d-heat-delta"><span>Spreizung</span><b>${detail.delta}</b></div>`:nothing}
       ${detail.rows.map(row=>html`<div class="hs3d-heat-row"><span><small>${row.label}</small><b>${row.value}</b></span>
         ${row.control&&this.hsHeatSwitchable(row.id)?html`<button ?disabled=${!!this._hsHeatBusy} @click=${()=>void this.hsHeatToggle(row.id,row.label)}>${this.hass.states[row.id].state==="on"?"Ausschalten":"Einschalten"}</button>`:nothing}
@@ -6869,6 +6877,13 @@ export class Fp3dView3d extends LitElement {
       .hs3d-heat-detail header,.hs3d-heat-row,.hs3d-heat-delta{display:flex;gap:10px;align-items:center;}
       .hs3d-heat-detail h3,.hs3d-heat-row>span,.hs3d-heat-delta>span{flex:1;min-width:0;overflow-wrap:anywhere;}
       .hs3d-heat-detail h3{margin:0;font-size:17px;}
+      .hs3d-heat-storage{display:flex;align-items:center;justify-content:center;gap:22px;padding:14px 0 4px;}
+      .hs3d-heat-tank{position:relative;width:68px;height:112px;border:2px solid #a2b3c5;border-radius:18px;box-shadow:inset 8px 0 20px #ffffff28;}
+      .hs3d-heat-tank i{position:absolute;left:8px;right:8px;height:6px;border-radius:4px;background:#a7b6c6;}
+      .hs3d-heat-tank i.active{background:#ffae53;box-shadow:0 0 9px #ff9b43;}
+      .hs3d-heat-levels{display:grid;gap:9px;}
+      .hs3d-heat-levels small,.hs3d-heat-levels b{display:block;}
+      .hs3d-heat-levels small{color:#a7bdcf;}
       .hs3d-heat-row,.hs3d-heat-delta{padding:10px;margin-top:8px;border-radius:12px;background:#ffffff0b;border:1px solid #ffffff15;}
       .hs3d-heat-row b,.hs3d-heat-row small{display:block;}
       .hs3d-heat-row small{color:#a7bdcf;margin-bottom:3px;}

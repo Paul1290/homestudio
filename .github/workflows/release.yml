@@ -5,7 +5,10 @@ on:
     branches: [main]
     paths:
       - custom_components/homestudio/manifest.json
-      - scripts/test-homestudio-*.cjs
+      - frontend/src/**
+      - frontend/build.mjs
+      - frontend/test-*.mjs
+      - scripts/test-homestudio-chunks.py
       - frontend/test-heat-editor.mjs
       - frontend/test-overview.mjs
       - frontend/test-dashboard-layout.mjs
@@ -36,13 +39,13 @@ jobs:
       - name: Verify staged build and committed release bundles
         working-directory: frontend
         run: |
-          node sync-dashboard-runtime.mjs --check
-          node sync-dashboard-support.mjs --check
+          npm run typecheck
+          npm test
           npm run build
           node test-built-chunks.mjs
           diff -qr .build/frontend ../custom_components/homestudio/frontend
-      - name: Regression tests for tablet wake and roof geometry
-        run: node --test src/building-controller.test.ts src/roof-sections.test.ts src/stairs.test.ts src/restore.test.ts src/card-view.test.ts src/devices.test.ts src/plan-watch.test.ts src/viewer/build.test.ts src/viewer/furniture.test.ts src/viewer/controls.test.ts src/architecture-editor.test.ts src/backdrop-tools.test.ts src/geometry/snap.test.ts src/viewer/openings.test.ts src/studio-controls.test.ts
+      - name: Browser regression test for rebuilt thermal and dashboard runtime
+        run: node test-staged-dashboard.mjs && node test-staged-thermal-editor.mjs
         working-directory: frontend
       - name: Browser regression test for entering building heat editor
         run: node test-heat-editor.mjs
@@ -85,19 +88,6 @@ jobs:
           for file in custom_components/homestudio/frontend/homestudio{,-editor,-3d,-card-editor}.js; do
             node --input-type=module --check < "$file"
           done
-          node scripts/test-homestudio-roof-jumps.cjs
-          node scripts/test-homestudio-roof-decoration.cjs
-          node scripts/test-homestudio-i18n.cjs
-          node scripts/test-homestudio-stairs.cjs
-          node scripts/test-homestudio-cleanup.cjs
-          node scripts/test-homestudio-site-thermal.cjs
-          node scripts/test-homestudio-v032.cjs
-          node scripts/test-homestudio-v033.cjs
-          node scripts/test-homestudio-v034.cjs
-          node scripts/test-homestudio-v035.cjs
-          node scripts/test-homestudio-v036.cjs
-          node scripts/test-homestudio-v037.cjs
-          node scripts/test-homestudio-v038.cjs
           python3 scripts/test-homestudio-chunks.py
           cd custom_components/homestudio
           find . -name '__pycache__' -prune -o -type f -print | sed 's|^\./||' | sort > /tmp/files

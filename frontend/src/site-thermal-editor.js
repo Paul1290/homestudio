@@ -1,13 +1,13 @@
 // Maintained property heating editor, migrated from the installable runtime.
 import {hsPipeAt,hsHeatCatalog,hsHeatKey,hsHeatResolve} from "./site-thermal-geometry.ts";
-function hsHeatDefaultRoute(from,to){
+export function hsHeatDefaultRoute(from,to){
  if(!from||!to||from.ref.plan===to.ref.plan)return null;
  const outside=p=>{const a=p.angle*Math.PI/180;return {x:p.point.x+.3*Math.sin(a),z:p.point.z+.3*Math.cos(a),y:p.point.y}};
  const start=outside(from),end=outside(to);
  if(![start.x,start.y,start.z,end.x,end.y,end.z].every(Number.isFinite))return null;
  return [start,{...start,y:-.5},{...end,y:-.5},end]
 }
-function hsHeatInsertIndex(points,p){
+export function hsHeatInsertIndex(points,p){
  let best=Infinity,index=Math.max(0,points.length-2);
  for(let i=0;i<points.length-1;i++){const a=points[i],b=points[i+1];if(!a||!b)continue;const dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz;if(l<1e-12)continue;const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/l));const distance=(p.x-a.x-t*dx)**2+(p.z-a.z-t*dz)**2+(p.y-a.y-t*(b.y-a.y))**2;if(distance<best){best=distance;index=i}}
  return index
@@ -15,7 +15,7 @@ function hsHeatInsertIndex(points,p){
 function hsHeatColor(role){return role==="supply"?"#ff6449":role==="return"?"#329bff":"#aab8ca"}
 function hsHeatEqual(a,b){const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;return JSON.stringify(canonical(a))===JSON.stringify(canonical(b))}
 export async function hsHeatWrite({read,write,old,next,refresh}){for(let attempt=0;attempt<3;attempt++){const r=await read(),current=r.building.settings.homestudio_site_thermal??[];if(!hsHeatEqual(current,old)){await refresh(r.building);throw Error("Wärmenetz wurde inzwischen geändert. Die aktuelle Version wurde geladen. Bitte prüfe deine Änderung.")}if(r.building.settings.lock_plan)throw Error("Hauptplan ist gesperrt.");const updated={...r.building,settings:{...r.building.settings,homestudio_site_thermal:next}};try{await write(updated,r.revision)}catch(err){if((err?.code==="stale_plan"||/saved elsewhere|revision conflict/i.test(String(err?.message??err)))&&attempt<2)continue;throw err}await refresh(updated);return}throw Error("Speicherkonflikt. Bitte erneut versuchen.")}
-function hsHeatEditorClass({LitElement:ne,html:f,css:se,svg:st,nothing:y}){return class extends ne{
+export function hsHeatEditorClass({LitElement:ne,html:f,css:se,svg:st,nothing:y}){return class extends ne{
  static properties={hass:{attribute:false},plans:{attribute:false},buildings:{attribute:false},site:{attribute:false},saveNetwork:{attribute:false},openBuilding:{attribute:false},_draft:{state:true},_selected:{state:true},_pick:{state:true},_busy:{state:true},_message:{state:true},_zoom:{state:true},_pan:{state:true},_preview:{state:true},_height:{state:true},_portOptions:{state:true}};
  constructor(){super();this.plans=[];this.buildings=new Map;this._draft=null;this._selected="";this._pick="from";this._busy=false;this._message="";this._zoom=1;this._pan=[0,0];this._preview=false;this._height=.15;this._portOptions=[]}
  get hasUnsavedChanges(){return !!this._draft}

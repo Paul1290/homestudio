@@ -198,7 +198,7 @@ function defineDashboardSupport({ LitElement: ne, html: f, css: se, nothing: y, 
     static styles = se`:host{position:relative;display:block;width:100%;height:100%;overflow:hidden;--ha-card-border-width:0px;--ha-card-border-radius:0px;--ha-card-background:transparent}homestudio-card{display:block;height:100%}`;
   };
   customElements.get("homestudio-studio-building") || customElements.define("homestudio-studio-building", Qa);
-  return { weatherNames: W_, loadLayout: B_, errorText: gr, resolveProfile: dm, gaugePercent: cm, parseCardConfig: hm, widgetId: Ya, widgetTitle: pm, widgetKinds: mm, widgetIcons: um, viewFlags: N_ };
+  return { forecastRange: hsStudioForecastRange, weatherNames: W_, loadLayout: B_, errorText: gr, resolveProfile: dm, gaugePercent: cm, parseCardConfig: hm, widgetId: Ya, widgetTitle: pm, widgetKinds: mm, widgetIcons: um, viewFlags: N_ };
 }
 export {
   defineDashboardSupport

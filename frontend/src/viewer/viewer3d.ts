@@ -94,6 +94,7 @@ export interface ViewerOptions {
   /** Short tap on a device marker. */
   onDeviceTap?: (entityId: string, x: number, y: number) => void;
   onThermalTap?: (hit:ThermalSelection)=>void;
+  groundCanvas?: (floors:readonly Floor[],studio:boolean,cx:number,cz:number,span:number)=>HTMLCanvasElement;
   /** Double tap on a room of the opened floor (without it, a double tap goes one level back). */
   onRoomDoubleTap?: (floorId: string, roomId: string) => void;
   /** Long press on a device marker. */
@@ -636,6 +637,7 @@ export class FloorplanViewer {
   private roomInfo = new Map<string, string>();
   /** Ground grid texture, made when the ground first shows (the tablet level never shows it). */
   private groundTexture: CanvasTexture | null = null;
+  private groundKey = "";
   private devices: DeviceMarker[] = [];
   /** Device markers with the last written fields, so unchanged fields are not written again. */
   private readonly devicePins = new Map<string, { el: HTMLButtonElement; icon: string; text: string; watt: string; label: string; active: boolean; unavailable: boolean; glow: string; caption: string }>();
@@ -5072,16 +5074,22 @@ export class FloorplanViewer {
     // the neon grid belongs to the neon looks: not under the light looks, nor under real materials
     this.ground.visible = !this.studioTransparent && !box.isEmpty() && !this.lowQuality && this.theme !== "day" && !this.style.natural && !this.nearOn;
     if (box.isEmpty()) return;
-    if (this.ground.visible && !this.groundTexture) {
-      this.groundTexture = makeGroundTexture();
-      const m = this.ground.material as MeshBasicMaterial;
-      m.map = this.groundTexture;
-      m.needsUpdate = true;
-    }
     const c = box.getCenter(new Vector3());
     const s = box.getSize(new Vector3());
     // the texture has 32 cells: 1 m each for a normal house, 2 m for a very large one
     const span = GROUND_CELLS * Math.ceil((Math.max(s.x, s.z) + 16) / GROUND_CELLS);
+    const studio=this.themeUniform.style?.uStStudio?.value===1&&(!this.studioTransparent||!!this.studioProject&&!this.lowQuality);
+    if(studio)this.ground.visible=true;
+    if(this.ground.visible&&this.options.groundCanvas){
+      const floors=this.floors.map(f=>f.floor),key=studio?JSON.stringify([c.x,c.z,span,floors.map(f=>f.rooms.map(r=>[r.outdoor,r.points]))]):"grid";
+      if(key!==this.groundKey){
+        this.groundTexture?.dispose();
+        const tex=this.groundTexture=new CanvasTexture(this.options.groundCanvas(floors,studio,c.x,c.z,span));tex.colorSpace=SRGBColorSpace;tex.anisotropy=4;
+        this.groundKey=key;
+        const m=this.ground.material as MeshBasicMaterial;
+        m.map=tex;m.transparent=studio;m.blending=studio?NormalBlending:AdditiveBlending;m.needsUpdate=true;
+      }
+    }
     this.ground.scale.set(span, span, 1);
     this.ground.position.set(c.x, y - SLAB - 0.02, c.z);
   }
@@ -7062,38 +7070,6 @@ function makeHaloTexture(): CanvasTexture {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   const tex = new CanvasTexture(canvas);
-  tex.colorSpace = SRGBColorSpace;
-  return tex;
-}
-
-/** Ground below the house: a wide 1 m grid that fades out towards the edges. */
-function makeGroundTexture(): CanvasTexture {
-  const size = 1024;
-  const cells = GROUND_CELLS;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d")!;
-  ctx.strokeStyle = "rgba(91,124,255,0.16)";
-  ctx.lineWidth = 1;
-  for (let i = 0; i <= cells; i++) {
-    const p = Math.round((i / cells) * size) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(p, 0);
-    ctx.lineTo(p, size);
-    ctx.moveTo(0, p);
-    ctx.lineTo(size, p);
-    ctx.stroke();
-  }
-  // fade out radially so the grid has no hard border
-  ctx.globalCompositeOperation = "destination-in";
-  const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size / 2);
-  g.addColorStop(0, "rgba(0,0,0,1)");
-  g.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new CanvasTexture(canvas);
-  tex.anisotropy = 4;
   tex.colorSpace = SRGBColorSpace;
   return tex;
 }

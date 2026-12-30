@@ -7,7 +7,6 @@ on:
       - frontend/src/dashboard-runtime.js
       - frontend/src/dashboard-support.js
       - frontend/src/dashboard-overview.js
-      - frontend/sync-dashboard-support.mjs
       - frontend/test-overview.mjs
       - frontend/test-staged-dashboard.mjs
       - frontend/test-staged-thermal-editor.mjs
@@ -21,6 +20,9 @@ on:
       - frontend/src/dashboard-entry.js
       - frontend/src/site-thermal-geometry.ts
       - frontend/src/site-thermal-editor.js
+      - frontend/src/thermal-visuals.*
+      - frontend/src/ground-visuals.ts
+      - frontend/src/thermal-details.ts
       - frontend/src/load-heat-editor.ts
       - frontend/src/load-thermal.ts
       - frontend/src/viewer/thermal-*.js
@@ -29,14 +31,18 @@ on:
       - frontend/src/panel.ts
       - frontend/build.mjs
       - frontend/src/dashboard-layout.ts
-      - frontend/sync-dashboard-runtime.mjs
       - custom_components/homestudio/frontend/homestudio*.js
       - .github/workflows/heat-editor-smoke.yml
   workflow_dispatch:
+concurrency:
+  group: candidate-browser-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,13 +52,13 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
-      - run: node test-heat-editor.mjs
+      - name: Typecheck and test maintained source
+        run: npm run typecheck && npm test
         working-directory: frontend
-      - run: node test-dashboard-layout.mjs
+      - name: Build exact release candidate and verify chunks
+        run: npm run build && node test-built-chunks.mjs
         working-directory: frontend
-      - run: node test-overview.mjs
-        working-directory: frontend
-      - run: npm run build && node test-staged-dashboard.mjs && node test-staged-thermal-editor.mjs
+      - run: node test-staged-dashboard.mjs && node test-staged-thermal-editor.mjs
         working-directory: frontend
       - run: HOMESTUDIO_TEST_STAGED=1 node test-heat-editor.mjs
         working-directory: frontend
@@ -60,3 +66,23 @@ jobs:
         working-directory: frontend
       - run: HOMESTUDIO_TEST_STAGED=1 node test-overview.mjs
         working-directory: frontend
+      # Only the explicitly designated 0.3.41 stability branch may receive a
+      # generated artifact commit; no tags/main/release or force-push here.
+      - name: Promote browser-tested artifacts to stability branch
+        if: github.ref == 'refs/heads/stability-v0.3.41' && github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          test "$(python3 -c 'import json; print(json.load(open("custom_components/homestudio/manifest.json"))["version"])')" = 0.3.41
+          git fetch origin stability-v0.3.41
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          cp -a frontend/.build/frontend/. custom_components/homestudio/frontend/
+          diff -qr frontend/.build/frontend custom_components/homestudio/frontend
+          git add custom_components/homestudio/frontend
+          if git diff --cached --quiet; then
+            echo "Artifacts already match the tested source"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Build tested HomeStudio 0.3.41 release candidate"
+          git push origin HEAD:refs/heads/stability-v0.3.41
