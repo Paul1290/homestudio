@@ -27,6 +27,36 @@ test("a separately controlled heating circuit glows only while on, with focus an
   const circuits=heatingLoops(rect,heating).circuits;
   assert.deepEqual(heatingEntities(b).sort(),["switch.heat","switch.one","switch.two"]);
   assert.equal(heatingPatches(b,states,"normal",false).length,circuits[0].shapes.length);
-  assert.equal(heatingPatches(b,states,"focus",false).length,circuits.reduce((n,c)=>n+c.shapes.length,0));
+  assert.equal(heatingPatches(b,states,"focus",false).length,circuits[0].shapes.length);
   assert.deepEqual(heatingPatches(b,states,"off",false),[]);
+});
+
+test("focus and normal show only active circuits, with explicit none distinct from inheritance", () => {
+  const heating = normalizeRoomHeating({mode:"loops",circuitCount:3,entity:"switch.room",circuitEntities:[null,"none","climate.zone"]});
+  const b = {settings:{},floors:[{id:"f",rooms:[{id:"r",points:rect,heating}]}]} as unknown as Building;
+  const circuits = heatingLoops(rect,heating).circuits;
+  assert.ok(circuits.every(c=>c.shapes.length));
+  const states = {"switch.room":{state:"on"}, "climate.zone":{state:"heat",attributes:{hvac_action:"idle"}}} as unknown as HomeAssistant["states"];
+  for(const mode of ["normal","focus"] as const){
+    const shapes = () => heatingPatches(b,states,mode,false).map(p=>p.points);
+    assert.deepEqual(shapes(),circuits[0].shapes);
+    states["climate.zone"].attributes.hvac_action="heating";
+    assert.deepEqual(shapes(),[...circuits[0].shapes,...circuits[2].shapes]);
+    for(const unavailable of ["unknown","unavailable","off",""]){
+      states["switch.room"].state=states["climate.zone"].state=unavailable;
+      assert.deepEqual(shapes(),[]);
+    }
+    assert.deepEqual(heatingPatches(b,{},mode,false),[]);
+    states["switch.room"].state="on";
+    states["climate.zone"].state="heat";
+    states["climate.zone"].attributes.hvac_action="idle";
+  }
+});
+
+test("numeric valve activity controls area heating in focus too", () => {
+  const b = {settings:{homestudio_heating:{entities:{r:"sensor.valve"}}},floors:[{id:"f",rooms:[{id:"r",points:rect}]}]} as unknown as Building;
+  for(const [state,expected] of [["0",0],["-1",0],["unavailable",0],["2.5",1]] as const){
+    const states = {"sensor.valve":{state}} as unknown as HomeAssistant["states"];
+    assert.equal(heatingPatches(b,states,"focus",false).length,expected);
+  }
 });

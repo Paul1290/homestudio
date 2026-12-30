@@ -1,3 +1,4 @@
+import { dashboardPreferences } from "./dashboard-preferences.js";
 // Maintained dashboard implementation, migrated from the 0.3.40 release bundle.
 // The narrow dependency bridge in frontend/sync-dashboard-runtime.mjs keeps this
 // component independent of the still-migrating main bundle. Alias names below
@@ -12,6 +13,7 @@ export function defineDashboardRuntime({
   widgetId: Ya, widgetTitle: pm, widgetKinds: mm, widgetIcons: um,
   viewFlags: N_, looks: Rn, translate: P, icon: hs40Icon, prefix = "homestudio",
 }) {
+const {chromeFields,roofFields}=dashboardPreferences(f,y,hs40Icon);
 class DashboardStudio extends ne {
   static properties = { hass: { attribute: false }, editing: { type: Boolean }, _layout: { state: true }, _page: { state: true }, _selected: { state: true }, _device: { state: true }, _actual: { state: true }, _preview: { state: true }, _dirty: { state: true }, _busy: { state: true }, _error: { state: true }, _plans: { state: true }, _catalog: { state: true }, _time: { state: true }, _overrides: { state: true }, _inspectorTab: { state: true }, _snap: { state: true }, _grid: { state: true }, _sideWidth: { state: true }, _historyVersion: { state: true }, _cameraWidget: { state: true }, _frameScale: { state: true } };
   _cameraWidget = "";
@@ -167,6 +169,11 @@ class DashboardStudio extends ne {
   }
   editWidget(e, t) {
     let n = this.page?.id;
+    if (t.view || "showRoof" in t || "showFurniture" in t) {
+      const next = {...this._overrides};
+      delete next[e];
+      this._overrides = next;
+    }
     this.edit((i) => {
       let r = i.pages.find((s) => s.id === n);
       if (!r) return;
@@ -195,6 +202,8 @@ class DashboardStudio extends ne {
     this.edit(layout => {
       const page = layout.pages.find(p => p.id === n);
       page?.widgets.push(r);
+      if(page?.chrome && e==="weather") page.chrome.showWeather=true;
+      if(page?.chrome && e==="clock") page.chrome.showClock=page.chrome.showDate=true;
       if (page && !this.singleDashboard && page.presentation !== "overview") page.presentation = "free";
     }), this._selected = t, this._inspectorTab = "element";
   }
@@ -530,7 +539,7 @@ class DashboardStudio extends ne {
       ${e.kind === "building" ? f`${n("Geb\xE4ude", e.planId ?? "main", [["main", "Haus"], ...this._plans.filter((u) => u.id !== "main").map((u) => [u.id, u.name ?? u.id]), ["site", "Gesamtes Grundst\xFCck"]], (u) => i({ planId: u, floorId: void 0, roomIds: [], view: { ...a, start_view: null, start_floor: null } }))}
         ${s && e.planId !== "site" ? f`${n("Etage", e.floorId ?? "", [["", "Alle Etagen"], ...s.floors.map((u) => [u.id, u.name])], (u) => i({ floorId: u || void 0, roomIds: [], view: { ...a, start_view: null, start_floor: null } }))}
           <label>Räume (keine Auswahl = alle)<select multiple size="4" @change=${(u) => i({ roomIds: Array.from(u.target.selectedOptions, (b) => b.value), view: { ...a, start_view: null, start_floor: null } })}>${s.floors.filter((u) => !e.floorId || u.id === e.floorId).flatMap((u) => u.rooms.map((b) => f`<option value=${b.id} ?selected=${e.roomIds?.includes(b.id)}>${b.name} · ${u.name}</option>`))}</select></label>` : y}
-        <label class="check"><input type="checkbox" .checked=${e.showRoof !== false} @change=${(u) => i({ showRoof: u.target.checked })}>Dach anzeigen</label>
+
         <label class="check"><input type="checkbox" .checked=${e.showFurniture !== false} @change=${(u) => i({ showFurniture: u.target.checked })}>Möbel anzeigen</label>
       <section class="studio-section"><h3>Kamera & Hintergrund</h3>
 ${h("Haus freistellen (Himmel und Raster ausblenden)", a.studio_transparent === true, (u) => {
@@ -562,11 +571,8 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
       ${n("Raumwerte", a.heatmap ?? "none", [["none", "Aus"], ["temperature", "Temperatur"], ["humidity", "Feuchte"], ["co2", "CO\u2082"], ["values", "Messwerte"]], (u) => d({ heatmap: u }))}
       ${n("Wetterentit\xE4t", a.weather_entity ?? "", [["", "Automatisch"], ...Object.keys(this.hass?.states ?? {}).filter((u) => u.startsWith("weather.")).map((u) => [u, u])], (u) => d({ weather_entity: u }))}
       <label>Akzentfarbe<input type="color" .value=${a.accent ?? "#37e0ff"} @change=${(u) => d({ accent: u.target.value })}></label>
-      ${N_.map(([u, b, _]) => h(b, typeof a[u] == "boolean" ? !!a[u] : _, (m) => d({ [u]: m })))}
-      </details>${f`<details class="studio-section"><summary>Dachanimation</summary>${p("Ausblendung beginnt bei Zoom (%)", a.roof_fade_start ?? s?.settings.roof_fade_start ?? 8, 0, 90, 1, (u) => d({ roof_fade_start: u, roof_fade: true }))}${p("\xDCbergangsbereich (%)", a.roof_fade_range ?? s?.settings.roof_fade_range ?? 30, 5, 50, 1, (u) => d({ roof_fade_range: u, roof_fade: true }))}<small class="muted">0 % = Startansicht, 100 % = nächster Zoom. Höhere Werte lassen das Dach länger stehen. Beim Verstellen der Regler wird die Animation eingeschaltet. Dach anzeigen und Wände Automatisch müssen aktiv sein.</small><button @click=${() => {
-      let u = { ...a };
-      delete u.roof_fade_start, delete u.roof_fade_range, i({ view: u });
-    }}>Hauseinstellung übernehmen</button></details>`}
+      ${N_.filter(([key])=>key!=="roof_fade").map(([u, b, _]) => h(b, typeof a[u] == "boolean" ? !!a[u] : _, (m) => d({ [u]: m })))}
+      </details>${roofFields(this,e,s?.settings)}
       ` : y}
       ${this.singleDashboard ? y : f`      <label class="check"><input type="checkbox" .checked=${!!e.transparent} @change=${(u) => i({ transparent: u.target.checked })}>Ohne Rahmen / transparent</label>
       <details class="studio-section" open><summary>Karten-Design</summary><div class="numbers"><label>Hintergrund<input type="color" .value=${l.background ?? "#182535"} @change=${(u) => c({ background: u.target.value })}></label><label>Schriftfarbe<input type="color" .value=${l.color ?? "#e4eefb"} @change=${(u) => c({ color: u.target.value })}></label></div>
@@ -603,6 +609,8 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
       this.edit((b) => {
         let _ = b.pages.find((m) => m.id === u);
         _.widgets = _.widgets.filter((m) => m.id !== e.id);
+        if(_.chrome && e.kind==="weather") _.chrome.showWeather=false;
+        if(_.chrome && e.kind==="clock") _.chrome.showClock=_.chrome.showDate=false;
       }), this._selected = "";
     }}>Element entfernen</button>`;
   }
@@ -612,6 +620,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
       this.load(true);
     }}>Neu laden</button></div>`;
     const n = this.canEdit, overview = this.singleDashboard || !n && this.hsUseOverview(t), free = !overview;
+    const building=t.widgets.find(w=>w.kind==="building");
     const storedNav = dashboardNavigation(e);
     const navigation = this.singleDashboard ? {...storedNav,items:(e.navigation?.items??[]).filter(item=>item.action.kind!=="page"||item.action.pageId===t.id)} : storedNav;
     const size = this.frameSize, scale = this._frameScale;
@@ -654,7 +663,13 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
         </div>
         ${n ? f`<div class="side-grip" @pointerdown=${(i) => this.resizeSide(i)}></div><aside style=${"width:" + this._sideWidth + "px"}><div class="inspector-tabs">${[["cards", "Karten"], ["element", "Eigenschaften"], ["page", "Dashboard"]].map(([i, r]) => f`<button class=${this._inspectorTab === i ? "active" : ""} @click=${() => this._inspectorTab = i}>${r}</button>`)}</div>${this._inspectorTab === "page" ? f`<h3>Dashboard-Einstellungen</h3><label>Name<input .value=${t.title} maxlength="120" @change=${(i) => this.edit((r) => {
       r.pages.find((s) => s.id === t.id).title = i.target.value || "Seite";
-    })}></label>${this.navigationSettings()}${this.hsChooseColor()}
+    })}></label>
+          ${this.singleDashboard ? f`
+            ${chromeFields(this,t)}
+            <button class="model-link" @click=${()=>{this._selected=building.id;this._inspectorTab="element"}}>Gebäude, Räume & 3D-Modell →</button>
+            ${roofFields(this,building,this._catalog[building.planId==="site"?"main":building.planId]?.settings)}
+          ` : this.navigationSettings()}
+          ${this.hsChooseColor()}
           <label>Layout in HA-Seitenleiste<select .value=${e.displayLayout ?? "tablet"} @change=${(i) => this.edit((r) => r.displayLayout = i.target.value)}>${["tablet", "desktop", "phone", "auto"].map((i) => f`<option value=${i} ?selected=${i === (e.displayLayout ?? "tablet")}>${{ tablet: "Tablet", desktop: "PC", phone: "Handy", auto: "Automatisch" }[i]}</option>`)}</select></label><span class="muted">Die Anzeige verwendet dieses gespeicherte Layout. Die Tablet-Ansicht öffnet immer das Tablet-Layout.</span><label><input type="checkbox" .checked=${e.kiosk === true} @change=${(ev) => this.edit((r) => r.kiosk = ev.target.checked)}> Kioskmodus (Dashboard in HA-Seitenleiste)</label><span class="muted">Vollbild mit Ausstieg per Escape oder Symbol. Gilt nur für die Dashboard-Ansicht.</span>` : this._inspectorTab === "cards" ? f`<h3>Kartenbibliothek</h3><p class="muted">Uhr und Wetter können optional eingeblendet werden.</p><div class="card-library">${mm.filter(([i])=>!this.singleDashboard||["clock","weather"].includes(i)&&!t.widgets.some(w=>w.kind===i)).map(([i, r]) => f`<button @click=${() => this.add(i)}><ha-icon icon=${"mdi:" + um[i]}></ha-icon><span>${r}</span><small>＋</small></button>`)}</div><h3>In der Übersicht</h3>${t.widgets.map((i) => f`<button class="layer-row" @click=${() => {
       this._selected = i.id, this._inspectorTab = "element";
     }}><ha-icon icon=${"mdi:" + um[i.kind]}></ha-icon>${i.title}</button>`)} ` : this.inspector()}</aside>` : y}
@@ -803,6 +818,19 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
       .root .stacked .widget:is(.widget-clock,.widget-weather,.widget-settings){height:auto!important;grid-column:1;grid-row:auto}
       .root .stacked .widget-building{grid-column:2;grid-row:1/-1}.root .stacked .hs-tiles button span{display:none}.root .stacked .hs-tiles button svg{display:block}
     }
+    .root aside > *{flex-shrink:0;min-width:0}
+    .root aside .prefs{display:block;min-width:0}
+    .prefs :is(label,summary,select,button,input){min-width:0;max-width:100%}
+    .prefs > :not(summary),.prefs .dock-item > :not(summary),.roof-range>label{margin-top:10px}
+    .prefs > button,.prefs > select,.prefs input[type=range]{width:100%}
+    .prefs .dock-item,.roof-range{padding:9px;border-radius:10px;background:#0f1a2b}
+    .dock-item summary{overflow-wrap:anywhere}
+    .dock-item summary svg{width:18px;height:18px;vertical-align:middle;margin-right:6px}
+    .prefs .button-order{display:flex;flex-wrap:wrap;gap:6px}
+    .prefs .fade-strip{height:8px;border-radius:8px;background:linear-gradient(90deg,#83d9ec var(--start),#354862 var(--end))}
+    .prefs small{display:block;line-height:1.45}
+    .prefs [role=status]:empty{display:none}
+    .root aside .model-link{padding:12px;text-align:left;white-space:normal}
     @container dashboard-frame (max-width:360px){.hs-logo,.hs-open-overview svg{display:none}}
 
     /* All physical controls are inside the same frame in edit, preview and live mode. */

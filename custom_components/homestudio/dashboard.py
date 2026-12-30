@@ -89,8 +89,13 @@ _VIEW = vol.Schema(
             )
         },
         vol.Optional("thermal_mode"): vol.In(["normal", "focus", "off"]),
-        vol.Optional("roof_fade_start"): vol.All(vol.Coerce(float), vol.Range(min=0, max=90)),
-        vol.Optional("roof_fade_range"): vol.All(vol.Coerce(float), vol.Range(min=5, max=50)),
+        vol.Optional("roof_mode"): vol.In(["auto", "always", "hidden", "manual"]),
+        vol.Optional("roof_animation"): bool,
+        vol.Optional("roof_fade_only"): bool,
+        vol.Optional("roof_duration"): _finite_range(0, 3000),
+        vol.Optional("roof_lift"): _finite_range(0, 6),
+        vol.Optional("roof_fade_start"): _finite_range(0, 95),
+        vol.Optional("roof_fade_range"): _finite_range(1, 100),
         vol.Optional("theme"): vol.All(str, vol.Length(max=40)),
         vol.Optional("zoom_style"): vol.All(str, vol.Length(max=40)),
         vol.Optional("weather_entity"): vol.All(str, vol.Length(max=255)),
@@ -195,11 +200,57 @@ _WIDGET = vol.Schema(
         vol.Optional("cardConfig"): _card_config,
     }
 )
+_DOCK_ACTIONS = ("reset", "roof", "furniture", "heat", "settings", "top", "fit", "plus", "minus", "search", "expand")
+_DOCK_BUTTON = vol.Schema(
+    {
+        vol.Required("action"): vol.In(_DOCK_ACTIONS),
+        vol.Optional("icon"): vol.In((*_DOCK_ACTIONS, "home", "building", "floor", "grid", "sun", "menu")),
+        vol.Optional("label"): vol.All(str, vol.Length(min=1, max=40)),
+        vol.Optional("visible"): bool,
+        vol.Optional("showLabel"): bool,
+    }
+)
+_CHROME = vol.Schema(
+    {
+        vol.Optional("sidebarWidth"): _finite_range(220, 380),
+        vol.Optional("headerMode"): vol.In(["floating", "classic"]),
+        vol.Optional("headerAlign"): vol.In(["left", "center", "right"]),
+        vol.Optional("headerSize"): _finite_range(75, 130),
+        vol.Optional("headerGap"): _finite_range(4, 36),
+        vol.Optional("headerOpacity"): _NUMBER,
+        vol.Optional("greeting"): _TITLE,
+        vol.Optional("dockPosition"): vol.In(["top", "bottom", "left", "right"]),
+        vol.Optional("dockAlign"): vol.In(["start", "center", "end"]),
+        vol.Optional("dockDirection"): vol.In(["horizontal", "vertical"]),
+        vol.Optional("dockSize"): _finite_range(16, 32),
+        vol.Optional("dockGap"): _finite_range(0, 20),
+        vol.Optional("dockOpacity"): _NUMBER,
+        vol.Optional("dockBlur"): _finite_range(0, 28),
+        vol.Optional("dockColor"): _COLOR,
+        vol.Optional("cameraButtons"): vol.All([_DOCK_BUTTON], vol.Length(max=12)),
+        vol.Optional("buttons"): vol.All([_DOCK_BUTTON], vol.Length(max=12)),
+        **{
+            vol.Optional(key): bool
+            for key in (
+                "headerGlass",
+                "headerShadow",
+                "showTitle",
+                "showGreeting",
+                "showClock",
+                "showDate",
+                "showWeather",
+                "dockShadow",
+                "compactEffects",
+            )
+        },
+    }
+)
 _PAGE = vol.Schema(
     {
         vol.Required("id"): _ID,
         vol.Required("title"): _TITLE,
         vol.Required("widgets"): vol.All([_WIDGET], vol.Length(max=80)),
+        vol.Optional("chrome"): _CHROME,
         vol.Optional("presentation"): vol.In(["auto", "free", "overview"]),
     }
 )

@@ -33,6 +33,7 @@ export const funLib = { Group, Mesh, MeshBasicMaterial, CanvasTexture, Color, Pl
 export const thermalLib = {...funLib,Vector3,Sprite,SpriteMaterial,SRGBColorSpace,Raycaster};
 export type ThermalSelection = {floorId:string;kind:"tank"|"pipe";id:string;entity?:string};
 export interface ThermalHooks {
+  readonly mounted: Group;
   clear(): void;
   sync(): void;
   update(states: Record<string,unknown>,mode: "normal"|"focus"|"off"): void;
@@ -42,6 +43,7 @@ export interface ThermalHooks {
 export type { PipeTube };
 import { groundUnder, isCooktopZone, mountBase, packItem, packMotion, packSpinAxis, setPacks, type FurniturePack } from "../packs.ts";
 import { withVehicles } from "../parking.ts";
+import { liftDistance, roofStep, zoomOpacity, zoomPercent, type RoofAnimation } from "./roof-animation.ts";
 import { buildRoof, type RoofGeometry, type RoofWindowState } from "./roof.ts";
 import { SunFx } from "./sun-fx.ts";
 import { blockShadows, houseShadow, shadowBox, sunEdge } from "./sun-shadow.ts";
@@ -678,7 +680,7 @@ export class FloorplanViewer {
   private roof: {
     group: Group;
     /** low: the lowest point of the part's roof body above its base (the eaves). */
-    parts: { group: Group; floorId: string; rideId: string; base: number; low: number; lift: boolean; win: Group | null; cheeks: Mesh | null; cheekFoot: number; attic: boolean }[];
+    parts: { group: Group; faces: string[]; rest: number; floorId: string; rideId: string; base: number; low: number; lift: boolean; win: Group | null; cheeks: Mesh | null; cheekFoot: number; attic: boolean }[];
     /** Roof windows over rooms of a lower floor: they follow that floor (#482). */
     below: { floorId: string; win: Group }[];
     solid: MeshBasicMaterial;
@@ -695,7 +697,7 @@ export class FloorplanViewer {
     roofWinGlass: MeshBasicMaterial;
   } | null = null;
   /** The hologram's anchor: a point on the solar field (building coordinates) and the field's normal. */
-  private anchors: { p: [number, number, number]; n: [number, number, number]; floorId: string; size: number; roof: boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number }[] = [];
+  private anchors: { p: [number, number, number]; n: [number, number, number]; floorId: string; size: number; roof: string | boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number }[] = [];
   /** Told where the anchor lies on screen after every frame, how large the hologram should be and whether its front faces the camera. */
   private anchorCb: ((index: number, x: number, y: number, visible: boolean, scale: number, facing: boolean) => void) | null = null;
   /** Energie Pro: production level (0..1) per solar field; the overlays animate while any is above zero. */
@@ -706,6 +708,7 @@ export class FloorplanViewer {
   thermalHooks: ThermalHooks | null = null;
   /** The roof stays put while the camera comes close (no lift, no fade): the editor's roof tool, or a choice of the viewer. */
   private keepRoof = false;
+  private roofAnimation: RoofAnimation = {};
   private hideRoof = false;
   /** Robot vacuums: their info from Home Assistant, how they move, and their meshes. */
   private robots = new Map<string, { info: RobotInfo; motion: RobotMotion; group: Group; led: MeshBasicMaterial; own: BufferGeometry[]; modelKey: string }>();
@@ -1038,6 +1041,16 @@ export class FloorplanViewer {
     this.invalidate();
   }
 
+  setRoofAnimation(options: RoofAnimation = {}): void {
+    this.roofAnimation = options;
+    this.labelsDirty = true;
+    this.invalidate();
+  }
+
+  roofZoomPercent(): number {
+    return zoomPercent(this.controls.view.radius, this.startView?.radius ?? this.houseRadius, this.controls.minRadius);
+  }
+
   setKeepRoof(on: boolean): void {
     if (on === this.keepRoof) return;
     this.keepRoof = on;
@@ -1181,7 +1194,7 @@ export class FloorplanViewer {
    * The holograms' anchors: points on the solar fields with their normals (they ride up with the roof and
    * show in the house view only), and points over devices (shown on their floor as well).
    */
-  setAnchors(anchors: { p: [number, number, number]; n: [number, number, number]; floorId: string; size: number; roof: boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number }[]): void {
+  setAnchors(anchors: { p: [number, number, number]; n: [number, number, number]; floorId: string; size: number; roof: string | boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number }[]): void {
     this.anchors = anchors;
     this.labelsDirty = true;
     this.invalidate();
@@ -2154,7 +2167,7 @@ export class FloorplanViewer {
     // the house's shadow lies outside on the ground, so coloured floors (a heatmap, a warning) leave it alone:
     // a card with `heatmap:` showed no shadow at all while the panel beside it did (#1196)
     const shade = on && !this.lowQuality && sun.elevation > 1 && cloud < 0.9;
-    const sig = shade ? `${sun.elevation.toFixed(1)},${sun.azimuth.toFixed(1)},${north},${cloud.toFixed(1)},${this.theme},${this.roofGeos.length},${surroundKey(b)}` : "";
+    const sig = shade ? `${sun.elevation.toFixed(1)},${sun.azimuth.toFixed(1)},${north},${cloud.toFixed(1)},${this.theme},${this.roof?.group.visible ? this.roofGeos.length : 0},${surroundKey(b)}` : "";
     if (sig !== this.shadowSig) {
       this.shadowSig = sig;
       if (shade) this.drawShadow(b, sun, north, cloud);
@@ -2353,7 +2366,7 @@ export class FloorplanViewer {
     const lawn = gf.elevation + groundUnder(gf, { x: Math.min(...xs) - 1, z: (Math.min(...zs) + Math.max(...zs)) / 2 });
     const az = sun.azimuth * DEG;
     const toSun: [number, number] = [Math.sin(north + az), -Math.cos(north + az)];
-    const tris = houseShadow(b, this.roofGeos, toSun, sun.elevation, lawn);
+    const tris = houseShadow(b, this.roof?.group.visible ? this.roofGeos : [], toSun, sun.elevation, lawn);
     let box = shadowBox(tris);
     if (!box) return this.sunFx.hideShadow();
     // the neighbours' houses from the map throw their shadows onto the garden too – only near the house, where the
@@ -3639,7 +3652,8 @@ export class FloorplanViewer {
         const y = c.geometry.boundingBox?.min.y;
         if (y !== undefined && Number.isFinite(y)) low = Math.min(low, y);
       }
-      return { group: part, floorId: geo.floor.id, rideId: roofRider(this.building!, geo.floor, geo.sections ?? []), base: geo.base, low: Number.isFinite(low) ? low : 0, lift: geo.lift !== false, win, cheeks, cheekFoot, attic: !!geo.attic };
+      const keys = [...faces.values()].filter(face => face.section ? geo.sections?.includes(face.section) : geo === geos[0]).map(face => face.key);
+      return { group: part, faces: keys, rest: geo.floor.elevation + geo.base, floorId: geo.floor.id, rideId: roofRider(this.building!, geo.floor, geo.sections ?? []), base: geo.base, low: Number.isFinite(low) ? low : 0, lift: geo.lift !== false, win, cheeks, cheekFoot, attic: !!geo.attic };
     });
     group.renderOrder = 8;
     this.scene.add(group);
@@ -3650,25 +3664,36 @@ export class FloorplanViewer {
 
   /** How far the roof floats above its walls while it fades: none at all once it is fully shown (#556). */
   private roofLift(): number {
-    return Math.max(0, 1 - this.roofO / ROOF_OPACITY) * 2.2;
+    return (1 - this.roofShown()) * liftDistance(this.roofAnimation);
   }
 
   /**
    * The roof shows in the house view and sits on its floor; zooming in lifts and fades it, so the top
    * floor opens up. Returns true while it still moves.
    */
-  private placeRoof(dt = 1000): boolean {
+  private placeRoof(dt = Infinity): boolean {
     const roof = this.roof;
     if (!roof) return false;
-    const zoom = this.keepRoof ? 1 : Math.min(1, Math.max(0, (this.controls.view.radius / this.houseRadius - 0.62) / 0.3));
-    // a house with a single floor shows that floor as its house view, roof included (D208)
+    const options = this.roofAnimation;
+    const mode = options.roof_mode;
+    const auto = mode !== "always" && mode !== "manual";
+    const focus = this.thermalMode === "focus";
     const house = this.floorId === null || this.floors.length === 1;
-    const target = house && this.wallMode !== "cut" && !this.hideRoof ? ROOF_OPACITY * zoom : 0;
-    const k = 1 - Math.exp(-dt / FLOOR_TAU);
-    const before = this.roofO;
-    this.roofO += (target - this.roofO) * k;
-    if (Math.abs(target - this.roofO) < 0.004) this.roofO = target;
+    const hidden = this.hideRoof || mode === "hidden" || focus;
+    const zoom = !auto || this.keepRoof ? 1 : zoomOpacity(this.roofZoomPercent(), {
+      roof_animation: options.roof_animation,
+      roof_fade_start: options.roof_fade_start ?? this.building?.settings.roof_fade_start,
+      roof_fade_range: options.roof_fade_range ?? this.building?.settings.roof_fade_range,
+    });
+    const target = hidden || (auto && (!house || this.wallMode === "cut")) ? 0 : zoom;
+    const before = roof.group.visible;
+    const previousOpacity = this.roofO;
+    this.roofO = ROOF_OPACITY * (focus ? 0 : roofStep(this.roofShown(), target, dt, options));
+    if (this.anchors?.length && this.roofO !== previousOpacity) this.labelsDirty = true;
     roof.group.visible = this.roofO > 0.02;
+    roof.wins.visible = !hidden;
+    // The cached shadow is redrawn only when the roof actually appears or disappears.
+    if (before !== roof.group.visible && Number.isFinite(dt)) this.buildSunFx();
     const cheekFade = Math.max(0, Math.min(1, (this.roofO / ROOF_OPACITY - 0.6) / 0.4));
     roof.cheekSolid.opacity = house ? this.roofO * cheekFade : 0.22;
     roof.cheekSolid.depthWrite = house && roof.cheekSolid.opacity > 0.9;
@@ -3715,7 +3740,7 @@ export class FloorplanViewer {
     // Snow and decorative lights fade with the roof (NeonPlan #1315).
     if (this.snowMat) this.snowMat.opacity = 0.85 * this.roofSnow * this.roofShown();
     this.fadeRoofLights();
-    return this.roofO !== before && this.roofO !== target;
+    return this.roofO !== ROOF_OPACITY * target;
   }
 
   private roofShown(): number {
@@ -3744,7 +3769,7 @@ export class FloorplanViewer {
     this.placeGround();
     for (const fv of this.floors) {
       fv.patternMesh.visible = !low;
-      fv.shadowMesh.visible = !low && fv.o > 0.98;
+      fv.shadowMesh.visible = !low && fv.o > 0.98 && this.thermalMode !== "focus";
     }
     this.invalidate();
   }
@@ -3805,6 +3830,7 @@ export class FloorplanViewer {
   setThermalMode(mode: "normal"|"focus"|"off"): void {
     if(this.thermalMode===mode)return;
     this.thermalMode=mode;
+    if(mode==="focus")this.placeRoof(0);
     for(const floor of this.floors){floor.appliedO=-1;this.applyFloor(floor);}
     this.invalidate();
   }
@@ -5607,6 +5633,8 @@ export class FloorplanViewer {
     const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
     const saved = this.floors.map((fv) => ({ fv, visible: fv.group.visible, y: fv.y, o: fv.o, standing: fv.mask.standing.value, glass: fv.mask.glass.value }));
     const roofVisible = this.roof?.group.visible ?? false;
+    const windowsVisible = this.roof?.wins.visible ?? false;
+    const mounted = this.thermalHooks?.mounted;
     const ghostVisible = this.ghost?.visible ?? false;
     const clear = this.renderer.getClearAlpha();
     const pixels = new Uint8Array(w * h * 4);
@@ -5617,6 +5645,7 @@ export class FloorplanViewer {
     const out: { floorId: string; url: string }[] = [];
     try {
       if (this.roof) this.roof.group.visible = this.roof.wins.visible = false;
+      if (mounted) mounted.visible = false;
       if (this.ghost) this.ghost.visible = false;
       this.renderer.setClearAlpha(0);
       for (const fv of floors) {
@@ -5682,8 +5711,9 @@ export class FloorplanViewer {
       }
       if (this.roof) {
         this.roof.group.visible = roofVisible;
-        this.roof.wins.visible = true;
+        this.roof.wins.visible = windowsVisible;
       }
+      if (mounted) mounted.visible = true;
       if (this.ghost) this.ghost.visible = ghostVisible;
       target.dispose();
       this.invalidate();
@@ -6527,9 +6557,13 @@ export class FloorplanViewer {
           this.anchorCb!(i, 0, 0, false, 1, true);
           return;
         }
-        // the roof lifts and fades when the camera comes close: an anchor on it rides up with it
-        // (in a floor view the roof is gone: its cards stay where the roof would be, #193)
-        const p = new Vector3(a.p[0], a.p[1] + (fv?.y ?? 0) + (a.roof && (this.floorId === null || this.floors.length <= 1) ? this.roofLift() : 0), a.p[2]);
+        // A field follows its own roof section, including the gap in exploded view.
+        const part = a.roof && this.roof?.parts.find(p => p.faces.includes(a.roof as string));
+        if (a.roof && (!part || !this.roof?.group.visible)) {
+          this.anchorCb!(i, 0, 0, false, 1, true);
+          return;
+        }
+        const p = new Vector3(a.p[0], a.p[1] + (part ? part.group.position.y - part.rest : fv?.y ?? 0), a.p[2]);
         const toCamera = this.camera.position.clone().sub(p);
         const dist = toCamera.length();
         // a small card that only shows close up (a waste bin's): hidden while the camera is farther away

@@ -99,11 +99,39 @@ export function placeSection(sec: RoofSection, plan: string, site: PlanSite): Ro
  * A floor of another plan joins the main plan's floor at its height, else it is a floor of its own.
  */
 export function composeSite(main: Building, others: readonly SitePlan[]): Building {
-  const floors: Floor[] = main.floors.map((f) => ({ ...f, rooms: [...f.rooms], openings: [...f.openings], furniture: [...f.furniture], placements: [...f.placements], outdoor: [...(f.outdoor ?? [])], walls: [...(f.walls ?? [])] }));
+  // The site has one custom roof. Translate each plan's automatic main
+  // face and custom section keys before merging floors at the same height.
+  const hasRooms = (b: Building) => b.floors.some(f => f.rooms.some(r => r.points.length >= 3));
+  const sections = hasRooms(main) ? [...roofSectionsOf(main)] : [];
+  const faceKey = (b: Building, parts: RoofSection[], face: string, prefix = "") => {
+    if (face === "ground" || face.startsWith("wall:")) return face;
+    const single = b.settings.roof.type === "flat" || b.settings.roof.type === "gable";
+    return single && parts[0] && face.startsWith("main:") ? parts[0].id + face.slice(4) : prefix + face;
+  };
+  const onRoof = (f: Floor, b: Building, parts: RoofSection[], prefix = ""): Floor => {
+    if (!f.thermal?.tanks.some(t => t.roof_face)) return f;
+    const tanks = f.thermal.tanks.map(t => t.roof_face ? {...t, roof_face: faceKey(b, parts, t.roof_face, prefix)} : t);
+    return {...f, thermal: {...f.thermal, tanks}};
+  };
+  const solar = (main.settings.roof.solar ?? []).map(f => ({...f, face: faceKey(main, sections, f.face)}));
+  const strings = [...(main.settings.roof.strings ?? [])];
+  const floors: Floor[] = main.floors.map((f) => ({ ...onRoof(f, main, sections), rooms: [...f.rooms], openings: [...f.openings], furniture: [...f.furniture], placements: [...f.placements], outdoor: [...(f.outdoor ?? [])], walls: [...(f.walls ?? [])] }));
   for (const p of others) {
     if (!p.site?.on) continue;
+    const prefix = p.id + SITE_SEP;
+    const parts = hasRooms(p.building) ? roofSectionsOf(p.building).map(x => placeSection(x, p.id, p.site!)) : [];
+    sections.push(...parts);
+    const roof = p.building.settings.roof;
+    for (const field of roof.solar ?? []) {
+      if (field.face === "ground" || field.face.startsWith("wall:")) continue;
+      solar.push({...field, id: prefix + field.id, face: faceKey(p.building, parts, field.face, prefix),
+        string: field.string ? prefix + field.string : field.string});
+    }
+    for (const st of roof.strings ?? []) {
+      strings.push({...st, id: prefix + st.id, inverter: st.inverter ? prefix + st.inverter : st.inverter});
+    }
     for (const f of p.building.floors) {
-      const placed = placeFloor(f, p.id, p.site);
+      const placed = onRoof(placeFloor(f, p.id, p.site), p.building, parts, prefix);
       const same = floors.find((x) => Math.abs(x.elevation - f.elevation) < SAME_LEVEL);
       if (!same) {
         floors.push(placed);
@@ -119,16 +147,7 @@ export function composeSite(main: Building, others: readonly SitePlan[]): Buildi
     }
   }
   floors.sort((a, b) => a.elevation - b.elevation);
-  // every building keeps its own roof: all of them become sections of one roof (an automatic roof would span the
-  // whole property). The main roof's solar fields on its single roof move to its first section.
-  // a building without a single room has no roof on the property: sections left over from deleted rooms would stand
-  // in the air beside the other buildings (#986)
-  const hasRooms = (b: Building) => b.floors.some((f) => f.rooms.some((r) => r.points.length >= 3));
-  const own = hasRooms(main) ? roofSectionsOf(main) : [];
-  const single = main.settings.roof.type !== "custom" && main.settings.roof.type !== undefined;
-  const solar = (main.settings.roof.solar ?? []).map((f) => (single && own[0] && f.face.startsWith("main:") ? { ...f, face: `${own[0].id}:${f.face.slice(5)}` } : f));
-  const sections = [...own, ...others.filter((p) => p.site?.on && hasRooms(p.building)).flatMap((p) => roofSectionsOf(p.building).map((x) => placeSection(x, p.id, p.site!)))];
-  const roof = { ...main.settings.roof, type: "custom" as const, sections, solar };
+  const roof = { ...main.settings.roof, type: "custom" as const, sections, solar, strings };
   // the property has no house start view (it would frame the main house only) and no card templates of its own
   return { ...main, floors, siteThermalPipes:hsHeatResolve(main.settings.homestudio_site_thermal,hsHeatCatalog(main,others)), card_templates: [], settings: { ...main.settings, start_view: null, roof } };
 }

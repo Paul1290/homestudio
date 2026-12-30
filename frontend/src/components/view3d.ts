@@ -1,5 +1,6 @@
 // Lit wrapper around the lazily loaded 3D viewer.
 
+import type { RoofAnimation } from "../viewer/roof-animation.ts";
 import { heatingEntities, loadFloorHeating } from "../load-floor-heating.ts";
 import { css, html, LitElement, nothing, svg, type PropertyValues } from "lit";
 import { animatedPower, configuredAction, ventilationFlows, type DeviceActions } from "../studio-controls.ts";
@@ -286,6 +287,7 @@ export class Fp3dView3d extends LitElement {
     roomId: { attribute: false },
     wallMode: { attribute: false },
     explode: { type: Boolean },
+    roofAnimation: { attribute: false },
     keepRoof: { attribute: false },
     surroundings: { attribute: false },
     plain: { attribute: false },
@@ -441,6 +443,7 @@ export class Fp3dView3d extends LitElement {
   declare roomId: string | null;
   declare wallMode: WallMode;
   declare explode: boolean;
+  declare roofAnimation?: RoofAnimation;
   /** The roof stays while zooming in (no lift, no fade). */
   declare keepRoof: boolean;
   /** Draw the surroundings from the map; false: this view leaves them out (a card option). */
@@ -1156,6 +1159,7 @@ export class Fp3dView3d extends LitElement {
       this.viewer.setStats(this.showStats || diagnosticsActive());
       countView("3d");
       this.viewer.setAutoOrbit(this.autoOrbit ? 0.06 : 0);
+      this.viewer.setRoofAnimation(this.roofAnimation);
       this.viewer.setKeepRoof(this.keepRoof);
       this.viewer.setHideRoof(this.roofHidden);
       this._low = this.viewer.low;
@@ -1293,8 +1297,9 @@ export class Fp3dView3d extends LitElement {
     if (changed.has("keepView")) v.setKeepView(this.keepView);
     if (changed.has("angleLock")) v.setAngleLock(this.angleLock);
     if (changed.has("explode")) v.setExplode(this.explode);
+    if (changed.has("roofAnimation")) v.setRoofAnimation(this.roofAnimation);
     if (changed.has("keepRoof")) v.setKeepRoof(this.keepRoof);
-    if (changed.has("hideRoof") || changed.has("rooms")) v.setHideRoof(this.roofHidden);
+    if (changed.has("roofAnimation") || changed.has("hideRoof") || changed.has("rooms")) v.setHideRoof(this.roofHidden);
     if (changed.has("floorStack")) v.setFloorStack(this.floorStack);
     // the newest setting wins: a style chosen anew for this screen (device, card, template) ends one set by voice or an action
     const restyled = (["theme", "themeEvening", "themeNight"] as const).some((k) => changed.has(k) && changed.get(k) !== undefined);
@@ -1544,9 +1549,9 @@ export class Fp3dView3d extends LitElement {
       const sv = f.v + fd / 2 + up;
       const c: [number, number, number] = [face.o[0] + face.eu[0] * u + face.es[0] * sv, face.o[1] + face.eu[1] * u + face.es[1] * sv, face.o[2] + face.eu[2] * u + face.es[2] * sv];
       const floorId = face.wall?.floorId ?? (face.unbounded ? (b.floors.find((f) => f.elevation === Math.min(...b.floors.map((x) => x.elevation)))?.id ?? b.floors[0].id) : [...b.floors].sort((p, q) => q.elevation - p.elevation)[0].id);
-      return { p: [c[0] + face.n[0] * 0.05, c[1] + face.n[1] * 0.05, c[2] + face.n[2] * 0.05] as [number, number, number], n: [face.n[0], face.n[1], face.n[2]] as [number, number, number], floorId, size, roof: true, views: plantViews };
+      return { p: [c[0] + face.n[0] * 0.05, c[1] + face.n[1] * 0.05, c[2] + face.n[2] * 0.05] as [number, number, number], n: [face.n[0], face.n[1], face.n[2]] as [number, number, number], floorId, size, roof: !face.wall && !face.unbounded ? face.key : false, views: plantViews };
     };
-    const anchors: { p: [number, number, number]; n: [number, number, number]; floorId: string; size: number; roof: boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number }[] = [];
+    const anchors: { p: [number, number, number]; n: [number, number, number]; floorId: string; size: number; roof: string | boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number }[] = [];
     const cards: HoloCard[] = [];
     const anyEnergy = summary.grid !== null || summary.battery !== null || summary.solar !== null;
     const free = holo.place === "free" && Number.isFinite(holo.x) && Number.isFinite(holo.z);
@@ -1594,7 +1599,7 @@ export class Fp3dView3d extends LitElement {
       const dx = holo.x! - cx;
       const dz = holo.z! - cz;
       const len = Math.hypot(dx, dz);
-      anchors.push({ p: [holo.x!, (Number.isFinite(ground) ? ground : 0) + (holo.height ?? 3), holo.z!], n: len > 0.01 ? [dx / len, 0, dz / len] : [1, 0, 0], floorId: topFloor.id, size: holo.size, roof: true, views: plantViews });
+      anchors.push({ p: [holo.x!, (Number.isFinite(ground) ? ground : 0) + (holo.height ?? 3), holo.z!], n: len > 0.01 ? [dx / len, 0, dz / len] : [1, 0, 0], floorId: topFloor.id, size: holo.size, roof: false, views: plantViews });
       cards.push({ kind: "main", name: translate(hass, "holo_title"), w: null, dayIds: solarIds, battery: null });
     } else if (pro && anyEnergy && b.floors.some((f) => f.rooms.length)) {
       // no solar field in the plan (a meter and a battery only): the hologram hangs beside the house
@@ -1614,7 +1619,7 @@ export class Fp3dView3d extends LitElement {
           topFloor = f;
         }
       }
-      anchors.push({ p: [x1 + 0.6, top + 0.4, (z0 + z1) / 2], n: [1, 0, 0], floorId: topFloor.id, size: holo.size, roof: true, views: plantViews });
+      anchors.push({ p: [x1 + 0.6, top + 0.4, (z0 + z1) / 2], n: [1, 0, 0], floorId: topFloor.id, size: holo.size, roof: false, views: plantViews });
       cards.push({ kind: "main", name: translate(hass, "holo_title"), w: null, dayIds: solarIds, battery: null });
     }
     if (pro && summary.solar !== null) {
@@ -6314,7 +6319,7 @@ export class Fp3dView3d extends LitElement {
    * top floor or of a one-storey house stayed and hid the room.
    */
   private get roofHidden(): boolean {
-    return this.hideRoof || !!this.rooms?.length;
+    return (this.hideRoof && this.roofAnimation?.roof_mode !== "always") || !!this.rooms?.length;
   }
 
   /** Zoom style (test): the style asked for, when it is one. */
@@ -7333,7 +7338,8 @@ export class Fp3dView3d extends LitElement {
         font: 500 calc(12px * var(--hs3d-floor-text-scale, 1)) var(--hs3d-font);
         opacity: 0.78;
       }
-      .hs3d-pin-floor span:empty, :host([studio-overview]) .hs3d-pin-floor { display:none }
+      .hs3d-pin-floor span:empty, :host([studio-overview]) .hs3d-pin-floor,
+      :host([studio-overview]) .hs3d-find-btn { display:none }
       .hs3d-dev {
         position: absolute;
         left: 0;
@@ -9433,6 +9439,13 @@ export class Fp3dView3d extends LitElement {
       }
       .hs3d-side-right.hs3d-panel-open :is(.hs3d-thumbs, .hs3d-find-btn, .hs3d-central-btn, .hs3d-central, .hs3d-eye-clean, .hs3d-find, .hs3d-legend) {
         display: none;
+      }
+      @container fp3d ((min-width: 1001px) or ((min-width: 701px) and (orientation: landscape))) {
+        :host([studio-overview]) .hs3d-panel-open .hs3d-alert-banner {
+          left: 12px;
+          transform: none;
+          max-width: calc(100% - 370px);
+        }
       }
       /* a room sheet covers the lower half: the view's own controls step aside */
       @container fp3d ((max-width: 700px) or ((orientation: portrait) and (max-width: 1000px))) {

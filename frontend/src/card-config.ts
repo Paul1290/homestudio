@@ -3,12 +3,13 @@
 import type { DeviceActions } from "./studio-controls.ts";
 import type { PhonePlace } from "./phone.ts";
 import type { Building, CardTemplate, StartView } from "./model.ts";
+import type { RoofAnimation } from "./viewer/roof-animation.ts";
 import type { Quality, WallMode } from "./viewer/viewer3d.ts";
 
 /** Where the clock sits: a corner, or none. */
 export type ClockPos = "off" | "tl" | "tr" | "bl" | "br";
 
-export interface CardConfig {
+export interface CardConfig extends RoofAnimation {
   type: string;
   /** Optional per-entity tap/hold actions; omitted gestures retain the default. */
   device_actions?: DeviceActions;

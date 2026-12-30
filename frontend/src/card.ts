@@ -570,7 +570,7 @@ export class Floorplan3dCard extends LitElement {
           ? "100%"
           : `${height}px`;
     // the bar of switches at the bottom (the back button belongs to it)
-    const bar = !!b && !this._clean && c?.phone !== true && (canGoBack || ((!!c?.controls || !!c?.time_travel) && !(this._roomId && c.room_panel !== false)));
+    const bar = !!b && !c?.studio_overview && !this._clean && c?.phone !== true && (canGoBack || ((!!c?.controls || !!c?.time_travel) && !(this._roomId && c.room_panel !== false)));
     const tt = this.tt.active;
     // the room bar (room_bar: true): above the switches, it stays when the switches are hidden; not while
     // travelling in time or with a room panel open
@@ -595,6 +595,7 @@ export class Floorplan3dCard extends LitElement {
               .roomId=${this._roomId}
               .wallMode=${walls}
               .explode=${explode}
+              .roofAnimation=${c}
               .keepRoof=${c?.roof_fade === false}
               .plain=${c?.plain === true}
               .surroundings=${c?.surroundings !== false}

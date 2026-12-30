@@ -1,14 +1,16 @@
 import { createServer } from "node:http";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { resolve, extname } from "node:path";
 import assert from "node:assert/strict";
 import puppeteer from "puppeteer-core";
 const root = resolve(import.meta.dirname, "..");
+const bundleRoot = resolve(root, process.env.HOMESTUDIO_BUILD_DIR || "frontend/.build/frontend");
 const server = createServer((req, res) => {
   try {
     const path=new URL(req.url,"http://localhost").pathname,prefix="/custom_components/homestudio/frontend/";
-    const p=process.env.HOMESTUDIO_TEST_STAGED&&path.startsWith(prefix)?resolve(root,"frontend/.build/frontend",path.slice(prefix.length)):resolve(root,"."+path);
-    if (!p.startsWith(root + "/")) return res.writeHead(403).end();
+    const staged = process.env.HOMESTUDIO_TEST_STAGED && path.startsWith(prefix);
+    const p = staged ? resolve(bundleRoot, path.slice(prefix.length)) : resolve(root, "." + path);
+    if (!p.startsWith((staged ? bundleRoot : root) + "/")) return res.writeHead(403).end();
     if (p.includes("/private/packs/"))
       return res
         .writeHead(200, { "content-type": "application/json" })
@@ -99,8 +101,13 @@ try {
       ],
     };
     document.body.replaceChildren();
-    document.body.style.cssText = "margin:0;width:100%;height:100vh;background:#101827";
+    document.body.style.cssText = "display:flex;margin:0;width:100%;height:100vh;background:#101827";
+    window.haRail = document.createElement("div");
+    haRail.setAttribute("aria-hidden", "true");
+    haRail.style.cssText = "flex:none;width:0;background:#20252b";
+    document.body.append(haRail);
     window.db = document.createElement(dashboardTag("panel"));
+    db.style.cssText = "flex:1;min-width:0";
     window.over = () => db.shadowRoot?.querySelector("homestudio-overview");
     window.rootOv = () => over()?.shadowRoot;
     window.calls = [];
@@ -143,6 +150,7 @@ try {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const shot = async (name) => {
     if (process.env.HS_SHOTS) {
+      mkdirSync(process.env.HS_SHOTS, { recursive: true });
       await wait(800);
       await page.screenshot({ path: process.env.HS_SHOTS + "/" + name + ".png" });
     }
@@ -174,29 +182,137 @@ try {
   };
   const checkBounds = () =>
     page.evaluate(() => {
-      const box = rootOv().querySelector(".shell"),
-        buttons = [...rootOv().querySelectorAll("footer button")];
-      return (
-        box.scrollWidth <= box.clientWidth + 1 &&
-        box.scrollHeight <= box.clientHeight + 1 &&
-        buttons.every((b) => b.offsetWidth > 40 && b.getBoundingClientRect().right <= innerWidth + 1)
-      );
+      const root = rootOv(), shell = root.querySelector(".shell"), bounds = db.getBoundingClientRect(), issues = [];
+      const regions = ["header", "aside", ".mobileSearch", ".crumbs", ".camera", "footer.dock"];
+      const banner = over().card.view3d()?.shadowRoot?.querySelector(".hs3d-alert-banner");
+      const visible = (element) => {
+        if (!element) return false;
+        const box = element.getBoundingClientRect(), style = getComputedStyle(element);
+        return box.width > 0 && box.height > 0 && style.visibility === "visible" && style.opacity !== "0";
+      };
+      const boxes = regions.map(selector => [selector, root.querySelector(selector)]).filter(([, el]) => visible(el));
+      if (visible(banner)) boxes.push(["3D alerts", banner]);
+      const checkPosition = (label, box) => {
+        if (box.left < bounds.left - 1 || box.right > bounds.right + 1 || box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1)
+          issues.push(label + " outside HA panel " + JSON.stringify(box.toJSON()));
+      };
+      if (shell.scrollWidth > shell.clientWidth + 1 || shell.scrollHeight > shell.clientHeight + 1)
+        issues.push("overview shell scrolls");
+      if (!visible(root.querySelector(".stage"))) issues.push("3D stage missing");
+      for (const [label, el] of boxes) checkPosition(label, el.getBoundingClientRect());
+      for (const [i, [label, el]] of boxes.entries()) {
+        const a = el.getBoundingClientRect();
+        for (const [other, element] of boxes.slice(i + 1)) {
+          const b = element.getBoundingClientRect();
+          if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2)
+            issues.push(label + " overlaps " + other);
+        }
+      }
+      const actions = [
+        ["footer.dock", ["reset", "roof", "furniture", "heat", "settings"]],
+        [".camera", ["plus", "minus", "top", "fit"]],
+      ];
+      for (const [region, buttons] of actions) {
+        for (const action of buttons) {
+          const label = region + " " + action;
+          const button = root.querySelector(`${region} [data-action="${action}"]`);
+          if (!visible(button)) {
+            issues.push(label + " missing");
+            continue;
+          }
+          const box = button.getBoundingClientRect();
+          checkPosition(label, box);
+          const target = root.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+          if (!button.contains(target)) issues.push(label + " obstructed");
+        }
+      }
+      for (const selector of [".identity", ".weather", ".clock"]) {
+        const el = root.querySelector(selector);
+        if (!visible(el)) issues.push("header item missing " + selector);
+        else checkPosition(selector, el.getBoundingClientRect());
+      }
+      if (!visible(root.querySelector("aside .search")) && !visible(root.querySelector(".mobileSearch")))
+        issues.push("search unavailable");
+      return issues;
     });
   await page.waitForFunction(() => over().targets.filter((i) => i.kind === "building").length === 3);
   await shot("desktop");
-  assert.ok(await checkBounds());
+  assert.deepEqual(await checkBounds(), [], "1280×800 default layout");
   assert.equal(await page.evaluate(() => rootOv().querySelectorAll(".pin").length), 3);
   const initial = await page.evaluate(() => JSON.stringify(db.page));
-  await page.evaluate(()=>{window.originalViewer=over().viewer;window.originalModel=originalViewer.building;window.originalFloors=originalViewer.floors.slice();window.rebuilds=0;const rebuild=originalViewer.rebuild.bind(originalViewer);originalViewer.rebuild=(...args)=>{rebuilds++;return rebuild(...args)};});
+  await page.evaluate(() => {
+    window.originalViewer = over().viewer;
+    window.originalModel = originalViewer.building;
+    window.originalFloors = originalViewer.floors.slice();
+    window.rebuilds = 0;
+    const rebuild = originalViewer.rebuild.bind(originalViewer);
+    originalViewer.rebuild = (...args) => {
+      rebuilds++;
+      return rebuild(...args);
+    };
+  });
+  const retainedScene = () => page.evaluate(() =>
+    over().viewer === originalViewer &&
+    originalViewer.building === originalModel &&
+    originalViewer.floors.length === originalFloors.length &&
+    originalViewer.floors.every((floor, index) => floor === originalFloors[index]) &&
+    rebuilds === 0,
+  );
   await page.keyboard.press("/");
-  assert.ok(await page.evaluate(() => rootOv().activeElement.localName === "input"));
+  await page.waitForFunction(() => rootOv().activeElement?.localName === "input");
   console.log("Overview loaded");
-  await click('.result[data-kind="building"]', "Gartenhaus");
+  const navFrameMs = await page.evaluate(async () => {
+    const start = performance.now();
+    [...rootOv().querySelectorAll('.result[data-kind="building"]')].find(el => el.textContent.includes("Gartenhaus")).click();
+    await over().updateComplete;
+    await new Promise(requestAnimationFrame);
+    return performance.now() - start;
+  });
   await selected("building");
-  assert.ok(await page.evaluate(()=>over().card.hsPlan==="pgarten" && over().viewer===originalViewer && originalViewer.building===originalModel && originalViewer.floors.every((f,i)=>f===originalFloors[i]) && rebuilds===0));
+  assert.equal(await page.evaluate(() => over().card.hsPlan), "pgarten");
+  assert.ok(await retainedScene(), "building navigation rebuilt the site");
+  console.log("Overview navigation", JSON.stringify(await page.evaluate(navFrameMs => ({
+    navFrameMs: Math.round(navFrameMs),
+    drawCalls: over().viewer.renderer.info.render.calls,
+    triangles: over().viewer.renderer.info.render.triangles,
+    rebuilds,
+    retainedModel: over().viewer.building === originalModel,
+  }), navFrameMs)));
   await click('[aria-label="Übersicht"]');
   await page.waitForFunction(()=>!over().card.hsPlan&&!over().viewer.controls.busy);
-  assert.ok(await page.evaluate(()=>over().viewer===originalViewer&&originalViewer.building===originalModel&&rebuilds===0));
+  assert.ok(await retainedScene(), "return to overview rebuilt the site");
+  await click('.result[data-kind="building"]', "Gartenhaus");
+  await selected("building");
+  await page.waitForFunction(() => rootOv().querySelector('.result[data-kind="building"][aria-current="true"]')?.textContent.includes("Gartenhaus"));
+  await click('.result[data-kind="floor"]');
+  await selected("floor");
+  assert.ok(await page.evaluate(() => over().card._floorId === over().sceneFloor(over().selection)));
+  await click('.result[data-kind="room"]');
+  await selected("room");
+  assert.ok(await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().sceneRoom(over().selection)));
+  assert.ok(await retainedScene(), "building → floor → room rebuilt the site");
+  await click('[aria-label="Übersicht"]');
+  const beforeBranch = await page.evaluate(() => rootOv().querySelector('[data-expand="building"]')?.getAttribute("aria-expanded"));
+  assert.ok(["true", "false"].includes(beforeBranch));
+  await click('[data-expand="building"]');
+  await page.waitForFunction(before =>
+    rootOv().querySelector('[data-expand="building"]')?.getAttribute("aria-expanded") === String(before !== "true"),
+  {}, beforeBranch);
+  assert.equal(await page.evaluate(() => over().selection), null, "expanding a branch moved the camera selection");
+  if (beforeBranch === "true") await click('[data-expand="building"]');
+  await page.waitForFunction(() => !!rootOv().querySelector('[data-expand="floor"]'));
+  const beforeFloor = await page.evaluate(() => rootOv().querySelector('[data-expand="floor"]').getAttribute("aria-expanded"));
+  await click('[data-expand="floor"]');
+  await page.waitForFunction(before =>
+    rootOv().querySelector('[data-expand="floor"]')?.getAttribute("aria-expanded") === String(before !== "true"),
+  {}, beforeFloor);
+  assert.equal(await page.evaluate(() => over().selection), null, "expanding a floor moved the camera selection");
+  await click('[data-group="energy"]');
+  await page.waitForFunction(() => !!rootOv().querySelector(".energyEmpty")?.textContent.trim());
+  await shot("energy");
+  assert.ok(await retainedScene(), "opening energy rebuilt the site");
+  await click('[data-group="building"]');
   await click('.result[data-kind="building"]', "Gartenhaus");
   await selected("building");
   await shot("building");
@@ -257,6 +373,15 @@ try {
     ),
   );
   await click('[aria-label="Übersicht"]');
+  await page.waitForFunction(() => over().viewer?.roof?.group.visible);
+  await click('footer.dock [data-action="heat"]');
+  await page.waitForFunction(() =>
+    over().viewer.thermalMode === "focus" && over().viewer.roof?.group.visible === false,
+  );
+  assert.ok(await page.evaluate(() => rootOv().querySelector('footer.dock [data-action="roof"]').disabled));
+  await shot("heat-focus");
+  await click('footer.dock [data-action="heat"]');
+  await page.waitForFunction(() => over().viewer.thermalMode !== "focus" && over().viewer.roof?.group.visible);
   await click('[aria-label="Dach"]');
   await page.waitForFunction(() => over().card._config.roof === false);
   await click('[aria-label="Ansicht"]');
@@ -267,27 +392,41 @@ try {
   assert.ok(await page.evaluate(() => !!rootOv().querySelector("homestudio-studio-weather")));
   await click('.panel [aria-label="Schließen"]');
   console.log("Room, device, weather and settings passed");
-  for (const [width, height, name] of [
-    [1024, 768, "tablet"],
-    [390, 844, "phone"],
-    [740, 360, "landscape"],
+  for (const [width, height] of [
+    [1920, 1080],
+    [1366, 768],
+    [1280, 800],
+    [1024, 600],
+    [820, 1180],
+    [768, 1024],
+    [390, 844],
   ]) {
     await page.setViewport({ width, height });
-    await wait(500);
-    await click('[aria-label="Ansicht einpassen"]');
-    await wait(300);
-    await shot(name);
-    assert.ok(await checkBounds(), name + " overflow");
-    if (width < 790) {
-      await click(".mobileSearch");
-      await search("gartenhaus");
-      await shot(name + "Find");
-      await click('[data-kind="building"]', "Gartenhaus");
-      assert.ok(await page.evaluate(() => !over().drawer && over().card.hsPlan === "pgarten"));
-      await click('[aria-label="Übersicht"]');
+    // Simulate the space available to an HA custom panel with expanded
+    // desktop navigation or a compact tablet/phone rail.
+    for (const rail of [0, width >= 1024 ? 256 : 56]) {
+      const name = `${width}x${height}-${rail ? "sidebar" : "full"}`;
+      await page.evaluate(async size => {
+        haRail.style.width = size + "px";
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }, rail);
+      assert.equal(await page.evaluate(() => db.clientWidth), width - rail, name);
+      assert.deepEqual(await checkBounds(), [], name);
+      await shot(name);
+      if (width - rail < 790) {
+        await click(".mobileSearch");
+        await page.waitForFunction(() => rootOv().querySelector("aside.open")?.getBoundingClientRect().width > 0);
+        await search("gartenhaus");
+        await click('[data-kind="building"]', "Gartenhaus");
+        await selected("building");
+        assert.ok(await page.evaluate(() => !over().drawer && over().card.hsPlan === "pgarten"), name);
+        await click('[aria-label="Übersicht"]');
+        await page.waitForFunction(() => !over().selection && !over().card.hsPlan);
+      }
     }
   }
   console.log("Responsive checks passed");
+  await page.evaluate(() => { haRail.remove(); document.body.style.display = "block"; });
   assert.equal(await page.evaluate(() => JSON.stringify(db.page)), initial);
   await page.setViewport({ width: 1280, height: 800 });
   const paletteAbsent = async () => page.evaluate(() => {

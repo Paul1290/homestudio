@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Group, PerspectiveCamera, Raycaster, Vector3 } from "three";
+import { FloorplanViewer, thermalLib } from "./viewer3d.ts";
+import { createThermalController } from "./thermal-entry.js";
+import { zoomPercent, zoomOpacity, roofStep } from "./roof-animation.ts";
+
+test("zoom uses the whole travel from saved view to nearest stop, with bounded intervals",()=>{
+  assert.equal(zoomPercent(24,22,2),0);
+  assert.equal(zoomPercent(14,22,2),40);
+  assert.equal(zoomPercent(2,22,2),100);
+  assert.equal(zoomOpacity(20,{}),1);
+  assert.equal(zoomOpacity(40,{}),.5);
+  assert.equal(zoomOpacity(55,{}),0);
+  assert.equal(zoomOpacity(95,{roof_fade_start:90,roof_fade_range:30}),.5);
+  assert.equal(zoomOpacity(30,{roof_animation:false}),0);
+  assert.equal(roofStep(0,1,100,{roof_duration:400}),.25);
+  assert.equal(roofStep(.25,0,50,{roof_duration:400}),.125);
+  assert.equal(roofStep(1,.4,16,{roof_duration:0}),.4);
+});
+
+// Exercise the real placement and picking paths without a GPU or a page.
+function fixture(){
+  const floor={id:"ground",elevation:0,height:3};
+  const fv={group:new Group(),floor,o:1,y:0,ty:0,wallMesh:{visible:false},floorMesh:{visible:false}};
+  const part=face=>({group:new Group(),floorId:floor.id,rideId:floor.id,base:3,rest:3,low:0,faces:[face],lift:true});
+  const roof={group:new Group(),wins:new Group(),parts:[part("main:a"),part("shed:top")],below:[],
+    solid:{},lines:{},glass:{},live:{},roofWinGlass:{},cheekSolid:{}};
+  const viewer=Object.assign(Object.create(FloorplanViewer.prototype),{
+    root:new Group(),roof,roofO:0,floors:[fv],floorMap:new Map([[floor.id,fv]]),floorId:null,thermalMode:"normal",
+    building:{settings:{}},camera:new PerspectiveCamera(),size:{w:800,h:600},startView:{radius:22},
+    controls:{view:{radius:22},minRadius:2},roofAnimation:{},invalidate(){},applyFloor(){},
+    redraws:0,buildSunFx(){this.redraws++;}
+  });
+  viewer.root.add(fv.group);
+  viewer.camera.position.set(0,10,0);
+  viewer.camera.lookAt(0,0,0);
+  viewer.placeRoof();
+  return viewer;
+}
+
+test("auto, manual, always and hidden modes restore after focus without rebuilding the roof",()=>{
+  const v=fixture(),roof=v.roof;
+  v.controls.view.radius=14;
+  v.setRoofAnimation({roof_lift:4,roof_duration:600});
+  assert.equal(v.placeRoof(150),true);
+  assert.equal(v.roofShown(),.75);
+  assert.equal(roof.parts[0].group.position.y,4);
+  assert.equal(v.placeRoof(150),false);
+  assert.equal(v.roofShown(),.5);
+  assert.equal(roof.parts[0].group.position.y,5);
+  v.setRoofAnimation({roof_fade_only:true});
+  v.placeRoof();
+  assert.equal(roof.parts[0].group.position.y,3);
+  v.setRoofAnimation({roof_animation:false});
+  v.placeRoof(16);
+  assert.equal(v.roofShown(),0);
+  assert.equal(roof.parts[0].group.position.y,3);
+  v.setRoofAnimation({roof_mode:"always"});
+  v.wallMode="cut";
+  v.placeRoof();
+  assert.equal(v.roofShown(),1);
+  for(const [mode,hide,expected] of [["always",false,1],["manual",true,0],["manual",false,1],["hidden",false,0],["auto",false,.5]]){
+    v.wallMode="auto";
+    v.setRoofAnimation({roof_mode:mode});
+    v.setHideRoof(hide);
+    v.placeRoof();
+    assert.equal(v.roofShown(),expected);
+    v.setThermalMode("focus");
+    assert.equal(roof.group.visible,false);
+    assert.equal(roof.wins.visible,false);
+    v.setThermalMode("normal");
+    v.placeRoof(600);
+    assert.equal(v.roofShown(),expected);
+    assert.equal(v.roof,roof);
+  }
+  assert.ok(v.redraws>0);
+  const count=v.redraws;
+  v.placeRoof(16);
+  assert.equal(v.redraws,count);
+});
+
+test("collectors, badges and picking follow the correct roof, free-standing units stay on the floor",t=>{
+  const old=globalThis.document;
+  globalThis.document={createElement:()=>({getContext:()=>null})};
+  t.after(()=>{if(old)globalThis.document=old;else delete globalThis.document;});
+  const v=fixture(),fv=v.floors[0];
+  const tank={x:0,y:3,z:0,height:.3,diameter:1,kind:"solar_thermal",ports:[],top:"sensor.temp",infoCard:{enabled:true,showTop:true}};
+  fv.floor.thermal={pipes:[],tanks:[
+    {...tank,id:"onroof",roof_face:"main:a"},{...tank,id:"shed",roof_face:"shed:top",x:4},
+    {...tank,id:"garden",y:0,x:8}
+  ]};
+  const hooks=createThermalController(v,thermalLib);
+  const states={"sensor.temp":{state:"47"}};
+  hooks.sync();
+  hooks.update(states,"normal");
+  const [garden,house,shed]=hooks.layers.values();
+  v.controls.view.radius=14;
+  v.placeRoof();
+  v.roof.parts[1].group.position.y+=2;
+  hooks.step(0,16);
+  assert.ok(Math.abs(house.group.position.y-1.1)<1e-8);
+  assert.ok(Math.abs(shed.group.position.y-3.1)<1e-8);
+  assert.equal(garden.group.position.y,0);
+  assert.equal(house.tanks[0].badges[2].sprite.material.opacity,.5);
+  assert.equal(house.tanks[0].info.sprite.material.opacity,.5);
+  assert.equal(garden.tanks[0].info.sprite.material.opacity,1);
+  const pick=x=>{
+    const ray=new Raycaster(new Vector3(x,10,0),new Vector3(0,-1,0));
+    ray.camera=v.camera;
+    return hooks.pick(ray)?.id;
+  };
+  assert.equal(pick(0),"onroof");
+  assert.equal(pick(4),"shed");
+  hooks.update(states,"focus");
+  assert.equal(house.group.visible,false);
+  assert.equal(shed.group.visible,false);
+  assert.equal(pick(0),undefined);
+  assert.equal(pick(8),"garden");
+  hooks.update(states,"normal");
+  v.placeRoof();
+  hooks.step(0,16);
+  assert.equal(pick(0),"onroof");
+  assert.equal(hooks.mounted.children[0],house.group);
+  hooks.clear();
+  assert.equal(hooks.mounted.parent,null);
+  assert.equal(hooks.mounted.children.length,0);
+});

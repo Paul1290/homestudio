@@ -6,11 +6,13 @@ import assert from "node:assert/strict";
 import puppeteer from "puppeteer-core";
 
 const root = resolve(import.meta.dirname, "..");
+const bundleRoot = resolve(root, process.env.HOMESTUDIO_BUILD_DIR || "frontend/.build/frontend");
 const server = createServer((req, res) => {
   try {
     const path=new URL(req.url,"http://localhost").pathname,prefix="/custom_components/homestudio/frontend/";
-    const p=process.env.HOMESTUDIO_TEST_STAGED&&path.startsWith(prefix)?resolve(root,"frontend/.build/frontend",path.slice(prefix.length)):resolve(root,"."+path);
-    if (!p.startsWith(root + "/")) return res.writeHead(403).end();
+    const staged = process.env.HOMESTUDIO_TEST_STAGED && path.startsWith(prefix);
+    const p = staged ? resolve(bundleRoot, path.slice(prefix.length)) : resolve(root, "." + path);
+    if (!p.startsWith((staged ? bundleRoot : root) + "/")) return res.writeHead(403).end();
     if (p.includes("/private/packs/")) return res.writeHead(200, {"content-type":"application/json"})
       .end(p.endsWith("starter.json") ? '{"id":"test.empty","items":[],"name":"Empty"}' : "[]");
     let content = readFileSync(p);
@@ -46,6 +48,7 @@ try {
       version:1, startPageId:"home", displayLayout:"tablet",
       pages:[
         {id:"home",title:"Home",widgets:[
+          {id:"building",kind:"building",title:"Gebäude",planId:"main",bounds:{x:0,y:0,width:100,height:100},view:{quality:"low",weather:false}},
           {id:"clock",kind:"clock",title:"Uhr",bounds:{x:10,y:10,width:30,height:20}},
           {id:"heat-button",kind:"navigation",title:"Wärme",targetPageId:"heat",bounds:{x:45,y:45,width:30,height:14}},
         ]},
@@ -89,14 +92,91 @@ try {
   const change = async (selector,value) => page.evaluate(([selector,value])=>{
     const element=ed.shadowRoot.querySelector(selector);
     if (!element) throw Error("Missing control "+selector);
-    element.value=value; element.dispatchEvent(new Event("change",{bubbles:true}));
+    if (element.type === "checkbox") element.checked = value;
+    else element.value = value;
+    element.dispatchEvent(new Event(element.type === "range" ? "input" : "change",{bubbles:true}));
   },[selector,value]);
   const settled = () => page.evaluate(async()=>{
     await ed.updateComplete;
-    await new Promise(requestAnimationFrame);
+    await ed.shadowRoot.querySelector("homestudio-overview")?.updateComplete;
   });
   await click(".inspector-tabs button","Dashboard"); await settled();
   assert.ok(await page.evaluate(()=>ed.singleDashboard && ed.shadowRoot.querySelector("homestudio-overview") && !ed.shadowRoot.querySelector('[aria-label="Seitendarstellung"]') && !ed.shadowRoot.querySelector(".toolbar select")));
+  const openPrefs = async (label) => page.evaluate(label => {
+    const summary = [...ed.shadowRoot.querySelectorAll("details.prefs > summary")].find(el => el.textContent.includes(label));
+    if (!summary) throw Error("Missing preference section " + label);
+    summary.parentElement.open = true;
+  }, label);
+  const overview = () => page.evaluate(() => {
+    const root = ed.shadowRoot.querySelector("homestudio-overview")?.shadowRoot;
+    const shell = root?.querySelector(".shell");
+    const dock = root?.querySelector("footer.dock");
+    return {
+      header: shell?.dataset.header,
+      title: root?.querySelector(".identity strong")?.textContent.trim() ?? null,
+      greeting: root?.querySelector(".greeting")?.textContent.trim(),
+      position: dock?.dataset.position,
+      direction: dock?.dataset.direction,
+      align: dock?.dataset.align,
+      buttons: [...(dock?.querySelectorAll("[data-action]") ?? [])].map(button => [button.dataset.action, button.getAttribute("aria-label")]),
+      cameraButtons: [...(root?.querySelectorAll(".camera [data-action]") ?? [])].map(button => button.dataset.action),
+      clock: !!root?.querySelector(".clock"),
+      date: !!root?.querySelector(".clock span"),
+      weather: !!root?.querySelector(".weather"),
+    };
+  });
+  await openPrefs("Kopfbereich");
+  await change('[data-chrome="headerMode"]', "classic"); await settled();
+  await change('[data-chrome="showGreeting"]', true); await settled();
+  await change('[data-chrome="greeting"]', "Hallo, Zuhause!"); await settled();
+  await change('[data-chrome="showTitle"]', false); await settled();
+  await openPrefs("Wetter & Uhrzeit");
+  await change('[data-chrome="showClock"]', false); await settled();
+  await change('[data-chrome="showDate"]', false); await settled();
+  await change('[data-chrome="showWeather"]', true); await settled();
+  await openPrefs("Bedienleiste");
+  await change('[data-chrome="dockDirection"]', "vertical"); await settled();
+  await change('[data-chrome="dockAlign"]', "start"); await settled();
+  for (const side of ["top","bottom","right","left"]) {
+    await change('[data-chrome="dockPosition"]', side); await settled();
+    assert.equal((await overview()).position, side);
+    assert.ok(await page.evaluate(side => {
+      const root = ed.shadowRoot.querySelector("homestudio-overview").shadowRoot;
+      const dock = root.querySelector("footer.dock");
+      const dockBox = dock.getBoundingClientRect();
+      const rackBox = root.querySelector(".rack").getBoundingClientRect();
+      return getComputedStyle(dock).flexDirection === "column" && Math.abs(dockBox[side] - rackBox[side]) <= 1;
+    }, side), "vertical dock at " + side);
+  }
+  await change('select[aria-label="Schaltfläche hinzufügen"]', "fit"); await settled();
+  const dockItems = 'details.prefs:has([data-chrome="dockPosition"]) > details.dock-item';
+  await click(dockItems + ":last-of-type summary"); await settled();
+  await change(dockItems + ":last-of-type input[maxlength='40']", "Modell einpassen"); await settled();
+  await change(dockItems + ":last-of-type label.check:last-of-type input", true); await settled();
+  await click(dockItems + ':last-of-type button[aria-label="Nach vorne"]'); await settled();
+  await click(dockItems + " summary", "Möbel"); await settled();
+  await change(dockItems + ":nth-of-type(3) label.check input", false); await settled();
+  await openPrefs("Kameratasten");
+  await change('select[aria-label="Kamerataste hinzufügen"]', "reset"); await settled();
+  const preferenceSnapshot = await overview();
+  assert.deepEqual(preferenceSnapshot, {
+    header: "classic", title: null, greeting: "Hallo, Zuhause!", position: "left", direction: "vertical", align: "start",
+    buttons: [["reset", "Übersicht"], ["roof", "Dach"], ["heat", "Wärme"], ["fit", "Modell einpassen"], ["settings", "Ansicht"]],
+    cameraButtons: ["plus", "minus", "top", "fit", "reset"],
+    clock: false, date: false, weather: true,
+  });
+  await openPrefs("Dachanimation");
+  await change('[data-roof="roof_mode"]', "hidden"); await settled();
+  assert.equal(await page.evaluate(() => ed.page.widgets[0].showRoof), false);
+  await change('[data-roof="roof_mode"]', "always"); await settled();
+  assert.equal(await page.evaluate(() => ed.page.widgets[0].showRoof), true);
+  await change('[data-roof="roof_mode"]', "auto"); await settled();
+  await change('[data-roof="preset"]', "Spät"); await settled();
+  await change('[data-roof="preset"]', "custom"); await settled();
+  await change('[data-roof="roof_fade_end"]', "77"); await settled();
+  await change('[data-roof="roof_duration"]', "750"); await settled();
+  await change('[data-roof="roof_fade_only"]', "fade"); await settled();
+  await openPrefs("Navigation & Seitenleiste");
   await change('select[aria-label="Navigationsmodus"]',"custom"); await settled();
   for (const position of ["top","right","bottom","left"]) {
     await click(".nav-settings button","Button hinzufügen").catch(()=>{});
@@ -140,11 +220,25 @@ try {
   assert.deepEqual((await geometry()).slice(0,2),[390,844]);
   await change('select[aria-label="Vorschauformat"]',"tablet"); await settled();
   await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty&&!ed._busy);
+  assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.showTitle), false);
+  assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "furniture").visible), false);
+  assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "fit").showLabel), true);
+  const roofPrefs = () => page.evaluate(() => Object.fromEntries(
+    Object.entries(ed.page.widgets.find(widget => widget.kind === "building").view).filter(([key]) => key.startsWith("roof_")),
+  ));
+  const expectedRoof = {
+    roof_mode: "auto", roof_fade: true, roof_fade_start: 40, roof_fade_range: 37,
+    roof_duration: 750, roof_fade_only: true,
+  };
+  assert.deepEqual(await roofPrefs(), expectedRoof);
   assert.equal(await page.evaluate(()=>savedLayout.navigation.position),"left");
   assert.equal(await page.evaluate(()=>savedLayout.pages.length),2);
   assert.equal(await page.evaluate(()=>savedLayout.pages[1].widgets[0].text),"Heizkreise");
   await page.evaluate(()=>{ed.remove();window.ed=document.createElement(dashboardTag("panel"));ed.hass=mockHass;document.body.append(ed)});
   await page.waitForFunction(()=>ed.page&&ed.shadowRoot.querySelector("homestudio-overview"));
+  await page.waitForFunction(() => !!ed.shadowRoot.querySelector("homestudio-overview")?.shadowRoot?.querySelector("footer.dock"));
+  assert.deepEqual(await overview(), preferenceSnapshot, "saved header and dock after opening dashboard again");
+  assert.deepEqual(await roofPrefs(), expectedRoof, "saved roof animation after opening dashboard again");
   assert.equal(await page.evaluate(()=>ed.page.id),"home");
   assert.ok(await page.evaluate(()=>!ed.shadowRoot.querySelector(".widget")&&!ed.shadowRoot.querySelector(".hs-open-overview")&&ed._layout.pages.length===2));
   if(process.env.HS_DASHBOARD_SHOT) await page.screenshot({path:process.env.HS_DASHBOARD_SHOT});

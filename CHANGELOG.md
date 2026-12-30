@@ -1,5 +1,13 @@
 # Changelog
 
+## HomeStudio 0.3.44
+
+- Die Seitenleiste öffnet Etagen und Räume direkt unter dem gewählten Gebäude. Der neue Reiter Energie bleibt bis zur Festlegung der Inhalte leer.
+- Dashboard und Vorschau nutzen dieselbe durchgehende 3D-Fläche. Überschrift, Wetter und Uhr können darüber schweben oder eine eigene Zeile erhalten. Für Warnungen bleibt Platz.
+- Bedienleiste und Kameratasten lassen sich verschieben, sortieren, beschriften, ausblenden, entfernen und wiederherstellen. Darstellung und Schaltflächen werden mit dem Dashboard gespeichert.
+- Der Wärme-Fokus zeigt nur aktive Heizkreise und blendet Dächer aus. Beim Verlassen greift wieder die gewählte Dacheinstellung.
+- Der Beginn und das Ende der Dachausblendung lassen sich über die aktuelle Kameraposition festlegen. Dachgebundene Solarthermie und Photovoltaik folgen dem jeweiligen Dach.
+
 ## HomeStudio 0.3.40
 
 - The free layout and 3D overview share a header, type, surface colours and camera navigation. Single-map dashboards have an integrated search drawer, building markers, compact controls and expandable forecasts. On small screens the standard layout reflows without replacing saved coordinates or explicit phone layouts.

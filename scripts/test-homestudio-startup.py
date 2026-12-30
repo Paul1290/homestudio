@@ -30,6 +30,21 @@ async def main(phase: str):
                     assert response.status == 200, (path, response.status)
                     assert len(await response.read()) > 100
         from custom_components.homestudio.schema import BUILDING_SCHEMA, empty_building
+        from custom_components.homestudio.dashboard import DashboardStore, validate_layout
+
+        dashboard = DashboardStore(hass)
+        layout = validate_layout({
+            "version": 1, "startPageId": "home",
+            "pages": [{"id": "home", "title": "Zuhause",
+                       "chrome": {"showGreeting": True, "dockPosition": "top", "buttons": [{"action": "heat"}]},
+                       "widgets": [{"id": "house", "kind": "building", "title": "Haus",
+                                    "bounds": {"x": 0, "y": 0, "width": 100, "height": 100},
+                                    "view": {"roof_mode": "auto", "roof_fade_start": 35, "roof_fade_range": 25}}]}],
+        })
+        expected = {"revision": 1, "layout": layout}
+        if phase == "create":
+            await dashboard.store.async_save(expected)
+        assert await dashboard.load() == expected, "Dashboard settings changed after storage"
         data = hass.data["homestudio"]
         if phase == "create":
             plan = empty_building()
