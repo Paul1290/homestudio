@@ -95,114 +95,58 @@ try {
     await ed.updateComplete;
     await new Promise(requestAnimationFrame);
   });
-  await click(".inspector-tabs button","Seite"); await settled();
-  await change('select[aria-label="Seitendarstellung"]',"free"); await settled();
+  await click(".inspector-tabs button","Dashboard"); await settled();
+  assert.ok(await page.evaluate(()=>ed.singleDashboard && ed.shadowRoot.querySelector("homestudio-overview") && !ed.shadowRoot.querySelector('[aria-label="Seitendarstellung"]') && !ed.shadowRoot.querySelector(".toolbar select")));
   await change('select[aria-label="Navigationsmodus"]',"custom"); await settled();
-  // All four dock positions must actually change the rendered rail.
   for (const position of ["top","right","bottom","left"]) {
+    await click(".nav-settings button","Button hinzufügen").catch(()=>{});
+    await settled();
     await change('select[aria-label="Position der Navigation"]',position); await settled();
     assert.ok(await page.evaluate(position=>{
-      const root=ed.shadowRoot,b=root.querySelector(".canvas").getBoundingClientRect(),
-        n=root.querySelector(".dashboard-nav").getBoundingClientRect();
+      const r=ed.shadowRoot,b=r.querySelector(".canvas").getBoundingClientRect(),n=r.querySelector(".dashboard-nav").getBoundingClientRect();
       return {top:n.bottom<=b.top+1,bottom:n.top>=b.bottom-1,left:n.right<=b.left+1,right:n.left>=b.right-1}[position];
-    },position),position+" rail is not at its configured position");
+    },position));
+    break;
   }
-  assert.equal(await page.evaluate(()=>ed._layout.navigation.position),"left");
-  await click(".nav-settings button","Button hinzufügen"); await settled();
   await click("details.nav-item summary","Neuer Button"); await settled();
   await change('details.nav-item:last-of-type input[maxlength="120"]',"Energie"); await settled();
   await change('details.nav-item:last-of-type select[aria-label="Aktion"]',"navigate"); await settled();
   await change('details.nav-item:last-of-type input[aria-label="HA-Pfad"]',"/lovelace/energy"); await settled();
-  await click('details.nav-item:last-of-type button[aria-label="Nach oben"]'); await settled();
-  assert.deepEqual(await page.evaluate(()=>ed._layout.navigation.items.map(i=>i.title)),["Home","Energie","Wärme"]);
-  await click(".nav-settings button","Button hinzufügen"); await settled();
-  await click("details.nav-item summary","Neuer Button"); await settled();
-  await change('details.nav-item:last-of-type input[maxlength="120"]',"Abend"); await settled();
-  await change('details.nav-item:last-of-type select[aria-label="Aktion"]',"scene"); await settled();
-  await change('details.nav-item:last-of-type select[aria-label="Entität"]',"scene.test_scene"); await settled();
-  await click(".nav-settings button","Button hinzufügen"); await settled();
-  await click("details.nav-item summary","Neuer Button"); await settled();
-  await change('details.nav-item:last-of-type input[maxlength="120"]',"Licht"); await settled();
-  await change('details.nav-item:last-of-type select[aria-label="Aktion"]',"toggle"); await settled();
-  await change('details.nav-item:last-of-type select[aria-label="Entität"]',"light.test_light"); await settled();
-  assert.deepEqual(await page.evaluate(()=>serviceCalls),[],"editing must never activate HA devices");
-  const layoutGeometry = () => page.evaluate(()=>{
-    const root=ed.shadowRoot, frame=root.querySelector(".display-frame"), canvas=root.querySelector(".canvas"),
-      clock=root.querySelector(".widget-clock"),nav=root.querySelector(".dashboard-nav");
-    const b=canvas.getBoundingClientRect(), c=clock.getBoundingClientRect(), n=nav.getBoundingClientRect();
-    return {frame:[frame.clientWidth,frame.clientHeight], canvas:[canvas.clientWidth,canvas.clientHeight],
-      clock:[(c.left-b.left)/b.width,(c.top-b.top)/b.height,c.width/b.width,c.height/b.height].map(n=>Math.round(n*10000)/10000),
-      navLeft:n.right<=b.left+1};
-  });
-  const before=await layoutGeometry();
-  assert.deepEqual(before.frame,[1280,800]);
-  assert.equal(before.navLeft,true);
-  // Move in the editor through the position input. The free page stays free.
-  await click(".inspector-tabs button","Karten"); await settled();
-  await click(".layer-row","Uhr"); await settled();
-  await change('input[type="number"]',"17.25"); await settled();
-  assert.equal(await page.evaluate(()=>ed.page.widgets.find(w=>w.id==="clock").responsive.tablet.x),17.25);
-  // Customize the standalone button.
-  await click(".inspector-tabs button","Karten"); await settled();
-  await click(".layer-row","Wärme"); await settled();
-  await change('select[aria-label="Aktion"]',"more-info"); await settled();
-  await change('select[aria-label="Entität"]',"sensor.test_temp"); await settled();
-  assert.deepEqual(await page.evaluate(()=>JSON.parse(JSON.stringify(ed.page.widgets.find(w=>w.id==="heat-button").action))),{kind:"more-info",entityId:"sensor.test_temp"});
-  assert.equal(await page.evaluate(()=>ed.page.widgets.find(w=>w.id==="heat-button").targetPageId),undefined);
-  const editing=await layoutGeometry();
-  // Preview uses the same virtual resolution, rail, canvas and widget bounds.
+  for (const position of ["top","right","bottom","left"]) {
+    await change('select[aria-label="Position der Navigation"]',position); await settled();
+    assert.ok(await page.evaluate(position=>{
+      const r=ed.shadowRoot,b=r.querySelector(".canvas").getBoundingClientRect(),n=r.querySelector(".dashboard-nav").getBoundingClientRect();
+      return {top:n.bottom<=b.top+1,bottom:n.top>=b.bottom-1,left:n.right<=b.left+1,right:n.left>=b.right-1}[position];
+    },position));
+  }
+  for(const [name,action,entity] of [["Licht","toggle","light.test_light"],["Abend","scene","scene.test_scene"],["Temperatur","more-info","sensor.test_temp"]]){
+    await click(".nav-settings button","Button hinzufügen"); await settled();
+    await click("details.nav-item summary","Neuer Button"); await settled();
+    await change('details.nav-item:last-of-type input[maxlength="120"]',name); await settled();
+    await change('details.nav-item:last-of-type select[aria-label="Aktion"]',action); await settled();
+    await change('details.nav-item:last-of-type select[aria-label="Entität"]',entity); await settled();
+  }
+  assert.deepEqual(await page.evaluate(()=>serviceCalls),[]);
+  const geometry=()=>page.evaluate(()=>{const r=ed.shadowRoot,b=r.querySelector(".canvas"),frame=r.querySelector(".display-frame");return [frame.clientWidth,frame.clientHeight,b.clientWidth,b.clientHeight]});
+  const before=await geometry();
   await click("header button","Live-Vorschau"); await settled();
-  await page.waitForFunction(()=>!ed.canEdit && ed.shadowRoot.querySelector(".display-frame")?.clientWidth===1280);
-  const preview=await layoutGeometry();
-  assert.deepEqual(preview.frame,editing.frame);
-  assert.deepEqual(preview.canvas,editing.canvas);
-  assert.deepEqual(preview.clock,editing.clock);
-  assert.equal(preview.navLeft,true);
-  await click(".nav-widget","Wärme"); await settled();
-  assert.equal(await page.evaluate(()=>infoEvents.at(-1)),"sensor.test_temp");
-  await click(".dashboard-nav button","Wärme"); await settled();
-  assert.equal(await page.evaluate(()=>ed.page.id),"heat");
-  await click(".dashboard-nav button","Home"); await settled();
-  assert.equal(await page.evaluate(()=>ed.page.id),"home");
+  assert.deepEqual(await geometry(),before);
   await click(".dashboard-nav button","Energie"); await settled();
   assert.equal(await page.evaluate(()=>location.pathname),"/lovelace/energy");
-  assert.equal(await page.evaluate(()=>ed.shadowRoot.querySelector('button[aria-label="Licht"]').getAttribute("aria-pressed")),"true");
-  await click(".dashboard-nav button","Licht"); await settled();
-  await click(".dashboard-nav button","Abend"); await settled();
-  assert.deepEqual(await page.evaluate(()=>serviceCalls),[
-    ["light","toggle",{entity_id:"light.test_light"}],
-    ["scene","turn_on",{entity_id:"scene.test_scene"}],
-  ]);
-  // Phone preview actually runs phone media/container layout logic.
+  await click(".dashboard-nav button","Licht"); await click(".dashboard-nav button","Abend"); await click(".dashboard-nav button","Temperatur"); await settled();
+  assert.deepEqual(await page.evaluate(()=>serviceCalls),[["light","toggle",{entity_id:"light.test_light"}],["scene","turn_on",{entity_id:"scene.test_scene"}]]);
+  assert.equal(await page.evaluate(()=>infoEvents.at(-1)),"sensor.test_temp");
   await change('select[aria-label="Vorschauformat"]',"phone"); await settled();
-  assert.deepEqual(await page.evaluate(()=>[ed.shadowRoot.querySelector(".display-frame").clientWidth,ed.shadowRoot.querySelector(".display-frame").clientHeight]),[390,844]);
+  assert.deepEqual((await geometry()).slice(0,2),[390,844]);
   await change('select[aria-label="Vorschauformat"]',"tablet"); await settled();
-  // Save and reopen a real dashboard panel.
-  await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty && !ed._busy);
-  assert.equal(await page.evaluate(()=>savedLayout.pages[0].presentation),"free");
+  await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty&&!ed._busy);
   assert.equal(await page.evaluate(()=>savedLayout.navigation.position),"left");
-  await page.evaluate(()=>{
-    ed.remove(); window.ed=document.createElement(dashboardTag("panel"));
-    ed.hass=mockHass;document.body.append(ed);
-  });
-  await page.waitForFunction(()=>ed.page && ed.shadowRoot.querySelector(".dashboard-nav"));
-  assert.equal(await page.evaluate(()=>ed.page.presentation),"free");
-  assert.equal((await layoutGeometry()).navLeft,true);
-  await click(".dashboard-nav button","Wärme"); await settled();
-  assert.equal(await page.evaluate(()=>ed.page.id),"heat");
-  // New pages get a purposeful starter, without altering existing pages/styles.
-  await page.evaluate(()=>{
-    ed.remove(); window.ed=document.createElement(dashboardTag("editor"));
-    ed.editing=true; ed.hass=mockHass; document.body.append(ed);
-  });
-  await page.waitForFunction(()=>ed.page && ed.shadowRoot.querySelector(".toolbar"));
-  await click(".toolbar button","＋ Seite"); await settled();
-  await click(".empty-canvas button","Starter-Layout"); await settled();
-  assert.equal(await page.evaluate(()=>ed.page.presentation),"free");
-  assert.deepEqual(await page.evaluate(()=>ed.page.widgets.map(w=>w.kind)),["building","clock","weather","settings"]);
-  assert.equal(await page.evaluate(()=>ed.page.widgets.find(w=>w.kind==="building").view.theme),"studio_atelier");
-  assert.equal(await page.evaluate(()=>ed.page.widgets.find(w=>w.kind==="building").view.explode),false);
-  assert.equal(await page.evaluate(()=>ed._layout.pages.find(p=>p.id==="home").widgets.length),2);
+  assert.equal(await page.evaluate(()=>savedLayout.pages.length),2);
+  assert.equal(await page.evaluate(()=>savedLayout.pages[1].widgets[0].text),"Heizkreise");
+  await page.evaluate(()=>{ed.remove();window.ed=document.createElement(dashboardTag("panel"));ed.hass=mockHass;document.body.append(ed)});
+  await page.waitForFunction(()=>ed.page&&ed.shadowRoot.querySelector("homestudio-overview"));
+  assert.equal(await page.evaluate(()=>ed.page.id),"home");
+  assert.ok(await page.evaluate(()=>!ed.shadowRoot.querySelector(".widget")&&!ed.shadowRoot.querySelector(".hs-open-overview")&&ed._layout.pages.length===2));
   if(process.env.HS_DASHBOARD_SHOT) await page.screenshot({path:process.env.HS_DASHBOARD_SHOT});
   // Forecast subscriptions must be retired when an entity is removed or the
   // widget is disconnected. Late messages from the retired entity are ignored.
@@ -253,5 +197,5 @@ try {
   await page.evaluate(()=>native.remove());
   console.log("Weather subscription lifecycle and native card reconnection passed.");
   assert.deepEqual(errors,[]);
-  console.log("Dashboard layout browser regression passed: positions, editor/preview parity, profiles, navigation actions, save/reopen.");
+  console.log("Dashboard layout browser regression passed: single overview, editor/preview parity, all dock positions, actions and legacy pages preserved.");
 } finally { await browser.close(); server.close(); }

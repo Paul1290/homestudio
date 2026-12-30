@@ -36,7 +36,7 @@ import { furnitureName } from "./furniture-names.ts";
 import { confirmEntities, defaultHeight, entityName, kindOf } from "./devices.ts";
 import { normalizeBuilding, canLift, zonesOf, type LampMount } from "./model.ts";
 import { mountBase, packsVersion } from "./packs.ts";
-import { hasFeature, labOn, registerUrl, released, UNRELEASED } from "./features.ts";
+import { SHOW_UPSTREAM_SHOP, hasFeature, labOn, registerUrl, released, UNRELEASED } from "./features.ts";
 import { mountLocateLab } from "./locate-lab.ts";
 import { directorOnHere } from "./director.ts";
 import { loadVoice, micProbeDone, screenName, voiceOnHere } from "./load-voice.ts";
@@ -346,6 +346,7 @@ export class Floorplan3dPanel extends LitElement {
   }
 
   private setMode(mode: Mode): void {
+    if (!SHOW_UPSTREAM_SHOP && mode === "extensions") mode = "view";
     if (mode === this._mode) return;
     if (this._mode === "heat") {
       const editor = this.renderRoot.querySelector("homestudio-heat-site") as (HTMLElement & {hasUnsavedChanges?:boolean;busy?:boolean}) | null;
@@ -357,7 +358,6 @@ export class Floorplan3dPanel extends LitElement {
     this.tt.stop();
     if (mode === "view" || mode === "heat") void this.data.flush();
     this._mode = mode;
-    if (mode === "extensions") this.printOpened();
     if (mode === "heat") this.beginHeatEditor();
     else if (mode !== "dashboard") countView(mode === "heat-building" ? "editor" : mode);
   }
@@ -853,7 +853,6 @@ export class Floorplan3dPanel extends LitElement {
     window.addEventListener("keydown", this.onKey);
     // the card's Pro hint links here ("?tab=extensions")
     const query = new URLSearchParams(location.search);
-    if (query.get("tab") === "extensions") this._mode = "extensions";
     // the card dialog's "edit in NeonPlan": the template opens in the editor's settings (admins only, once hass is there)
     if (query.get("settings") === "cards") this.pendingTemplate = query.get("template") ?? "";
   }
@@ -896,7 +895,7 @@ export class Floorplan3dPanel extends LitElement {
 
   protected render() {
     if (this.hass && !languageReady(this.hass.language)) return nothing;
-    this.checkOffers();
+    if (SHOW_UPSTREAM_SHOP) this.checkOffers();
     const b = this.data.building;
     setCustomStyles(b?.settings.styles_custom);
     const saveState = this.data.saveState;
@@ -941,15 +940,7 @@ export class Floorplan3dPanel extends LitElement {
                 <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>${this.t("editor")}</button>
                 <button role="tab" aria-pressed=${this._mode === "heat" || this._mode === "heat-building"} @click=${() => this.setMode("heat")}>Wärme</button>
                 <button role="tab" aria-pressed=${this._mode === "dashboard"} @click=${() => this.setMode("dashboard")}>Dashboard</button>
-                <button role="tab" class="hs3d-tab-ext" aria-pressed=${this._mode === "extensions"} @click=${() => this.setMode("extensions")}>
-                  ✦ ${this.t("ext_tab")}${this._readyPacks
-                    ? html`<span class="hs3d-badge" title=${this.t("ext_badge_ready_hint")}>⬇ ${this.t("ext_badge_ready", { n: this._readyPacks })}</span>`
-                    : this._newOffers
-                      ? html`<span class="hs3d-badge" title=${this.t("offers_dot")}>${this.t("ext_badge_new", { n: this._newOffers })}</span>`
-                      : this._printDot
-                        ? html`<span class="hs3d-badge" title=${this.t("print_dot_hint")}>${this.t("print_dot")}</span>`
-                        : nothing}
-                </button>
+
               </div>`
             : nothing}
           <span class="hs3d-grow"></span>
@@ -1169,11 +1160,9 @@ export class Floorplan3dPanel extends LitElement {
         ${this._mode === "dashboard" && this.isAdmin ? html`<homestudio-dashboard-editor .hass=${this.hass} .editing=${true}></homestudio-dashboard-editor>` : this._mode === "heat" && this.isAdmin ? this.renderHeatEditor() : b
           ? (this._mode === "editor" || this._mode === "heat-building") && this.isAdmin
             ? this.renderEditor(b, this._mode === "heat-building")
-            : this._mode === "extensions" && this.isAdmin
-              ? this.renderExtensions()
-              : this.renderView(this._site ? (this.siteBuilding() ?? b) : b)
+            : SHOW_UPSTREAM_SHOP && this._mode === "extensions" && this.isAdmin ? this.renderExtensions() : this.renderView(this._site ? (this.siteBuilding() ?? b) : b)
           : nothing}
-        ${this.renderGift()}
+        ${SHOW_UPSTREAM_SHOP ? this.renderGift() : nothing}
       </div>
     `;
   }

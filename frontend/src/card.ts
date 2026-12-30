@@ -511,14 +511,9 @@ export class Floorplan3dCard extends LitElement {
     return this._config?.plan === "site";
   }
 
-  /** The property can temporarily isolate a selected building, without changing the saved plan. */
+  /** Keep the composed property and its meshes alive while the dashboard changes focus. */
   private hsShownPlan(): Building | null {
     if (!this.isSite) return this.data.building ?? null;
-    if (this.hsPlan && this._config?.studio_overview && !this.roomsLocked && !this._config.floor &&
-        this.data.plans.some(p => p.id === this.hsPlan && (p.id === MAIN_PLAN || p.site?.on))) {
-      const active = this.watch.all(this.data).get(this.hsPlan);
-      if (active) return active;
-    }
     return this.watch.site(this.data) ?? this.data.building ?? null;
   }
 

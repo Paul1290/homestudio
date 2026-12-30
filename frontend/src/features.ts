@@ -4,6 +4,9 @@
  */
 import { getPacks } from "./packs.ts";
 
+/** HomeStudio does not advertise the upstream shop; installed pack checks remain intact. */
+export const SHOW_UPSTREAM_SHOP = false;
+
 export type Feature = "camera_cockpit" | "weather" | "screens" | "energy_pro" | "sound" | "auto_pro" | "time_travel" | "pool" | "household" | "frames" | "fridge_smart" | "fun_pets" | "fun_halloween" | "fun_winter";
 
 /** The add-ons shown on the extensions page (sold in the shop). */

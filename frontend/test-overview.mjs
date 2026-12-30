@@ -187,16 +187,18 @@ try {
   assert.ok(await checkBounds());
   assert.equal(await page.evaluate(() => rootOv().querySelectorAll(".pin").length), 3);
   const initial = await page.evaluate(() => JSON.stringify(db.page));
+  await page.evaluate(()=>{window.originalViewer=over().viewer;window.originalModel=originalViewer.building;window.originalFloors=originalViewer.floors.slice();window.rebuilds=0;const rebuild=originalViewer.rebuild.bind(originalViewer);originalViewer.rebuild=(...args)=>{rebuilds++;return rebuild(...args)};});
   await page.keyboard.press("/");
   assert.ok(await page.evaluate(() => rootOv().activeElement.localName === "input"));
   console.log("Overview loaded");
   await click('.result[data-kind="building"]', "Gartenhaus");
   await selected("building");
-  try {await page.waitForFunction(
-    () => over().card.hsPlan === "pgarten" && over().viewer.building === over().card.watch.others.get("pgarten"), {timeout:12000}
-  );} catch(error){
-    console.log("Building selection diagnostic",await page.evaluate(()=>{const o=over(),c=o.card,v=o.viewer;return {plan:c.hsPlan,config:c._config.plan,studio:c._config.studio_overview,roomsLocked:c.roomsLocked,other:[...c.watch.others.keys()],shown:c.hsShownPlan()?.floors.map(f=>f.id),rendered:v.building?.floors.map(f=>f.id),view:c.view3d()?.building?.floors.map(f=>f.id),sameView:v===c.view3d()?.viewer,sameShown:v.building===c.hsShownPlan(),sameData:c.hsShownPlan()===c.watch.others.get("pgarten")}}));throw error;
-  }
+  assert.ok(await page.evaluate(()=>over().card.hsPlan==="pgarten" && over().viewer===originalViewer && originalViewer.building===originalModel && originalViewer.floors.every((f,i)=>f===originalFloors[i]) && rebuilds===0));
+  await click('[aria-label="Übersicht"]');
+  await page.waitForFunction(()=>!over().card.hsPlan&&!over().viewer.controls.busy);
+  assert.ok(await page.evaluate(()=>over().viewer===originalViewer&&originalViewer.building===originalModel&&rebuilds===0));
+  await click('.result[data-kind="building"]', "Gartenhaus");
+  await selected("building");
   await shot("building");
   console.log("Building selected");
   await search("speicher oben");
@@ -226,7 +228,7 @@ try {
   assert.ok(
     await page.evaluate(
       () =>
-        over().card._roomId === over().selection.roomId &&
+        over().card._roomId === over().sceneRoom(over().selection) &&
         rootOv().querySelector(".camera").hidden &&
         over().card._config.roof === false,
     ),
@@ -243,7 +245,7 @@ try {
   });
   await selected("room");
   assert.ok(
-    await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().selection.roomId),
+    await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().sceneRoom(over().selection)),
   );
   await click('[aria-label="Übersicht"]');
   await click('[data-group="device"]');
@@ -251,7 +253,7 @@ try {
   await selected("device");
   assert.ok(
     await page.evaluate(
-      () => Math.abs(over().viewer.controls.view.target.x - over().selection.x) < 0.1 && calls.length === 0,
+      () => Math.abs(over().viewer.controls.view.target.x - over().scenePoint(over().selection).x) < 0.1 && calls.length === 0,
     ),
   );
   await click('[aria-label="Übersicht"]');
@@ -288,67 +290,16 @@ try {
   console.log("Responsive checks passed");
   assert.equal(await page.evaluate(() => JSON.stringify(db.page)), initial);
   await page.setViewport({ width: 1280, height: 800 });
-  await click("aside .free");
-  await page.waitForFunction(() => !over() && db.shadowRoot.querySelectorAll(".widget").length === 4, {
-    timeout: 60000,
-  });
-  const paletteAbsent = async () =>
-    page.evaluate(() => {
-      const forbidden = '.hs-choices,.hs-custom,input[type="color"],[aria-label="3D-Stil"]';
-      const model = db.shadowRoot.querySelector("homestudio-overview,homestudio-map");
-      return !db.shadowRoot.querySelector(forbidden) && !model?.shadowRoot?.querySelector(forbidden);
-    });
-  assert.ok(await paletteAbsent());
-  console.log("Free layout mounted");
-  await page.waitForFunction(() => !!db.shadowRoot.querySelector("homestudio-map")?.viewer, { timeout: 90000 });
-  await page.evaluate(() => db.shadowRoot.querySelector('.hs-tiles [aria-label="Ansicht"]').click());
-  await page.waitForFunction(() => db.shadowRoot.querySelector("homestudio-map").shadowRoot.querySelector(".prefs"));
-  assert.ok(await paletteAbsent());
-  await page.evaluate(() => {
-    db.shadowRoot.querySelector("homestudio-map").popup = "";
-    db.setKiosk(true);
+  const paletteAbsent = async () => page.evaluate(() => {
+    const forbidden = '.hs-choices,.hs-custom,input[type="color"],[aria-label="3D-Stil"]';
+    return !db.shadowRoot.querySelector(forbidden) && !rootOv()?.querySelector(forbidden);
   });
   assert.ok(await paletteAbsent());
-  await page.evaluate(() => db.setKiosk(false));
-  const measure = async () =>
-    page.evaluate(() => {
-      const b = db.shadowRoot.querySelector(".hs-controls"),
-        frame = db.shadowRoot.querySelector("homestudio-map");
-      return (
-        b.scrollHeight <= b.clientHeight + 1 &&
-        frame.clientWidth > 190 &&
-        frame.clientHeight > 120 &&
-        [...b.querySelectorAll(".hs-tiles button")].every((el) => el.offsetWidth >= 40 && el.offsetHeight >= 35)
-      );
-    });
-  assert.ok(await measure(), "free dashboard controls clipped");
-  await shot("free");
-  await page.setViewport({ width: 390, height: 844 });
-  await wait(500);
-  assert.ok(await measure(), "free mobile dashboard controls clipped");
-  await shot("free-phone");
-  console.log("Free layout desktop and mobile sizing passed");
-  await page.setViewport({ width: 1280, height: 800 });
-  await wait(300);
-
-  await page.evaluate(() => {
-    db._layout.pages[0].widgets.push({
-      id: "test",
-      kind: "text",
-      text: "Eigene Karte",
-      bounds: { x: 70, y: 20, width: 20, height: 10 },
-    });
-    db.requestUpdate();
-  });
-  await page.waitForFunction(() => db.shadowRoot.querySelectorAll(".widget").length === 5);
-  assert.ok(
-    await page.evaluate(() => {
-      localStorage.removeItem(db.hsOverviewKey(db.page));
-      db.hsModes = null;
-      return !db.hsUseOverview(db.page);
-    }),
-  );
-
+  assert.ok(await page.evaluate(()=>!rootOv().querySelector("aside .free")));
+  // Old persisted free layouts and extra pages stay stored but cannot replace the overview.
+  await page.evaluate(()=>{ db._layout.pages[0].presentation="free";db._layout.pages[0].widgets.push({id:"legacy",kind:"text",text:"Alte Karte",bounds:{x:0,y:0,width:10,height:10}});db._layout.pages.push({id:"legacy",title:"Alt",widgets:[]});db._page="legacy";db.requestUpdate();});
+  await page.waitForFunction(()=>over()?.viewer);
+  assert.ok(await page.evaluate(()=>db.page.id==="home"&&db.hsUseOverview(db.page)&&!db.shadowRoot.querySelector(".widget")&&db._layout.pages.length===2&&db._layout.pages[0].widgets.some(w=>w.id==="legacy")));
   await page.evaluate(async () => {
     const before = structuredClone(db._layout),
       original = db.hass;
@@ -409,7 +360,6 @@ try {
   });
   await page.waitForFunction(() => db.hsColor === "#694412");
   assert.ok(await paletteAbsent());
-  await page.evaluate(() => db.shadowRoot.querySelector(".hs-open-overview").click());
   await page.waitForFunction(() => !!over()?.shadowRoot?.querySelector(".shell"));
   assert.ok(await paletteAbsent());
   assert.ok(
@@ -422,7 +372,7 @@ try {
   console.log("All six palettes, custom color persistence and editor-only access passed");
 
   assert.deepEqual(errors, []);
-  console.log("HomeStudio overview, camera targets and free layout passed");
+  console.log("HomeStudio overview, retained property meshes, camera targets and legacy layout preservation passed");
 } finally {
   await browser.close();
   server.close();

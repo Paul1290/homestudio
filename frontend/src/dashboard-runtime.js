@@ -123,8 +123,16 @@ class DashboardStudio extends ne {
   get hasUnsavedChanges() {
     return this._dirty || this._busy;
   }
+  get singleDashboard() { return this.localName !== prefix + "-dashboard-card"; }
   get page() {
-    return this._layout?.pages.find((e) => e.id === this._page) ?? this._layout?.pages[0];
+    if (!this.singleDashboard) return this._layout?.pages.find(e=>e.id===this._page) ?? this._layout?.pages[0];
+    const pages=this._layout?.pages;
+    if(!pages?.length) return undefined;
+    const start=pages.find(p=>p.id===this._layout.startPageId) ?? pages[0];
+    // Preserve legacy pages and widgets in storage; only one house overview is active.
+    const selected=start.widgets.some(w=>w.kind==="building")?start:pages.find(p=>p.widgets.some(w=>w.kind==="building"))??start;
+    const building=selected.widgets.find(w=>w.kind==="building") ?? {id:"overview_building",kind:"building",title:"Grundstück",planId:"site",bounds:{x:0,y:0,width:100,height:100},view:this.atelierView()};
+    return {...selected,widgets:[building,...["clock","weather","settings"].map(kind=>selected.widgets.find(w=>w.kind===kind)).filter(Boolean)]};
   }
   get widget() {
     return this.page?.widgets.find((e) => e.id === this._selected);
@@ -161,7 +169,11 @@ class DashboardStudio extends ne {
     let n = this.page?.id;
     this.edit((i) => {
       let r = i.pages.find((s) => s.id === n);
-      r && (r.widgets = r.widgets.map((s) => s.id === e ? { ...s, ...t } : s));
+      if (!r) return;
+      if (this.singleDashboard && !r.widgets.some(w=>w.id===e)) {
+        const virtual=this.page.widgets.find(w=>w.id===e);
+        if (virtual) r.widgets.push({...virtual,...t});
+      } else r.widgets = r.widgets.map(s=>s.id===e?{...s,...t}:s);
     });
   }
   position(id, bounds) {
@@ -178,12 +190,12 @@ class DashboardStudio extends ne {
     });
   }
   add(e) {
-    if (!this.page || this.page.widgets.length >= 80) return;
+    if (!this.page || this.page.widgets.length >= 80 || this.singleDashboard && (!["clock","weather"].includes(e)||this.page.widgets.some(w=>w.kind===e))) return;
     let t = Ya(), n = this.page.id, i = e === "building" ? { x: 22, y: 3, width: 75, height: 82 } : e === "navigation" ? { x: 25, y: 87, width: 25, height: 10 } : { x: 3, y: 3 + this.page.widgets.length * 13 % 70, width: 18, height: 12 }, r = { id: t, kind: e, title: pm(e), bounds: i, transparent: e === "building", ...e === "building" ? { planId: "main", showRoof: true, showFurniture: true, view: this.atelierView() } : {}, ...e === "text" ? { text: "Eigener Text" } : {}, ...e === "navigation" ? { targetPageId: this._layout.startPageId } : {} };
     this.edit(layout => {
       const page = layout.pages.find(p => p.id === n);
       page?.widgets.push(r);
-      if (page && page.presentation !== "overview") page.presentation = "free";
+      if (page && !this.singleDashboard && page.presentation !== "overview") page.presentation = "free";
     }), this._selected = t, this._inspectorTab = "element";
   }
   atelierView() {
@@ -304,6 +316,7 @@ class DashboardStudio extends ne {
   }
   hsUseOverview(page) {
     if (!page) return false;
+    if (this.singleDashboard) return true;
     let mode = this.hsModes?.[page.id];
     // Read existing local preferences only for legacy pages on the live panel.
     // A saved presentation choice must be authoritative.
@@ -316,7 +329,7 @@ class DashboardStudio extends ne {
     }) === "overview";
   }
   hsToggleOverview(page, on) {
-    if (this.canEdit) return;
+    if (this.canEdit || this.singleDashboard) return;
     const mode = on ? "overview" : "free";
     (this.hsModes ??= {})[page.id] = mode;
     if (!this.editing && (!page.presentation || page.presentation === "auto")) {
@@ -334,6 +347,7 @@ class DashboardStudio extends ne {
   runAction(action) {
     if (this.canEdit || !isDashboardAction(action, new Set(this._layout.pages.map(p => p.id)))) return;
     if (action.kind === "page") {
+      if (this.singleDashboard) { this.renderRoot.querySelector("homestudio-overview")?.home(); return; }
       this._page = action.pageId;
       this._selected = "";
     } else if (action.kind === "more-info") {
@@ -375,11 +389,11 @@ class DashboardStudio extends ne {
     };
     return f`<label>Aktion<select aria-label="Aktion" .value=${action.kind} @change=${event => {
       const kind = event.target.value;
-      if (kind === "page") valid({kind, pageId:this._layout.startPageId});
+      if (kind === "page") valid({kind, pageId:this.singleDashboard?this.page.id:this._layout.startPageId});
       if (["more-info","toggle","scene"].includes(kind) && targets(kind).length) valid({kind, entityId:targets(kind)[0]});
       if (kind === "navigate") valid({kind, path:"/lovelace"});
-    }}><option value="page">Dashboard-Seite öffnen</option><option value="more-info" ?disabled=${!entities.length && action.kind !== "more-info"}>Entitätsdetails öffnen</option><option value="navigate">HA-Seite öffnen</option><option value="toggle" ?disabled=${!toggles.length && action.kind !== "toggle"}>Gerät ein-/ausschalten</option><option value="scene" ?disabled=${!scenes.length && action.kind !== "scene"}>Szene starten</option></select></label>
-    ${action.kind === "page" ? f`<label>Zielseite<select aria-label="Zielseite" .value=${action.pageId} @change=${e => valid({kind:"page", pageId:e.target.value})}>${this._layout.pages.map(page => f`<option value=${page.id} ?selected=${page.id === action.pageId}>${page.title}</option>`)}</select></label>` : ["more-info","toggle","scene"].includes(action.kind) ? f`<label>Entität<select aria-label="Entität" .value=${action.entityId} @change=${e => valid({kind:action.kind, entityId:e.target.value})}>${[...new Set([action.entityId, ...targets(action.kind)])].map(id => f`<option value=${id} ?selected=${id === action.entityId}>${this.hass?.states[id]?.attributes.friendly_name ?? id} · ${id}</option>`)}</select></label>` : f`<label>HA-Pfad<input aria-label="HA-Pfad" maxlength="512" placeholder="/lovelace/energie" .value=${action.path} @change=${e => valid({kind:"navigate", path:e.target.value.trim()})}></label>`}`;
+    }}><option value="page">${this.singleDashboard?"Zur Grundstücksübersicht":"Dashboard-Seite öffnen"}</option><option value="more-info" ?disabled=${!entities.length && action.kind !== "more-info"}>Entitätsdetails öffnen</option><option value="navigate">HA-Seite öffnen</option><option value="toggle" ?disabled=${!toggles.length && action.kind !== "toggle"}>Gerät ein-/ausschalten</option><option value="scene" ?disabled=${!scenes.length && action.kind !== "scene"}>Szene starten</option></select></label>
+    ${action.kind === "page" ? this.singleDashboard ? y : f`<label>Zielseite<select aria-label="Zielseite" .value=${action.pageId} @change=${e => valid({kind:"page", pageId:e.target.value})}>${this._layout.pages.map(page => f`<option value=${page.id} ?selected=${page.id === action.pageId}>${page.title}</option>`)}</select></label>` : ["more-info","toggle","scene"].includes(action.kind) ? f`<label>Entität<select aria-label="Entität" .value=${action.entityId} @change=${e => valid({kind:action.kind, entityId:e.target.value})}>${[...new Set([action.entityId, ...targets(action.kind)])].map(id => f`<option value=${id} ?selected=${id === action.entityId}>${this.hass?.states[id]?.attributes.friendly_name ?? id} · ${id}</option>`)}</select></label>` : f`<label>HA-Pfad<input aria-label="HA-Pfad" maxlength="512" placeholder="/lovelace/energie" .value=${action.path} @change=${e => valid({kind:"navigate", path:e.target.value.trim()})}></label>`}`;
   }
   renderNavigation(navigation) {
     if (!navigation.items.length) return y;
@@ -399,13 +413,13 @@ class DashboardStudio extends ne {
     return f`<section class="studio-section nav-settings"><h3>Navigation</h3>
       <label>Leiste<select aria-label="Navigationsmodus" .value=${navigation ? "custom" : "auto"} @change=${e => this.edit(layout => {
       if (e.target.value === "auto") delete layout.navigation;
-      else layout.navigation = {position:"bottom", items:layout.pages.slice(0,12).map(page => ({id:page.id,title:page.title,action:{kind:"page",pageId:page.id}}))};
-    })}><option value="auto">Automatisch · alle Seiten unten</option><option value="custom">Eigene Navigationsleiste</option></select></label>
+      else layout.navigation = {position:"bottom", items:this.singleDashboard?[]:layout.pages.slice(0,12).map(page => ({id:page.id,title:page.title,action:{kind:"page",pageId:page.id}}))};
+    })}><option value="auto">${this.singleDashboard?"Keine zusätzliche Leiste":"Automatisch · alle Seiten unten"}</option><option value="custom">Eigene Navigationsleiste</option></select></label>
       ${navigation ? f`<label>Position<select aria-label="Position der Navigation" .value=${navigation.position} @change=${e => update(nav => nav.position = e.target.value)}>${[["top","Oben"],["bottom","Unten"],["left","Links"],["right","Rechts"]].map(([value,label]) => f`<option value=${value} ?selected=${value === navigation.position}>${label}</option>`)}</select></label>
       ${navigation.items.map((item,index) => f`<details class="nav-item"><summary>${item.title}</summary><label>Titel<input maxlength="120" .value=${item.title} @change=${e => setItem(item.id,{title:e.target.value.trim() || "Navigation"})}></label><label>Icon (mdi:...)<input maxlength="100" .value=${item.icon ?? ""} @change=${e => setItem(item.id,{icon:e.target.value.trim()})}></label>${this.actionFields(item.action, action => setItem(item.id,{action}))}
       <div class="nav-item-actions"><button aria-label="Nach oben" ?disabled=${index===0} @click=${()=>moveItem(index,-1)}>↑</button><button aria-label="Nach unten" ?disabled=${index===navigation.items.length-1} @click=${()=>moveItem(index,1)}>↓</button><button class="danger" @click=${()=>update(nav=>nav.items=nav.items.filter(i=>i.id!==item.id))}>Entfernen</button></div></details>`)}
-      <button ?disabled=${navigation.items.length>=12} @click=${()=>update(nav=>nav.items.push({id:Ya(),title:"Neuer Button",action:{kind:"page",pageId:this._layout.startPageId}}))}>＋ Button hinzufügen</button>
-      <small class="muted">Leere Liste blendet die Navigation aus. Änderungen gelten für alle Seiten und Geräte.</small>` : y}</section>`;
+      <button ?disabled=${navigation.items.length>=12} @click=${()=>update(nav=>nav.items.push({id:Ya(),title:"Neuer Button",action:{kind:"page",pageId:this.singleDashboard?this.page.id:this._layout.startPageId}}))}>＋ Button hinzufügen</button>
+      <small class="muted">Leere Liste blendet die Navigation aus. Änderungen gelten für alle Geräte.</small>` : y}</section>`;
   }
   effectiveWidget(e) {
     let t = this._overrides[e.id];
@@ -463,6 +477,7 @@ class DashboardStudio extends ne {
     return e.kind === "sensor" ? f`<div class="widget-content">${e.icon ? f`<ha-icon icon=${e.icon}></ha-icon>` : y}${e.showTitle !== false ? f`<small>${r}</small>` : y}<div class="widget-value">${n} ${i}</div></div>` : f`<div class="widget-content">${e.showTitle !== false ? f`<small>${r}</small>` : y}<span class="widget-text">${e.text ?? ""}</span></div>`;
   }
   cameraElement(e) {
+    if(this.singleDashboard) return this.renderRoot.querySelector("homestudio-overview")?.card?.view3d();
     let host = Array.from(this.renderRoot.querySelectorAll("homestudio-studio-building")).find((v) => v.dataset.widgetId === e.id);
     return host?.shadowRoot?.querySelector("homestudio-card")?.view3d?.() ?? null;
   }
@@ -553,7 +568,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
       delete u.roof_fade_start, delete u.roof_fade_range, i({ view: u });
     }}>Hauseinstellung übernehmen</button></details>`}
       ` : y}
-      <label class="check"><input type="checkbox" .checked=${!!e.transparent} @change=${(u) => i({ transparent: u.target.checked })}>Ohne Rahmen / transparent</label>
+      ${this.singleDashboard ? y : f`      <label class="check"><input type="checkbox" .checked=${!!e.transparent} @change=${(u) => i({ transparent: u.target.checked })}>Ohne Rahmen / transparent</label>
       <details class="studio-section" open><summary>Karten-Design</summary><div class="numbers"><label>Hintergrund<input type="color" .value=${l.background ?? "#182535"} @change=${(u) => c({ background: u.target.value })}></label><label>Schriftfarbe<input type="color" .value=${l.color ?? "#e4eefb"} @change=${(u) => c({ color: u.target.value })}></label></div>
       ${p("Ecken", l.radius ?? 20, 0, 40, 1, (u) => c({ radius: u }))}
       ${p("Schriftfaktor", l.fontScale ?? 1, 0.5, 2.5, 0.1, (u) => c({ fontScale: u }))}
@@ -582,7 +597,8 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
         _.push(..._.splice(m, 1));
       });
     }}>Nach vorne</button></div>
-      <button class="danger" @click=${() => {
+`}
+      <button class="danger" ?disabled=${this.singleDashboard && e.kind==="building"} @click=${() => {
       let u = this.page.id;
       this.edit((b) => {
         let _ = b.pages.find((m) => m.id === u);
@@ -595,8 +611,9 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
     if (!e || !t) return f`<div class="empty">${this._error || "Dashboard wird geladen \u2026"}<button @click=${() => {
       this.load(true);
     }}>Neu laden</button></div>`;
-    const n = this.canEdit, overview = !n && this.hsUseOverview(t), free = !overview;
-    const navigation = dashboardNavigation(e);
+    const n = this.canEdit, overview = this.singleDashboard || !n && this.hsUseOverview(t), free = !overview;
+    const storedNav = dashboardNavigation(e);
+    const navigation = this.singleDashboard ? {...storedNav,items:(e.navigation?.items??[]).filter(item=>item.action.kind!=="page"||item.action.pageId===t.id)} : storedNav;
     const size = this.frameSize, scale = this._frameScale;
     const frameStyle = this.editing ? `width:${size.width * scale}px;height:${size.height * scale}px;--frame-width:${size.width}px;--frame-height:${size.height}px;--frame-scale:${scale}` : "";
     return f`<div class="root ${n ? "editing" : ""}" style=${hs40Palette(this.hsColor)}>
@@ -609,19 +626,15 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
       ${this._error ? f`<div class="error">${this._error} <button @click=${() => {
       (!this._dirty || confirm("Ungespeicherte \xC4nderungen verwerfen?")) && this.load(true);
     }}>Neu laden</button></div>` : y}
-      ${n ? f`<div class="toolbar"><button title="Rückgängig" ?disabled=${!this.past.length} @click=${() => this.history(true)}>↶</button><button title="Wiederholen" ?disabled=${!this.future.length} @click=${() => this.history(false)}>↷</button><button class=${this._snap ? "active" : ""} @click=${() => this._snap = !this._snap}>Einrasten</button><button class=${this._grid ? "active" : ""} @click=${() => this._grid = !this._grid}>Raster</button><select .value=${t.id} @change=${(i) => {
-      this._page = i.target.value, this._selected = "";
-    }}>${e.pages.map((i) => f`<option value=${i.id} ?selected=${i.id === t.id}>${i.title}</option>`)}</select><button @click=${() => this.pageAdd()}>＋ Seite</button><button ?disabled=${e.pages.length < 2} @click=${() => {
-      confirm("Seite entfernen?") && this.pageDelete();
-    }}>Seite löschen</button><span class="spacer"></span>${["desktop", "tablet", "phone"].map((i) => f`<button class=${i === this._device ? "active" : ""} @click=${() => this._device = i}>${{ desktop: "PC", tablet: "Tablet", phone: "Handy" }[i]}</button>`)}</div>` : y}
+      ${n ? f`<div class="toolbar"><button title="Rückgängig" ?disabled=${!this.past.length} @click=${() => this.history(true)}>↶</button><button title="Wiederholen" ?disabled=${!this.future.length} @click=${() => this.history(false)}>↷</button><span class="spacer"></span>${["desktop", "tablet", "phone"].map((i) => f`<button class=${i === this._device ? "active" : ""} @click=${() => this._device = i}>${{ desktop: "PC", tablet: "Tablet", phone: "Handy" }[i]}</button>`)}</div>` : y}
       <main>
         <div class="workspace ${this.editing ? (n ? "design" : "preview-mode") : ""}">
           <div class="frame-scaler" style=${frameStyle}>
           <div class="display-frame ${this.editing ? this.device : ""} ${free ? "free-view" : ""}">
             ${free ? this.hsFreeHeader(t) : y}
             <div class="display-body nav-${navigation.position}">
-          <div class="canvas ${free && this.hsAutoStack(t) && !n ? "stacked" : ""} ${n && this._grid ? "grid-on" : ""}" @pointerdown=${() => {
-      n && (this._selected = "", this._inspectorTab = "cards");
+          <div class="canvas ${free && this.hsAutoStack(t) && !n ? "stacked" : ""} ${free && n && this._grid ? "grid-on" : ""}" @pointerdown=${() => {
+      free && n && (this._selected = "", this._inspectorTab = "cards");
     }}>
             ${overview ? f`<homestudio-overview .hostPanel=${this} .pageData=${t} .hass=${this.hass} .tick=${this._time} .overrides=${this._overrides} .kiosk=${this.kioskActive}></homestudio-overview>` : am(t.widgets, (i) => i.id, (i) => {
       let r = effectiveBounds(i, this.device);
@@ -639,10 +652,10 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
           </div>
           </div>
         </div>
-        ${n ? f`<div class="side-grip" @pointerdown=${(i) => this.resizeSide(i)}></div><aside style=${"width:" + this._sideWidth + "px"}><div class="inspector-tabs">${[["cards", "Karten"], ["element", "Eigenschaften"], ["page", "Seite"]].map(([i, r]) => f`<button class=${this._inspectorTab === i ? "active" : ""} @click=${() => this._inspectorTab = i}>${r}</button>`)}</div>${this._inspectorTab === "page" ? f`<h3>Seiteneinstellungen</h3><label>Name<input .value=${t.title} maxlength="120" @change=${(i) => this.edit((r) => {
+        ${n ? f`<div class="side-grip" @pointerdown=${(i) => this.resizeSide(i)}></div><aside style=${"width:" + this._sideWidth + "px"}><div class="inspector-tabs">${[["cards", "Karten"], ["element", "Eigenschaften"], ["page", "Dashboard"]].map(([i, r]) => f`<button class=${this._inspectorTab === i ? "active" : ""} @click=${() => this._inspectorTab = i}>${r}</button>`)}</div>${this._inspectorTab === "page" ? f`<h3>Dashboard-Einstellungen</h3><label>Name<input .value=${t.title} maxlength="120" @change=${(i) => this.edit((r) => {
       r.pages.find((s) => s.id === t.id).title = i.target.value || "Seite";
-    })}></label><label>Darstellung<select aria-label="Seitendarstellung" .value=${t.presentation ?? "auto"} @change=${event=>this.setPresentation(t.id,event.target.value)}><option value="auto">Automatisch (bisheriges Verhalten)</option><option value="free">Freies Layout · eigene Positionen</option><option value="overview">Interaktive Hausübersicht</option></select></label><small class="muted">${(t.presentation ?? "auto") === "free" ? "Editor und Anzeige nutzen dieselben Positionen." : "Die Hausübersicht zeigt Haus, Uhr, Wetter und 3D-Steuerung automatisch. Für eigene Karten und Positionen das freie Layout wählen."}</small>${this.navigationSettings()}${this.hsChooseColor()}<button ?disabled=${e.startPageId === t.id} @click=${() => this.edit((i) => i.startPageId = t.id)}>${e.startPageId === t.id ? "\u2713 Startseite" : "Als Startseite"}</button>
-          <label>Layout in HA-Seitenleiste<select .value=${e.displayLayout ?? "tablet"} @change=${(i) => this.edit((r) => r.displayLayout = i.target.value)}>${["tablet", "desktop", "phone", "auto"].map((i) => f`<option value=${i} ?selected=${i === (e.displayLayout ?? "tablet")}>${{ tablet: "Tablet", desktop: "PC", phone: "Handy", auto: "Automatisch" }[i]}</option>`)}</select></label><span class="muted">Die Anzeige verwendet dieses gespeicherte Layout. Die Tablet-Ansicht öffnet immer das Tablet-Layout.</span><label><input type="checkbox" .checked=${e.kiosk === true} @change=${(ev) => this.edit((r) => r.kiosk = ev.target.checked)}> Kioskmodus (Dashboard in HA-Seitenleiste)</label><span class="muted">Vollbild mit Ausstieg per Escape oder Symbol. Gilt nur für die Dashboard-Ansicht.</span>` : this._inspectorTab === "cards" ? f`<h3>Kartenbibliothek</h3><p class="muted">Wähle ein Element für deine Seite.</p><div class="card-library">${mm.map(([i, r]) => f`<button @click=${() => this.add(i)}><ha-icon icon=${"mdi:" + um[i]}></ha-icon><span>${r}</span><small>＋</small></button>`)}</div><h3>Auf dieser Seite</h3>${t.widgets.map((i) => f`<button class="layer-row" @click=${() => {
+    })}></label>${this.navigationSettings()}${this.hsChooseColor()}
+          <label>Layout in HA-Seitenleiste<select .value=${e.displayLayout ?? "tablet"} @change=${(i) => this.edit((r) => r.displayLayout = i.target.value)}>${["tablet", "desktop", "phone", "auto"].map((i) => f`<option value=${i} ?selected=${i === (e.displayLayout ?? "tablet")}>${{ tablet: "Tablet", desktop: "PC", phone: "Handy", auto: "Automatisch" }[i]}</option>`)}</select></label><span class="muted">Die Anzeige verwendet dieses gespeicherte Layout. Die Tablet-Ansicht öffnet immer das Tablet-Layout.</span><label><input type="checkbox" .checked=${e.kiosk === true} @change=${(ev) => this.edit((r) => r.kiosk = ev.target.checked)}> Kioskmodus (Dashboard in HA-Seitenleiste)</label><span class="muted">Vollbild mit Ausstieg per Escape oder Symbol. Gilt nur für die Dashboard-Ansicht.</span>` : this._inspectorTab === "cards" ? f`<h3>Kartenbibliothek</h3><p class="muted">Uhr und Wetter können optional eingeblendet werden.</p><div class="card-library">${mm.filter(([i])=>!this.singleDashboard||["clock","weather"].includes(i)&&!t.widgets.some(w=>w.kind===i)).map(([i, r]) => f`<button @click=${() => this.add(i)}><ha-icon icon=${"mdi:" + um[i]}></ha-icon><span>${r}</span><small>＋</small></button>`)}</div><h3>In der Übersicht</h3>${t.widgets.map((i) => f`<button class="layer-row" @click=${() => {
       this._selected = i.id, this._inspectorTab = "element";
     }}><ha-icon icon=${"mdi:" + um[i.kind]}></ha-icon>${i.title}</button>`)} ` : this.inspector()}</aside>` : y}
       </main>

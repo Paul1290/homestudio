@@ -6475,7 +6475,7 @@ export class FloorplanViewer {
     const placed: { fv: FloorView; left: number; y: number; h: number }[] = [];
     for (const fv of this.floors) {
       const box = fv.bbox;
-      if (!(house && fv.o > 0.5 && box)) {
+      if (!(house && fv.o > 0.5 && box) || this.building?.settings.floor_labels === false) {
         this.place(fv.label, null);
         continue;
       }
@@ -6509,7 +6509,7 @@ export class FloorplanViewer {
     placed.sort((a, b) => b.fv.rank - a.fv.rank);
     for (let i = 1; i < placed.length; i++) {
       const above = placed[i - 1];
-      placed[i].y = Math.max(placed[i].y, above.y + (above.h + placed[i].h) / 2 + 8);
+      placed[i].y = Math.max(placed[i].y, above.y + (above.h + placed[i].h) / 2 + 8 * (this.building?.settings.floor_label_scale ?? 1));
     }
     for (const p of placed) this.place(p.fv.label, `translate(${p.left}px, ${p.y}px) translate(0, -50%)`);
     if (this.anchorCb) {
