@@ -48,13 +48,13 @@ jobs:
         run: node test-staged-dashboard.mjs && node test-staged-thermal-editor.mjs
         working-directory: frontend
       - name: Browser regression test for entering building heat editor
-        run: node test-heat-editor.mjs
+        run: HOMESTUDIO_TEST_STAGED=1 node test-heat-editor.mjs
         working-directory: frontend
       - name: Browser regression test for dashboard navigation and layout
-        run: node test-overview.mjs
+        run: HOMESTUDIO_TEST_STAGED=1 node test-overview.mjs
         working-directory: frontend
       - name: Browser regression test for dashboard editor and saved layout
-        run: node test-dashboard-layout.mjs
+        run: HOMESTUDIO_TEST_STAGED=1 node test-dashboard-layout.mjs
         working-directory: frontend
       - name: Home Assistant 2026.12.0 import smoke check
         run: |
