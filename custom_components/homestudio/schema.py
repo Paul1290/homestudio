@@ -52,24 +52,33 @@ START_VIEW_SCHEMA = vol.Schema(
 
 ROOM_SCHEMA = vol.Schema(
     {
-        vol.Optional("heating"): vol.Any(None, {
-            vol.Required("mode"): vol.In("surface loops off".split()),
-            vol.Required("entity"): vol.Any(None, vol.All(str, vol.Length(max=255))),
-            vol.Required("spacing"): vol.All(vol.Coerce(float), vol.Range(min=0.08, max=0.6)),
-            vol.Required("width"): vol.All(vol.Coerce(float), vol.Range(min=0.005, max=0.06)),
-            vol.Required("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
-            vol.Required("brightness"): vol.All(vol.Coerce(float), vol.Range(min=0.05, max=1)),
-            vol.Required("direction"): vol.In(["horizontal", "vertical"]),
-            vol.Optional("pattern"): vol.In(["spiral", "meander"]),
-            vol.Optional("edgeGap"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=0.6)),
-            vol.Optional("bendRadius"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=0.3)),
-            vol.Optional("startSide"): vol.In(["top", "right", "bottom", "left"]),
-            vol.Optional("circuitGap"): vol.All(vol.Coerce(float), vol.Range(min=0, max=0.8)),
-            vol.Optional("circuitCount"): vol.All(int, vol.Range(min=1, max=12)),
-            vol.Optional("circuitSplits"): vol.Any(None, vol.All([vol.All(vol.Coerce(float), vol.Range(min=0, max=1))], vol.Length(max=11))),
-            vol.Optional("circuitDirections"): vol.All([vol.Any(None, vol.In(["horizontal", "vertical"]))], vol.Length(max=12)),
-            vol.Optional("circuitEntities"): vol.All([vol.Any(None, vol.All(str, vol.Length(max=255)))], vol.Length(max=12)),
-        }),
+        vol.Optional("heating"): vol.Any(
+            None,
+            {
+                vol.Required("mode"): vol.In(["surface", "loops", "off"]),
+                vol.Required("entity"): vol.Any(None, vol.All(str, vol.Length(max=255))),
+                vol.Required("spacing"): vol.All(vol.Coerce(float), vol.Range(min=0.08, max=0.6)),
+                vol.Required("width"): vol.All(vol.Coerce(float), vol.Range(min=0.005, max=0.06)),
+                vol.Required("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
+                vol.Required("brightness"): vol.All(vol.Coerce(float), vol.Range(min=0.05, max=1)),
+                vol.Required("direction"): vol.In(["horizontal", "vertical"]),
+                vol.Optional("pattern"): vol.In(["spiral", "meander"]),
+                vol.Optional("edgeGap"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=0.6)),
+                vol.Optional("bendRadius"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=0.3)),
+                vol.Optional("startSide"): vol.In(["top", "right", "bottom", "left"]),
+                vol.Optional("circuitGap"): vol.All(vol.Coerce(float), vol.Range(min=0, max=0.8)),
+                vol.Optional("circuitCount"): vol.All(int, vol.Range(min=1, max=12)),
+                vol.Optional("circuitSplits"): vol.Any(
+                    None, vol.All([vol.All(vol.Coerce(float), vol.Range(min=0, max=1))], vol.Length(max=11))
+                ),
+                vol.Optional("circuitDirections"): vol.All(
+                    [vol.Any(None, vol.In(["horizontal", "vertical"]))], vol.Length(max=12)
+                ),
+                vol.Optional("circuitEntities"): vol.All(
+                    [vol.Any(None, vol.All(str, vol.Length(max=255)))], vol.Length(max=12)
+                ),
+            },
+        ),
         # room climate read from chosen sensors (None = automatic, "none" = no value)
         vol.Optional("climate", default=None): vol.Any(
             None,
@@ -835,25 +844,122 @@ _THERMAL_ROLE = vol.In(["supply", "return", "neutral"])
 _THERMAL_ENTITY = vol.All(str, vol.Length(max=255))
 _THERMAL_POS = vol.All(vol.Coerce(float), vol.Range(min=-1000, max=1000))
 _THERMAL_DIAM = vol.All(vol.Coerce(float), vol.Range(min=0.01, max=0.2))
-_THERMAL_PORT = vol.Schema({vol.Required("id"): _ID, vol.Required("name"): str, vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=0,max=100)), vol.Required("angle"): vol.All(vol.Coerce(float),vol.Range(min=0,max=359)), vol.Required("diameter"): _THERMAL_DIAM, vol.Required("role"): _THERMAL_ROLE})
-_THERMAL_BADGES = vol.Schema({vol.Optional("position"):vol.In(["inside","right","left","off"]),vol.Optional("scale"):vol.All(vol.Coerce(float),vol.Range(min=0.5,max=1.5)),vol.Optional("opacity"):vol.All(vol.Coerce(float),vol.Range(min=0.25,max=1)),vol.Optional("offset"):vol.All(vol.Coerce(float),vol.Range(min=0,max=0.8)),vol.Optional("decimals"):vol.In([0,1]),**{vol.Optional(k):bool for k in ("levelName","top","middle","bottom")}})
-_THERMAL_INFO_CARD = vol.Schema({
-    **{vol.Optional(k): bool for k in ("enabled", "showName", "showSupply", "showReturn", "showDelta", "showStatus", "showRate", "showTop", "showMiddle", "showBottom", "showExtra")},
-    **{vol.Optional(k): _THERMAL_ENTITY for k in ("supply", "return", "status", "rate", "extra")},
-    **{vol.Optional(k): vol.All(str, vol.Length(max=120)) for k in ("title", "extraLabel")},
-    vol.Optional("position"): vol.In(["left", "right"]),
-    vol.Optional("scale"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2)),
-    vol.Optional("width"): vol.All(vol.Coerce(float), vol.Range(min=0.75, max=2)),
-    vol.Optional("statusMode"): vol.In(["icon", "text"]),
-    vol.Optional("opacity"): vol.All(vol.Coerce(float), vol.Range(min=0.25, max=1)),
-    vol.Optional("offset"): vol.All(vol.Coerce(float), vol.Range(min=0, max=2)),
-})
-_THERMAL_HEATER = vol.Schema({vol.Required("id"): _ID, vol.Required("entity"): _THERMAL_ENTITY, vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=0,max=100)), vol.Required("angle"): vol.All(vol.Coerce(float), vol.Range(min=0,max=359))})
-_THERMAL_TANK = vol.Schema({vol.Optional("heaters"): vol.All([_THERMAL_HEATER],vol.Length(max=3)),vol.Optional("kind"): vol.In(["storage", "fireplace", "wood_gasifier", "pellet", "gas", "oil", "heat_pump", "solar_thermal"]), vol.Optional("roof_face"): vol.All(str, vol.Length(max=255)), vol.Optional("pitch"): vol.All(vol.Coerce(float), vol.Range(min=0, max=85)), vol.Optional("rotation"):vol.All(vol.Coerce(float),vol.Range(min=0,max=359)),vol.Optional("badges"):_THERMAL_BADGES,vol.Optional("infoCard"):_THERMAL_INFO_CARD,vol.Required("id"): _ID, vol.Required("name"): str, vol.Required("x"): _THERMAL_POS, vol.Required("z"): _THERMAL_POS, vol.Required("y"): _THERMAL_POS, vol.Required("diameter"): vol.All(vol.Coerce(float),vol.Range(min=0.2,max=20)), vol.Required("height"): vol.All(vol.Coerce(float),vol.Range(min=0.3,max=5)), **{vol.Required(k): _THERMAL_ENTITY for k in ("top","middle","bottom")},vol.Required("ports"):vol.All([_THERMAL_PORT],vol.Length(max=24))})
-_THERMAL_POINT = vol.Schema({vol.Required("x"): _THERMAL_POS,vol.Required("y"): _THERMAL_POS,vol.Required("z"): _THERMAL_POS,vol.Optional("port"):vol.All(str,vol.Length(max=255))})
-_THERMAL_ATTACHMENT = vol.Schema({vol.Optional("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),vol.Required("id"): _ID, vol.Required("kind"):vol.In(["sensor","pump"]),vol.Required("name"):vol.All(str,vol.Length(max=120)),vol.Required("entity"):_THERMAL_ENTITY,vol.Required("position"):vol.All(vol.Coerce(float),vol.Range(min=0,max=1))})
-_THERMAL_PIPE = vol.Schema({vol.Optional("direction"):vol.In(["forward","reverse"]),vol.Optional("attachments"):vol.All([_THERMAL_ATTACHMENT],vol.Length(max=30)),vol.Required("id"): _ID,vol.Required("name"):str,vol.Required("role"):_THERMAL_ROLE,vol.Required("diameter"):_THERMAL_DIAM,vol.Required("entity"):_THERMAL_ENTITY,vol.Required("points"):vol.All([_THERMAL_POINT],vol.Length(min=2,max=256))})
-_THERMAL = vol.Schema({vol.Required("tanks"):vol.All([_THERMAL_TANK],vol.Length(max=100)),vol.Required("pipes"):vol.All([_THERMAL_PIPE],vol.Length(max=300))})
+_THERMAL_PORT = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Required("name"): str,
+        vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+        vol.Required("angle"): vol.All(vol.Coerce(float), vol.Range(min=0, max=359)),
+        vol.Required("diameter"): _THERMAL_DIAM,
+        vol.Required("role"): _THERMAL_ROLE,
+    }
+)
+_THERMAL_BADGES = vol.Schema(
+    {
+        vol.Optional("position"): vol.In(["inside", "right", "left", "off"]),
+        vol.Optional("scale"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=1.5)),
+        vol.Optional("opacity"): vol.All(vol.Coerce(float), vol.Range(min=0.25, max=1)),
+        vol.Optional("offset"): vol.All(vol.Coerce(float), vol.Range(min=0, max=0.8)),
+        vol.Optional("decimals"): vol.In([0, 1]),
+        **{vol.Optional(k): bool for k in ("levelName", "top", "middle", "bottom")},
+    }
+)
+_THERMAL_INFO_CARD = vol.Schema(
+    {
+        **{
+            vol.Optional(k): bool
+            for k in (
+                "enabled",
+                "showName",
+                "showSupply",
+                "showReturn",
+                "showDelta",
+                "showStatus",
+                "showRate",
+                "showTop",
+                "showMiddle",
+                "showBottom",
+                "showExtra",
+            )
+        },
+        **{vol.Optional(k): _THERMAL_ENTITY for k in ("supply", "return", "status", "rate", "extra")},
+        **{vol.Optional(k): vol.All(str, vol.Length(max=120)) for k in ("title", "extraLabel")},
+        vol.Optional("position"): vol.In(["left", "right"]),
+        vol.Optional("scale"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2)),
+        vol.Optional("width"): vol.All(vol.Coerce(float), vol.Range(min=0.75, max=2)),
+        vol.Optional("statusMode"): vol.In(["icon", "text"]),
+        vol.Optional("opacity"): vol.All(vol.Coerce(float), vol.Range(min=0.25, max=1)),
+        vol.Optional("offset"): vol.All(vol.Coerce(float), vol.Range(min=0, max=2)),
+    }
+)
+_THERMAL_HEATER = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Required("entity"): _THERMAL_ENTITY,
+        vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+        vol.Required("angle"): vol.All(vol.Coerce(float), vol.Range(min=0, max=359)),
+    }
+)
+_THERMAL_TANK = vol.Schema(
+    {
+        vol.Optional("heaters"): vol.All([_THERMAL_HEATER], vol.Length(max=3)),
+        vol.Optional("kind"): vol.In(
+            ["storage", "fireplace", "wood_gasifier", "pellet", "gas", "oil", "heat_pump", "solar_thermal"]
+        ),
+        vol.Optional("roof_face"): vol.All(str, vol.Length(max=255)),
+        vol.Optional("pitch"): vol.All(vol.Coerce(float), vol.Range(min=0, max=85)),
+        vol.Optional("rotation"): vol.All(vol.Coerce(float), vol.Range(min=0, max=359)),
+        vol.Optional("badges"): _THERMAL_BADGES,
+        vol.Optional("infoCard"): _THERMAL_INFO_CARD,
+        vol.Required("id"): _ID,
+        vol.Required("name"): str,
+        vol.Required("x"): _THERMAL_POS,
+        vol.Required("z"): _THERMAL_POS,
+        vol.Required("y"): _THERMAL_POS,
+        vol.Required("diameter"): vol.All(vol.Coerce(float), vol.Range(min=0.2, max=20)),
+        vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=0.3, max=5)),
+        vol.Required("top"): _THERMAL_ENTITY,
+        vol.Required("middle"): _THERMAL_ENTITY,
+        vol.Required("bottom"): _THERMAL_ENTITY,
+        vol.Required("ports"): vol.All([_THERMAL_PORT], vol.Length(max=24)),
+    }
+)
+_THERMAL_POINT = vol.Schema(
+    {
+        vol.Required("x"): _THERMAL_POS,
+        vol.Required("y"): _THERMAL_POS,
+        vol.Required("z"): _THERMAL_POS,
+        vol.Optional("port"): vol.All(str, vol.Length(max=255)),
+    }
+)
+_THERMAL_ATTACHMENT = vol.Schema(
+    {
+        vol.Optional("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
+        vol.Required("id"): _ID,
+        vol.Required("kind"): vol.In(["sensor", "pump"]),
+        vol.Required("name"): vol.All(str, vol.Length(max=120)),
+        vol.Required("entity"): _THERMAL_ENTITY,
+        vol.Required("position"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1)),
+    }
+)
+_THERMAL_PIPE = vol.Schema(
+    {
+        vol.Optional("direction"): vol.In(["forward", "reverse"]),
+        vol.Optional("attachments"): vol.All([_THERMAL_ATTACHMENT], vol.Length(max=30)),
+        vol.Required("id"): _ID,
+        vol.Required("name"): str,
+        vol.Required("role"): _THERMAL_ROLE,
+        vol.Required("diameter"): _THERMAL_DIAM,
+        vol.Required("entity"): _THERMAL_ENTITY,
+        vol.Required("points"): vol.All([_THERMAL_POINT], vol.Length(min=2, max=256)),
+    }
+)
+_THERMAL = vol.Schema(
+    {
+        vol.Required("tanks"): vol.All([_THERMAL_TANK], vol.Length(max=100)),
+        vol.Required("pipes"): vol.All([_THERMAL_PIPE], vol.Length(max=300)),
+    }
+)
 
 FLOOR_SCHEMA = vol.Schema(
     {
@@ -949,22 +1055,31 @@ SURROUNDINGS_SCHEMA = vol.Schema(
 _SITE_THERMAL_REF = vol.Schema({vol.Required(k): _ID for k in ("plan", "floor", "tank", "port")})
 _SITE_THERMAL_WAYPOINT = vol.Schema({vol.Required(k): _THERMAL_POS for k in ("x", "y", "z")})
 
+
 def _site_thermal_points(value):
     points = vol.All([vol.Any(_SITE_THERMAL_REF, _SITE_THERMAL_WAYPOINT)], vol.Length(min=2, max=256))(value)
-    if "plan" not in points[0] or "plan" not in points[-1] or points[0] == points[-1] or any("plan" in p for p in points[1:-1]):
+    if (
+        "plan" not in points[0]
+        or "plan" not in points[-1]
+        or points[0] == points[-1]
+        or any("plan" in p for p in points[1:-1])
+    ):
         raise vol.Invalid("Two distinct tank ports must be the endpoints")
     return points
 
-_SITE_THERMAL_PIPE = vol.Schema({
-    vol.Optional("direction"): vol.In(["forward", "reverse"]),
-    vol.Optional("attachments"): vol.All([_THERMAL_ATTACHMENT], vol.Length(max=30)),
-    vol.Required("id"): _ID,
-    vol.Required("name"): vol.All(str, vol.Length(max=120)),
-    vol.Required("role"): _THERMAL_ROLE,
-    vol.Required("diameter"): _THERMAL_DIAM,
-    vol.Required("entity"): _THERMAL_ENTITY,
-    vol.Required("points"): _site_thermal_points,
-})
+
+_SITE_THERMAL_PIPE = vol.Schema(
+    {
+        vol.Optional("direction"): vol.In(["forward", "reverse"]),
+        vol.Optional("attachments"): vol.All([_THERMAL_ATTACHMENT], vol.Length(max=30)),
+        vol.Required("id"): _ID,
+        vol.Required("name"): vol.All(str, vol.Length(max=120)),
+        vol.Required("role"): _THERMAL_ROLE,
+        vol.Required("diameter"): _THERMAL_DIAM,
+        vol.Required("entity"): _THERMAL_ENTITY,
+        vol.Required("points"): _site_thermal_points,
+    }
+)
 
 SETTINGS_SCHEMA = vol.Schema(
     {

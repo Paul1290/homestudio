@@ -1,0 +1,161 @@
+// Test the real public HA elements from the rebuilt source, not the legacy bundle.
+import { createServer } from "node:http";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve, extname } from "node:path";
+import assert from "node:assert/strict";
+import puppeteer from "puppeteer-core";
+const root=resolve(import.meta.dirname,".."), prefix="/custom_components/homestudio/frontend/", build=resolve(root,"frontend/.build/frontend");
+const server=createServer((req,res)=>{
+  try {
+    const path=new URL(req.url,"http://localhost").pathname;
+    const p=path.startsWith(prefix)?resolve(build,path.slice(prefix.length)):resolve(root,"."+path);
+    if (!p.startsWith(root+"/")) return res.writeHead(403).end();
+    if (path.includes("/private/packs/"))return res.writeHead(200,{"content-type":"application/json"}).end(path.endsWith("starter.json")?'{"id":"test.empty","items":[],"name":"Empty"}':"[]");
+    let content=readFileSync(p);
+    if(path.endsWith("/preview/index.html"))content=content.toString().split('if (params.has("site")) {')[0]+"window.testHass=hass;window.demoPlans=plans;</script></body></html>";
+    res.writeHead(200,{"content-type":{".html":"text/html",".js":"text/javascript",".json":"application/json",".woff2":"font/woff2"}[extname(p)]??"application/octet-stream"}).end(content);
+  }catch{res.writeHead(404).end();}
+});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));
+const browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||["/usr/bin/google-chrome","/usr/bin/chromium"].find(existsSync),headless:true,args:["--no-sandbox","--use-angle=swiftshader","--enable-unsafe-swiftshader","--ignore-gpu-blocklist"]});
+try {
+  const page=await browser.newPage();await page.setViewport({width:1440,height:900});
+  const errors=[],requested=[];
+  page.on("pageerror",e=>{errors.push(e.message);console.error(e.message);});page.on("request",r=>requested.push(r.url()));
+  await page.goto("http://127.0.0.1:"+server.address().port+"/preview/index.html?plans",{waitUntil:"domcontentloaded"});
+  await page.waitForFunction(()=>window.testHass&&customElements.get("homestudio-dashboard-panel"));
+  assert.equal(requested.some(u=>u.includes("/homestudio-dashboard.js?")),false,"ordinary panel must not request dashboard code");
+  await page.evaluate(()=>{
+    const original=testHass;
+    window.layout={version:1,startPageId:"home",displayLayout:"tablet",pages:[
+      {id:"home",title:"Home",presentation:"free",widgets:[{id:"clock",kind:"clock",title:"Uhr",bounds:{x:5,y:5,width:30,height:20}}]},
+      {id:"house",title:"Haus",presentation:"overview",widgets:[{id:"house",kind:"building",planId:"main",title:"Haus",bounds:{x:0,y:0,width:100,height:100},view:{quality:"low",theme:"studio_arch",weather:false,view_only:false}}]}
+    ]};
+    window.hass={...original,user:{...original.user,is_admin:true},states:{...original.states,
+      "sensor.test_tank":{entity_id:"sensor.test_tank",state:"62",attributes:{unit_of_measurement:"°C"}},
+      "switch.test_pump":{entity_id:"switch.test_pump",state:"on",attributes:{}},
+      "sensor.test_return":{entity_id:"sensor.test_return",state:"48",attributes:{unit_of_measurement:"°C"}}
+    },callService:async (...args)=>{ (window.heatCalls??=[]).push(args); },callWS:async msg=>{
+      if(msg.type==="homestudio/dashboard/get")return {revision:1,layout};
+      if(msg.type==="homestudio/building/save"){
+        window.savedNetwork=structuredClone(msg.building.settings.homestudio_site_thermal);window.savedBase=msg.base_revision;
+        return original.callWS(msg);
+      }
+      const result=await original.callWS(msg);
+      if(msg.type==="homestudio/building/get"&&result?.building){
+        const b=structuredClone(result.building),floor=b.floors[0],point=floor.rooms[0].points[0];
+        floor.rooms[0].heating={mode:"loops",entity:"switch.test_pump",spacing:.18,width:.025,color:"#ff782e",brightness:.9,direction:"horizontal",pattern:"spiral",circuitCount:1};
+        floor.thermal={tanks:[{id:"test_tank",name:"Test-Pufferspeicher",x:point[0]+1,y:0,z:point[1]+1,diameter:1,height:2,top:"sensor.test_tank",middle:"",bottom:"",infoCard:{enabled:true,supply:"sensor.test_tank",return:"sensor.test_return",showSupply:true,showReturn:true,showDelta:true,status:"switch.test_pump",showStatus:true},ports:[{id:"supply",name:"Vorlauf",role:"supply",angle:90,height:80}]}],
+          pipes:[{id:"test_pipe",name:"Vorlauf",role:"supply",diameter:.05,entity:"switch.test_pump",points:[{x:point[0]+1,y:1,z:point[1]+1},{x:point[0]+3,y:1,z:point[1]+1}]}]};
+        return {...result,building:b};
+      }
+      return result;
+    }};
+    document.body.replaceChildren();document.body.style.cssText="margin:0;height:100vh;width:100%";
+    window.host=document.createElement("homestudio-dashboard-editor");
+    host.hass=hass;host.editing=true;document.body.append(host);
+    window.runtime=()=>host.shadowRoot?.querySelector("hs3d-dashboard-editor,hs3d-dashboard-panel,hs3d-dashboard-card");
+  });
+  await page.waitForFunction(()=>runtime()?.page?.id==="home"&&runtime()?.shadowRoot.querySelector(".display-frame"));
+  assert.equal(requested.filter(u=>u.includes("/homestudio-dashboard.js?")).length,1);
+  assert.equal(await page.evaluate(()=>runtime().canEdit),true);
+  await page.evaluate(()=>{host.remove();window.host=document.createElement("homestudio-dashboard-panel");host.hass=hass;document.body.append(host);});
+  await page.waitForFunction(()=>runtime()?.page?.id==="home");
+  await page.evaluate(()=>{runtime()._page="house";});
+  await page.waitForFunction(()=>{
+    const overview=runtime()?.shadowRoot?.querySelector("homestudio-overview");
+    return overview?.viewer?.renderer?.info?.render?.calls>0&&overview.targets.some(t=>t.kind==="room");
+  },{timeout:60000});
+  const result=await page.evaluate(()=>{
+    const ov=runtime().shadowRoot.querySelector("homestudio-overview");
+    return {rooms:ov.targets.filter(t=>t.kind==="room").length,project:ov.viewer.studioProject===ov.project,transparent:ov.viewer.studioTransparent,drawCalls:ov.viewer.renderer.info.render.calls};
+  });
+  assert.ok(result.rooms>0&&result.drawCalls>0&&result.project&&result.transparent,JSON.stringify(result));
+  const ground=await page.evaluate(()=>{
+    const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
+    viewer.setStudioTransparent(false);viewer.placeGround();
+    const texture=viewer.ground.material.map;
+    viewer.placeGround();
+    const info={style:viewer.style.id,visible:viewer.ground.visible,width:texture?.image?.width,reused:viewer.ground.material.map===texture};
+    viewer.setStudioTransparent(true);
+    return info;
+  });
+  assert.deepEqual(ground,{style:"studio_arch",visible:true,width:512,reused:true});
+  console.log("Staged studio architecture contact shadow and texture caching passed.");
+
+  await page.waitForFunction(()=>{
+    const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
+    const layers=viewer.thermalHooks?.layers;
+    return layers?.size&&[...layers.values()].some(l=>l.tanks[0]?.target[2]===62&&l.tanks[0]?.info?.valid&&l.tanks[0]?.info?.key&&l.flows.length>0);
+  },{timeout:30000});
+  assert.equal(requested.filter(u=>u.includes("/homestudio-thermal.js?")).length,1);
+  await page.waitForFunction(()=>runtime().shadowRoot.querySelector("homestudio-overview").viewer.patches.some(p=>p.glow&&p.y===.025),{timeout:30000});
+  assert.equal(requested.filter(u=>u.includes("/homestudio-floor-heating.js?")).length,1);
+  const thermal=await page.evaluate(()=>{
+    const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
+    const layer=[...viewer.thermalHooks.layers.values()][0];
+    viewer.thermalHooks.update(hass.states,"off");
+    const hidden=!layer.group.visible;
+    viewer.thermalHooks.update(hass.states,"focus");
+    return {hidden,mode:viewer.thermalMode,flows:layer.flows.length,temperature:layer.tanks[0].target[2]};
+  });
+  assert.equal(thermal.hidden,true);assert.equal(thermal.mode,"focus");assert.equal(thermal.temperature,62);
+  await page.evaluate(()=>{
+    const ov=runtime().shadowRoot.querySelector("homestudio-overview");
+    const viewer=ov.viewer,[id,layer]=[...viewer.thermalHooks.layers][0],tank=layer.tanks[0].tank;
+    viewer.setFloor(id,false);viewer.setHideRoof(true);viewer.focus(id,tank.x,tank.z,1,null,{radius:4,phi:.25});
+    window.heatView=()=>ov.card.view3d();
+    window.pickHeat=()=>{
+      const body=layer.tanks[0].body,point=body.position.clone();body.getWorldPosition(point);point.project(viewer.camera);
+      const rect=viewer.renderer.domElement.getBoundingClientRect(),x=(point.x+1)*rect.width/2,y=(1-point.y)*rect.height/2;
+      const hit=viewer.thermalHooks.pick(viewer.rayAt(x,y));
+      return hit?.id==="test_tank"?{x,y}:null;
+    };
+  });
+  await page.waitForFunction(()=>pickHeat(),{timeout:30000});
+  await page.evaluate(()=>{
+    const {x,y}=pickHeat();
+    heatView().viewer.onTap(x,y);
+  });
+  await page.waitForFunction(()=>heatView().shadowRoot.querySelector(".hs3d-heat-detail")?.textContent.includes("14.0 K"));
+  assert.equal(await page.evaluate(()=>heatView().shadowRoot.querySelectorAll(".hs3d-heat-levels>div").length),3);
+  const control=await page.evaluate(async()=>{
+    const view=heatView(),panel=()=>view.shadowRoot.querySelector(".hs3d-heat-detail"),
+      button=()=>[...panel().querySelectorAll("button")].find(b=>b.textContent.trim()==="Ausschalten");
+    window.confirm=()=>false;button().click();await view.updateComplete;
+    const denied=(window.heatCalls??[]).length===0;
+    window.confirm=()=>true;button().click();await view.updateComplete;
+    const calls=window.heatCalls??[];
+    view.thermalReadOnly=true;await view.updateComplete;
+    const readOnly=!button();
+    await view.hsHeatToggle("switch.test_pump","Pumpe");
+    panel().querySelector('[aria-label="Schließen"]').click();await view.updateComplete;
+    return {denied,readOnly,calls,closed:!panel()};
+  });
+  assert.ok(control.denied&&control.readOnly&&control.closed);
+  assert.deepEqual(control.calls,[["switch","turn_off",{entity_id:"switch.test_pump"}]]);
+  console.log("Staged 3D heat picking, live details, confirmation and read-only guard passed.");
+
+  assert.equal(requested.some(u=>u.includes("/homestudio-heat-editor.js?")),false);
+  await page.evaluate(()=>{host.remove();window.host=document.createElement("homestudio-panel");host.hass=hass;document.body.append(host);});
+  await page.waitForFunction(()=>host.data?.building&&host.data?.plans?.length>1);
+  await page.evaluate(()=>host.setMode("heat"));
+  await page.waitForFunction(()=>host.shadowRoot?.querySelector("homestudio-heat-site")?.ready);
+  assert.equal(requested.filter(u=>u.includes("/homestudio-heat-editor.js?")).length,1);
+  const heatResult=await page.evaluate(async()=>{
+    const ed=host.shadowRoot.querySelector("homestudio-heat-site");
+    await ed.updateComplete;
+    const c=ed.catalog,a=c.ports.find(p=>p.ref.plan==="main"),b=c.ports.find(p=>p.ref.plan!=="main");
+    if(!a||!b)throw Error("Missing ports for staged property heat editor");
+    ed.newPipe("supply");ed.choose("from",a.key);ed.choose("to",b.key);
+    await ed.updateComplete;
+    if(!ed.shadowRoot.querySelector("svg.map"))throw Error("Heat map missing");
+    const points=ed.draftPipe.points.length;
+    await ed.save();await ed.updateComplete;
+    return {points,saved:window.savedNetwork?.length,base:window.savedBase,message:ed._message};
+  });
+  assert.ok(heatResult.points>=2&&heatResult.saved===1&&Number.isFinite(heatResult.base)&&heatResult.message==="Leitung gespeichert.",JSON.stringify(heatResult));
+  console.log("Staged property heat editor and revision-checked save passed:",JSON.stringify(heatResult));
+  assert.deepEqual(errors,[]);console.log("Staged thermal model, flow and focus mode passed:",JSON.stringify(thermal));
+  console.log("Staged lazy dashboard editor, live panel and 3D overview passed:",JSON.stringify(result));
+}finally{await browser.close();server.close();}

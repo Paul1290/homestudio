@@ -3,7 +3,7 @@
 
 import { normalizeBuilding, type Building, type Floor } from "./model.ts";
 
-export const EXPORT_FORMAT = "neonplan3d";
+export const EXPORT_FORMAT = "homestudio";
 
 export interface ExportFile {
   format: typeof EXPORT_FORMAT;
@@ -69,8 +69,8 @@ export function parseExport(text: string): Building {
   } catch {
     throw new Error("not_json");
   }
-  const file = data as Partial<ExportFile>;
-  const b = (file?.format === EXPORT_FORMAT ? file.building : data) as Building | undefined;
+  const file = data as { format?: unknown; building?: unknown } | null;
+  const b = (file?.format === EXPORT_FORMAT || file?.format === "neonplan3d" ? file.building : data) as Building | undefined;
   if (!b || b.version !== 1 || !Array.isArray(b.floors) || !b.settings) throw new Error("not_plan");
   // background images are not part of an export
   for (const f of b.floors) f.background = null;

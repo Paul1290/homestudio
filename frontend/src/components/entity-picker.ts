@@ -156,21 +156,21 @@ export class EntityPicker extends LitElement {
         width: 100%;
         box-sizing: border-box;
         font: inherit;
-        color: var(--fp3d-text);
-        background: var(--fp3d-chrome-solid);
-        border: 1px solid var(--fp3d-line);
+        color: var(--hs3d-text);
+        background: var(--hs3d-chrome-solid);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
         padding: 8px 10px;
       }
       input::placeholder {
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         opacity: 0.9;
       }
       input:focus::placeholder {
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
       input:focus {
-        outline: 2px solid var(--fp3d-accent);
+        outline: 2px solid var(--hs3d-accent);
         outline-offset: -1px;
       }
       .list {
@@ -184,10 +184,10 @@ export class EntityPicker extends LitElement {
         list-style: none;
         max-height: 280px;
         overflow-y: auto;
-        background: var(--fp3d-chrome-solid);
-        border: 1px solid var(--fp3d-line);
+        background: var(--hs3d-chrome-solid);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
-        box-shadow: var(--fp3d-shadow);
+        box-shadow: var(--hs3d-shadow);
       }
       li {
         display: flex;
@@ -199,22 +199,22 @@ export class EntityPicker extends LitElement {
         font-size: 13.5px;
       }
       li small {
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-size: 11px;
       }
       li.cursor,
       li:hover {
-        background: color-mix(in srgb, var(--fp3d-accent) 18%, transparent);
+        background: color-mix(in srgb, var(--hs3d-accent) 18%, transparent);
       }
       li.chosen {
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
       }
       li.empty {
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         cursor: default;
       }
     `,
   ];
 }
 
-if (!customElements.get("fp3d-entity-picker")) customElements.define("fp3d-entity-picker", EntityPicker);
+if (!customElements.get("hs3d-entity-picker")) customElements.define("hs3d-entity-picker", EntityPicker);

@@ -412,8 +412,8 @@ export class Fp3dQuickMenu extends LitElement {
       cursor: pointer;
     }
     .qm-chip-on {
-      border-color: var(--fp3d-accent, #37e0ff);
-      color: var(--fp3d-accent, #37e0ff);
+      border-color: var(--hs3d-accent, #37e0ff);
+      color: var(--hs3d-accent, #37e0ff);
     }
       .qm-camera {
         display: block;
@@ -439,15 +439,15 @@ export class Fp3dQuickMenu extends LitElement {
         width: 232px;
         padding: 12px 14px 10px;
         border-radius: 22px;
-        background: var(--fp3d-chrome);
-        box-shadow: var(--fp3d-shadow), 0 0 0 1px var(--fp3d-line);
+        background: var(--hs3d-chrome);
+        box-shadow: var(--hs3d-shadow), 0 0 0 1px var(--hs3d-line);
         backdrop-filter: blur(10px);
       }
       :host([low]) .qm {
         backdrop-filter: none;
-        box-shadow: 0 0 0 1px var(--fp3d-line);
+        box-shadow: 0 0 0 1px var(--hs3d-line);
         animation: none;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         text-align: center;
         animation: qm-in 140ms ease-out;
       }
@@ -458,7 +458,7 @@ export class Fp3dQuickMenu extends LitElement {
         }
       }
       .qm-title {
-        font: 700 14.5px var(--fp3d-title-font);
+        font: 700 14.5px var(--hs3d-title-font);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -497,22 +497,22 @@ export class Fp3dQuickMenu extends LitElement {
         height: 88px;
         border: 0;
         border-radius: 50%;
-        background: var(--fp3d-bg2, #16223a);
-        color: var(--fp3d-muted);
-        box-shadow: inset 0 0 0 2px var(--fp3d-line);
+        background: var(--hs3d-bg2, #16223a);
+        color: var(--hs3d-muted);
+        box-shadow: inset 0 0 0 2px var(--hs3d-line);
         cursor: pointer;
         font: inherit;
       }
       .qm-power b {
-        font: 700 15px var(--fp3d-title-font);
-        color: var(--fp3d-text);
+        font: 700 15px var(--hs3d-title-font);
+        color: var(--hs3d-text);
       }
       .qm-power small {
         font-size: 11px;
       }
       .qm-on {
         color: #1a1204;
-        background: var(--fp3d-warm);
+        background: var(--hs3d-warm);
         box-shadow: 0 0 24px rgba(255, 181, 71, 0.55);
       }
       .qm-on b {
@@ -521,14 +521,14 @@ export class Fp3dQuickMenu extends LitElement {
       .qm-slot {
         display: grid;
         place-items: center;
-        border-color: var(--fp3d-line);
-        background: var(--fp3d-bg2, #16223a);
-        color: var(--fp3d-text);
-        font: 700 12px var(--fp3d-title-font);
+        border-color: var(--hs3d-line);
+        background: var(--hs3d-bg2, #16223a);
+        color: var(--hs3d-text);
+        font: 700 12px var(--hs3d-title-font);
       }
       .qm-slot-on {
-        background: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
+        background: var(--hs3d-accent);
+        color: var(--hs3d-accent-text);
         border-color: transparent;
         box-shadow: 0 0 14px rgba(55, 224, 255, 0.45);
       }
@@ -547,8 +547,8 @@ export class Fp3dQuickMenu extends LitElement {
         height: 46px;
         border: 0;
         border-radius: 50%;
-        background: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
+        background: var(--hs3d-accent);
+        color: var(--hs3d-accent-text);
         font-size: 17px;
         cursor: pointer;
       }
@@ -610,7 +610,7 @@ export class Fp3dQuickMenu extends LitElement {
         gap: 4px;
         margin-top: 8px;
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
       .qm-tilt-buttons {
         display: flex;
@@ -626,7 +626,7 @@ export class Fp3dQuickMenu extends LitElement {
       .qm-slider {
         width: 100%;
         margin: 4px 0 6px;
-        accent-color: var(--fp3d-accent);
+        accent-color: var(--hs3d-accent);
       }
       .qm-look {
         display: block;
@@ -636,14 +636,14 @@ export class Fp3dQuickMenu extends LitElement {
       .qm-details {
         border: 0;
         background: none;
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
         font: inherit;
         font-size: 13px;
         padding: 6px;
         cursor: pointer;
       }
       .qm-note {
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
     `,
   ];
@@ -655,4 +655,4 @@ function kelvinCss(k: number): string {
   return `rgb(${mix(255, 200)},${mix(170, 225)},${mix(80, 255)})`;
 }
 
-if (!customElements.get("fp3d-quick-menu")) customElements.define("fp3d-quick-menu", Fp3dQuickMenu);
+if (!customElements.get("hs3d-quick-menu")) customElements.define("hs3d-quick-menu", Fp3dQuickMenu);

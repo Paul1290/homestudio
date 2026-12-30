@@ -3,13 +3,15 @@ import {readFileSync,existsSync} from "node:fs";
 import {resolve,extname} from "node:path";
 import assert from "node:assert/strict";
 import puppeteer from "puppeteer-core";
-const root=resolve(import.meta.dirname,"..");
+const root=resolve(import.meta.dirname,".."),prefix="/custom_components/homestudio/frontend/";
 const server=createServer((req,res)=>{
  try{
- const p=resolve(root,"."+new URL(req.url,"http://localhost").pathname);
+ const path=new URL(req.url,"http://localhost").pathname;
+ const p=process.env.HOMESTUDIO_TEST_STAGED&&path.startsWith(prefix)?resolve(root,"frontend/.build/frontend",path.slice(prefix.length)):resolve(root,"."+path);
  if(!p.startsWith(root+"/"))return res.writeHead(403).end();
+ if(path.includes("/private/packs/"))return res.writeHead(200,{"content-type":"application/json"}).end(path.endsWith("starter.json")?'{ "id":"test.empty","items":[],"name":"Empty" }':"[]");
  let content=readFileSync(p);
- if(p.endsWith("/preview/index.html"))content=content.toString().replaceAll("neonplan3d","homestudio").replaceAll("fp3d-","hs3d-");
+ if(p.endsWith("/preview/index.html"))content=content.toString();
  res.writeHead(200,{"content-type":({".html":"text/html",".js":"text/javascript",".json":"application/json",".woff2":"font/woff2"})[extname(p)]??"application/octet-stream"}).end(content);
  }catch{res.writeHead(404).end()}
 });

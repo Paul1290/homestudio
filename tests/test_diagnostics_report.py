@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import time
-import uuid
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import instance_id
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.neonplan3d import diagnostics_report as diag
-from custom_components.neonplan3d.const import DATA_DIAGNOSTICS, DOMAIN
+from custom_components.homestudio import diagnostics_report as diag
+from custom_components.homestudio.const import DATA_DIAGNOSTICS, DOMAIN
 
 REPORT_URL = f"{diag.TELEMETRY_API}/report"
 DELETE_URL = f"{diag.TELEMETRY_API}/delete"
@@ -82,15 +80,15 @@ def test_clients_and_errors_are_merged_and_limited() -> None:
     errors = diag.merge_errors(
         [],
         [
-            {"msg": "TypeError at light.kitchen", "where": "neonplan3d-3d.js:1:23", "count": 2, "version": "1.17.0"},
-            {"msg": "TypeError at light.bath", "where": "neonplan3d-3d.js:1:23", "count": 1, "version": "1.17.0"},
+            {"msg": "TypeError at light.kitchen", "where": "homestudio-3d.js:1:23", "count": 2, "version": "1.17.0"},
+            {"msg": "TypeError at light.bath", "where": "homestudio-3d.js:1:23", "count": 1, "version": "1.17.0"},
             {"msg": "not ours", "where": "https://evil/app.js:1:2"},
         ],
     )
     assert errors == [
-        {"msg": "TypeError at <entity>", "where": "neonplan3d-3d.js:1:23", "count": 3, "version": "1.17.0"}
+        {"msg": "TypeError at <entity>", "where": "homestudio-3d.js:1:23", "count": 3, "version": "1.17.0"}
     ]
-    errors = diag.merge_errors([], [{"msg": f"E{i}", "where": "neonplan3d.js:1:1"} for i in range(30)])
+    errors = diag.merge_errors([], [{"msg": f"E{i}", "where": "homestudio.js:1:1"} for i in range(30)])
     assert len(errors) == diag.MAX_ERRORS
 
 
@@ -152,14 +150,14 @@ async def test_nothing_is_sent_while_off(hass: HomeAssistant, hass_ws_client, ai
     aioclient_mock.post(REPORT_URL, json={"ok": True})
     client = await hass_ws_client(hass)
 
-    await client.send_json_auto_id({"type": "neonplan3d/diagnostics/get"})
+    await client.send_json_auto_id({"type": "homestudio/diagnostics/get"})
     status = (await client.receive_json())["result"]
     assert status["enabled"] is False and status["preview"]["id"] is None and status["can_delete"] is False
 
     # a frontend's aggregate is dropped and it is told not to collect
     await client.send_json_auto_id(
         {
-            "type": "neonplan3d/diagnostics/client",
+            "type": "homestudio/diagnostics/client",
             "client": {"device": "tablet", "browser": "Chrome 120", "os": "Android 9"},
         }
     )
@@ -170,72 +168,30 @@ async def test_nothing_is_sent_while_off(hass: HomeAssistant, hass_ws_client, ai
     assert aioclient_mock.call_count == 0
 
 
-async def test_daily_report_and_delete(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
+async def test_alpha_cannot_enable_or_send_telemetry(hass: HomeAssistant, hass_ws_client, aioclient_mock) -> None:
     reporter = await _setup(hass)
     aioclient_mock.post(REPORT_URL, json={"ok": True})
     aioclient_mock.post(DELETE_URL, json={"ok": True})
     client = await hass_ws_client(hass)
 
-    await client.send_json_auto_id({"type": "neonplan3d/diagnostics/set", "enabled": True})
+    await client.send_json_auto_id({"type": "homestudio/diagnostics/set", "enabled": True})
     status = (await client.receive_json())["result"]
-    report_id = status["preview"]["id"]
-    assert status["enabled"] is True and str(uuid.UUID(report_id)) == report_id
-    assert report_id != await instance_id.async_get(hass)
+    assert status["enabled"] is False
+    assert status["preview"]["id"] is None and status["can_delete"] is False
 
     await client.send_json_auto_id(
         {
-            "type": "neonplan3d/diagnostics/client",
-            "client": {
-                "device": "tablet",
-                "browser": "Silk 120",
-                "os": "Android 9",
-                "fps": 24,
-                "fps_n": 3,
-                "views": {"3d": 2},
-            },
-            "errors": [
-                {"msg": "TypeError at sensor.power", "where": "neonplan3d-3d.js:1:5", "count": 1, "version": "1.17.0"}
-            ],
+            "type": "homestudio/diagnostics/client",
+            "client": {"device": "tablet", "browser": "Silk 120", "os": "Android 9", "fps": 24},
+            "errors": [{"msg": "TypeError", "where": "homestudio-3d.js:1:5", "count": 1, "version": "1.17.0"}],
         }
     )
-    assert (await client.receive_json())["result"] == {"enabled": True}
+    assert (await client.receive_json())["result"] == {"enabled": False}
+    assert not reporter.state["clients"] and not reporter.state["errors"]
+    await reporter.async_tick(time.time() + 10 * diag.DAILY_INTERVAL)
 
-    # not due yet: the first report goes a day after switching on, errors at most once an hour
-    await reporter.async_tick(time.time() + 60)
-    assert aioclient_mock.call_count == 0
-    await reporter.async_tick(time.time() + diag.ERROR_INTERVAL + 60)
-    assert aioclient_mock.call_count == 1
-    sent = aioclient_mock.mock_calls[-1][2]
-    assert sent["kind"] == "errors" and sent["clients"] == []
-    assert sent["errors"] == [
-        {"msg": "TypeError at <entity>", "where": "neonplan3d-3d.js:1:5", "count": 1, "version": "1.17.0"}
-    ]
-    assert reporter.state["errors"] == []
-
-    await reporter.async_tick(time.time() + diag.DAILY_INTERVAL + 60)
-    assert aioclient_mock.call_count == 2
-    sent = aioclient_mock.mock_calls[-1][2]
-    assert sent["kind"] == "daily" and sent["id"] == report_id
-    assert sent["clients"] == [
-        {
-            "device": "tablet",
-            "browser": "Silk 120",
-            "os": "Android 9",
-            "low_end": None,
-            "render_scale": None,
-            "fps": 24.0,
-            "gpu_tier": None,
-            "views": {"3d": 2},
-        }
-    ]
-    # once a day only
-    await reporter.async_tick(time.time() + diag.DAILY_INTERVAL + 120)
-    assert aioclient_mock.call_count == 2
-
-    await client.send_json_auto_id({"type": "neonplan3d/diagnostics/delete"})
+    await client.send_json_auto_id({"type": "homestudio/diagnostics/delete"})
     result = await client.receive_json()
-    assert result["success"], result
-    assert aioclient_mock.mock_calls[-1][1].path.endswith("/telemetry/v1/delete")
-    assert aioclient_mock.mock_calls[-1][2] == {"id": report_id}
-    assert result["result"]["enabled"] is False and result["result"]["can_delete"] is False
+    assert result["success"] and result["result"]["enabled"] is False
     assert reporter.state["id"] is None
+    assert aioclient_mock.call_count == 0

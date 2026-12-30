@@ -13,5 +13,6 @@ const f=[],g=[];T.triangularWindow({tri:(...x)=>f.push(x)},{tri:(...x)=>g.push(x
 assert.ok(f.length>10&&g.length>2&&g.every(q=>q.slice(0,3).every(([x,y])=>y<=2-2*Math.abs(x-1)+1e-8)));
 for(const anchor of ["hs37Tint","HS3D_FLOOR","In(e.color)","In(t.color)","HS37Triangle.triangularWindow(n,o"])assert.ok(viewer.includes(anchor),anchor);
 for(const anchor of ["HS37Editor.installArchitectureEditor(Na","HS37Snap.snapToNeighbours","homestudio.js?v=hs-"+version,"Dreiecksfenster"])assert.ok(editor.includes(anchor),anchor);
-assert.ok(main.includes("homestudio-3d.js?v=hs-"+version));
+const viewerHash=require("node:crypto").createHash("sha256").update(fs.readFileSync(dir+"homestudio-3d.js")).digest("hex").slice(0,12);
+assert.ok(main.includes("homestudio-3d.js?v="+viewerHash));
 console.log("HomeStudio 0.3.37 shipped geometry, editor and material checks passed");

@@ -21,13 +21,7 @@ jobs:
           node-version: 24
       - run: npm ci
         working-directory: frontend
-      - run: node --test src/building-controller.test.ts
+      - run: npm test
         working-directory: frontend
-      - run: node --test src/roof-sections.test.ts src/stairs.test.ts
+      - run: npm run build && node test-built-chunks.mjs
         working-directory: frontend
-      - run: |
-          for f in custom_components/homestudio/frontend/homestudio{,-editor,-3d,-card-editor}.js; do node --input-type=module --check < "$f"; done
-          node scripts/test-homestudio-roof-jumps.cjs
-          node scripts/test-homestudio-roof-decoration.cjs
-          node scripts/test-homestudio-i18n.cjs
-          node scripts/test-homestudio-stairs.cjs

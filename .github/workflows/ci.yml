@@ -2,8 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main, beta]
+    branches: [main, beta, stability-v0.3.41]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   frontend:
@@ -23,8 +27,11 @@ jobs:
       - run: npm test
       - name: Build and check budgets
         run: npm run build
+      - name: Verify staged lazy chunk contract
+        run: node test-built-chunks.mjs
       - name: Committed bundles are up to date
-        run: git diff --exit-code -- ../custom_components/neonplan3d/frontend
+        if: ${{ !cancelled() }}
+        run: diff -qr .build/frontend ../custom_components/homestudio/frontend
 
   python:
     runs-on: ubuntu-latest
@@ -35,9 +42,11 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements_test.txt ruff mypy
       - run: ruff check custom_components tests
-      - run: ruff format --check custom_components tests
-      - run: mypy custom_components/neonplan3d
-      - run: pytest -q
+      - run: ruff format --diff custom_components tests
+      - run: mypy custom_components/homestudio
+      - name: Run Python tests with hang diagnostics
+        timeout-minutes: 10
+        run: pytest -vv -o faulthandler_timeout=60
 
   # The job above gets the newest test harness that still runs on Python 3.13 (an older Home Assistant). Current
   # Home Assistant needs Python 3.14 and checks schemas with Probatio: the tests run there too (pointed out by
@@ -50,9 +59,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: pip install -r requirements_test.txt
+      # HA 2026.10 test harness patches recover_adapter; habluetooth 10 removed that symbol.
+      - run: pip install -r requirements_test.txt "habluetooth<10"
       - run: python -c "from homeassistant.const import __version__; print('Home Assistant', __version__)"
-      - run: pytest -q
+      - name: Run Python tests with hang diagnostics
+        timeout-minutes: 10
+        run: pytest -vv -o faulthandler_timeout=60
 
   hassfest:
     runs-on: ubuntu-latest

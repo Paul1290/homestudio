@@ -76,3 +76,12 @@ test("own styles: listed, resolved, named by voice; gone again when the plan has
   setCustomStyles(null);
   assert.equal(resolveStyle({ choice: "my_pink", now: at(12), sunUp: true }), "neon");
 });
+
+
+test("Studio Atelier is a low-chroma architectural model with live status accent preserved", () => {
+  const style = STYLES.find(s => s.id === "studio_atelier");
+  assert.ok(style?.palette && style.palette.hue < .1 && style.signal);
+  assert.equal(style.natural, undefined);
+  assert.equal(styleFromText("Studio Atelier"), "studio_atelier");
+  assert.equal(resolveStyle({ choice: "studio_atelier", now: at(12), sunUp: true }), "studio_atelier");
+});

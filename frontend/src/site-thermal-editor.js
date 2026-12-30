@@ -1,58 +1,25 @@
-/* HomeStudio property heating extension. Runtime implementation in shipped homestudio.js. */
-/* HomeStudio site thermal helpers */
-function hsPipeAt(points,fraction){
- const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y,p.z-points[i].z)),total=lengths.reduce((a,b)=>a+b,0);
- if(!points.length)return null;
- let distance=Math.min(1,Math.max(0,fraction))*total;
- for(let i=0;i<lengths.length;i++){const len=lengths[i];if(len>1e-9&&distance<=len+1e-9){const a=points[i],b=points[i+1],t=Math.min(1,distance/len);return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,dx:(b.x-a.x)/len,dy:(b.y-a.y)/len,dz:(b.z-a.z)/len}}distance-=len}
- return {...points.at(-1),dx:0,dy:1,dz:0}
-}
-function hsPipeActive(pipe,states){const pumps=(pipe.attachments??[]).filter(a=>a.kind==="pump");const active=id=>{const s=states[id]?.state;if(s==null||s==="")return false;return ["on","heating","running"].includes(s)||Number.isFinite(Number(s))&&Number(s)>0};return pumps.length?pumps.some(p=>active(p.entity)):!!pipe.entity&&active(pipe.entity)}
-function hsHeatKey(ref){return JSON.stringify([ref.plan,ref.floor,ref.tank,ref.port])}
-function hsHeatCatalog(main,others){
- const result={ports:[],tanks:[],rooms:[],local:[]};
- const plans=[{id:"main",building:main,site:{on:true,x:0,y:0,rot:0}},...others.filter(p=>p.site?.on&&p.building)];
- for(const p of plans){if(!p.building)continue;const s=p.site,rad=s.rot*Math.PI/180,cs=Math.cos(rad),sn=Math.sin(rad);
-  const move=(x,z)=>({x:x*cs-z*sn+s.x,z:x*sn+z*cs+s.y});
-  for(const fl of p.building.floors){
-   for(const room of fl.rooms??[])result.rooms.push({plan:p.id,floor:fl.id,name:room.name,points:room.points.map(([x,z])=>move(x,z))});
-   const byPort=new Map;
-   for(const tank of fl.thermal?.tanks??[]){
-    const pos=move(tank.x,tank.z),t={...pos,plan:p.id,floor:fl.id,floorName:fl.name,tank:tank.id,name:tank.name,kind:tank.kind??"storage",diameter:tank.diameter,elevation:fl.elevation,y:fl.elevation+tank.y,ports:[]};
-    for(const port of tank.ports??[]){const angle=(port.angle+(tank.rotation??0))*Math.PI/180,r=tank.diameter/2+.1,ref={plan:p.id,floor:fl.id,tank:tank.id,port:port.id};const localHeight=tank.y+tank.height*port.height/100+(tank.kind==="solar_thermal"?Math.cos(port.angle*Math.PI/180)*r*Math.tan((tank.pitch??0)*Math.PI/180):0);const point={...move(tank.x+Math.sin(angle)*r,tank.z+Math.cos(angle)*r),y:fl.elevation+localHeight};const entry={ref,key:hsHeatKey(ref),point,role:port.role,name:port.name,tankName:tank.name,floorName:fl.name,height:port.height,angle:((port.angle+(tank.rotation??0)-s.rot)%360+360)%360,localHeight};result.ports.push(entry);t.ports.push(entry);byPort.set(tank.id+":"+port.id,point);}
-    result.tanks.push(t);
-   }
-   for(const pipe of fl.thermal?.pipes??[])result.local.push({role:pipe.role,points:pipe.points.map(pt=>byPort.get(pt.port)??{...move(pt.x,pt.z),y:fl.elevation+pt.y})});
-  }
- }
- return result
-}
-function hsHeatDefaultRoute(from,to){
+// Maintained property heating editor, migrated from the installable runtime.
+import {hsPipeAt,hsHeatCatalog,hsHeatKey,hsHeatResolve} from "./site-thermal-geometry.ts";
+export function hsHeatDefaultRoute(from,to){
  if(!from||!to||from.ref.plan===to.ref.plan)return null;
  const outside=p=>{const a=p.angle*Math.PI/180;return {x:p.point.x+.3*Math.sin(a),z:p.point.z+.3*Math.cos(a),y:p.point.y}};
  const start=outside(from),end=outside(to);
  if(![start.x,start.y,start.z,end.x,end.y,end.z].every(Number.isFinite))return null;
  return [start,{...start,y:-.5},{...end,y:-.5},end]
 }
-function hsHeatInsertIndex(points,p){
+export function hsHeatInsertIndex(points,p){
  let best=Infinity,index=Math.max(0,points.length-2);
  for(let i=0;i<points.length-1;i++){const a=points[i],b=points[i+1];if(!a||!b)continue;const dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz;if(l<1e-12)continue;const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/l));const distance=(p.x-a.x-t*dx)**2+(p.z-a.z-t*dz)**2+(p.y-a.y-t*(b.y-a.y))**2;if(distance<best){best=distance;index=i}}
  return index
 }
-function hsHeatResolve(pipes,catalog){
- const byKey=new Map(catalog.ports.map(p=>[p.key,p.point]));
- return (pipes??[]).flatMap(pipe=>{
-  const points=pipe.points.map(p=>p.plan?byKey.get(hsHeatKey(p)):p);
-  return points.every(p=>p&&[p.x,p.y,p.z].every(Number.isFinite))?[{...pipe,points:points.map(p=>({x:p.x,y:p.y,z:p.z}))}]:[];
- })
-}
 function hsHeatColor(role){return role==="supply"?"#ff6449":role==="return"?"#329bff":"#aab8ca"}
 function hsHeatEqual(a,b){const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;return JSON.stringify(canonical(a))===JSON.stringify(canonical(b))}
-async function hsHeatWrite({read,write,old,next,refresh}){for(let attempt=0;attempt<3;attempt++){const r=await read(),current=r.building.settings.homestudio_site_thermal??[];if(!hsHeatEqual(current,old)){await refresh(r.building);throw Error("Wärmenetz wurde inzwischen geändert. Die aktuelle Version wurde geladen. Bitte prüfe deine Änderung.")}if(r.building.settings.lock_plan)throw Error("Hauptplan ist gesperrt.");const updated={...r.building,settings:{...r.building.settings,homestudio_site_thermal:next}};try{await write(updated,r.revision)}catch(err){if((err?.code==="stale_plan"||/saved elsewhere|revision conflict/i.test(String(err?.message??err)))&&attempt<2)continue;throw err}await refresh(updated);return}throw Error("Speicherkonflikt. Bitte erneut versuchen.")}
-/* HomeStudio site thermal helpers end */
-function hsHeatEditorClass(){return class extends ne{
+export async function hsHeatWrite({read,write,old,next,refresh}){for(let attempt=0;attempt<3;attempt++){const r=await read(),current=r.building.settings.homestudio_site_thermal??[];if(!hsHeatEqual(current,old)){await refresh(r.building);throw Error("Wärmenetz wurde inzwischen geändert. Die aktuelle Version wurde geladen. Bitte prüfe deine Änderung.")}if(r.building.settings.lock_plan)throw Error("Hauptplan ist gesperrt.");const updated={...r.building,settings:{...r.building.settings,homestudio_site_thermal:next}};try{await write(updated,r.revision)}catch(err){if((err?.code==="stale_plan"||/saved elsewhere|revision conflict/i.test(String(err?.message??err)))&&attempt<2)continue;throw err}await refresh(updated);return}throw Error("Speicherkonflikt. Bitte erneut versuchen.")}
+export function hsHeatEditorClass({LitElement:ne,html:f,css:se,svg:st,nothing:y}){return class extends ne{
  static properties={hass:{attribute:false},plans:{attribute:false},buildings:{attribute:false},site:{attribute:false},saveNetwork:{attribute:false},openBuilding:{attribute:false},_draft:{state:true},_selected:{state:true},_pick:{state:true},_busy:{state:true},_message:{state:true},_zoom:{state:true},_pan:{state:true},_preview:{state:true},_height:{state:true},_portOptions:{state:true}};
  constructor(){super();this.plans=[];this.buildings=new Map;this._draft=null;this._selected="";this._pick="from";this._busy=false;this._message="";this._zoom=1;this._pan=[0,0];this._preview=false;this._height=.15;this._portOptions=[]}
+ get hasUnsavedChanges(){return !!this._draft}
+ get busy(){return this._busy}
  get main(){return this.buildings.get("main")}
  get pipes(){return this.main?.settings.homestudio_site_thermal??[]}
  get catalog(){return hsHeatCatalog(this.main,this.plans.filter(p=>p.id!=="main").map(p=>({...p,building:this.buildings.get(p.id)})))}
@@ -61,15 +28,15 @@ function hsHeatEditorClass(){return class extends ne{
  name(id){return this.plans.find(p=>p.id===id)?.name??(id==="main"?"Hauptgebäude":id)}
  label(p){return this.name(p.ref.plan)+" · "+p.floorName+" · "+p.tankName+" / "+p.name+" · "+p.height+"% · "+p.localHeight.toFixed(2)+" m · "+p.angle+"°"}
  refKey(r){return r?hsHeatKey(r):""}
- patch(x){if(this._draft){if(Object.hasOwn(x,"waypoints"))this._routePristine=false;this._draft={...this._draft,...x}}}
+ patch(x){if(this._draft){if(Object.prototype.hasOwnProperty.call(x,"waypoints"))this._routePristine=false;this._draft={...this._draft,...x}}}
  newPipe(role){this._routePristine=false;this._autoRoute=false;this._height=.15;this._message="";this._selected="";this._pick="from";this._draft={id:"sp_"+(globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2)),name:role==="return"?"Rücklauf":"Vorlauf",role,diameter:.032,entity:"",direction:"forward",attachments:[],from:null,to:null,waypoints:[]};this._portOptions=[];this._preview=false}
  get defaultWaypoints(){const d=this._draft;if(!d?.from||!d?.to)return null;const c=this.catalog;return hsHeatDefaultRoute(c.ports.find(p=>p.key===this.refKey(d.from)),c.ports.find(p=>p.key===this.refKey(d.to)))}
  applyDefaultRoute(ask=false){if(!this.editable)return;const pts=this.defaultWaypoints;if(!pts)return;if(ask&&this._draft.waypoints.length&&!confirm("Vorhandene Wegpunkte durch die Standardtrasse ersetzen?"))return;this.patch({waypoints:pts});this._routePristine=true;this._autoRoute=true;this._height=-.5;this._pick="waypoint";this._preview=false}
  choose(which,key){if(!this._draft||!this.editable)return;const port=this.catalog.ports.find(p=>p.key===key),regenerate=!this._selected&&(this._routePristine||!this._draft.waypoints.length);this.patch({[which]:port?.ref??null});this._pick=which==="from"?"to":"waypoint";this._portOptions=[];if(regenerate){if(this.defaultWaypoints)this.applyDefaultRoute();else if(this._routePristine){this.patch({waypoints:[]});this._autoRoute=false;this._height=.15}}}
- selectPipe(p){this._routePristine=false;this._autoRoute=false;this._height=p.points.slice(1,-1).some(q=>q.y===-.5)?-.5:.15;this._selected=p.id;this._draft={...p,from:p.points[0],to:p.points.at(-1),waypoints:p.points.slice(1,-1)};this._pick="waypoint";this._message=""}
+ selectPipe(p){this._routePristine=false;this._autoRoute=false;this._height=p.points.slice(1,-1).some(q=>q.y===-.5)?-.5:.15;this._selected=p.id;this._draft={...p,from:p.points[0],to:p.points[p.points.length-1],waypoints:p.points.slice(1,-1)};this._pick="waypoint";this._message=""}
  cancel(){this._routePristine=false;this._autoRoute=false;this._draft=null;this._selected="";this._message="";this._portOptions=[]}
  get draftPipe(){const d=this._draft;if(!d?.from||!d?.to)return null;return {id:d.id,name:d.name||"Heizungsrohr",role:d.role,diameter:d.diameter,entity:d.entity,direction:d.direction??"forward",attachments:d.attachments??[],points:[d.from,...d.waypoints,d.to]}}
- async save(){const p=this.draftPipe;if(!this.isConnected||!p||!this.editable||this.refKey(p.points[0])===this.refKey(p.points.at(-1))||!hsHeatResolve([p],this.catalog).length){this._message="Bitte zwei unterschiedliche, sichtbare Anschlüsse wählen.";return}const old=this.pipes;if(!this._selected&&old.length>=300){this._message="Maximal 300 Grundstücksleitungen.";return}const next=this._selected?old.map(x=>x.id===p.id?p:x):[...old,p];this._busy=true;try{await this.saveNetwork(next,old);this.cancel();this._message="Leitung gespeichert."}catch(err){this._message=String(err?.message??err)}finally{this._busy=false}}
+ async save(){const p=this.draftPipe;if(!this.isConnected||!p||!this.editable||this.refKey(p.points[0])===this.refKey(p.points[p.points.length-1])||!hsHeatResolve([p],this.catalog).length){this._message="Bitte zwei unterschiedliche, sichtbare Anschlüsse wählen.";return}const old=this.pipes;if(!this._selected&&old.length>=300){this._message="Maximal 300 Grundstücksleitungen.";return}const next=this._selected?old.map(x=>x.id===p.id?p:x):[...old,p];this._busy=true;try{await this.saveNetwork(next,old);this.cancel();this._message="Leitung gespeichert."}catch(err){this._message=String(err?.message??err)}finally{this._busy=false}}
  async deletePipe(p){if(!this.isConnected||!p?.id||!this.editable||!this.pipes.some(x=>x.id===p.id))return;this._busy=true;try{if(!confirm("Leitung löschen?")||!this.isConnected)return;const old=this.pipes;if(!old.some(x=>x.id===p.id))return;await this.saveNetwork(old.filter(x=>x.id!==p.id),old);this.cancel();this._message="Leitung gelöscht."}catch(err){this._message=String(err?.message??err)}finally{this._busy=false}}
  bounds(c){const pts=[...c.rooms.flatMap(r=>r.points),...c.ports.map(p=>p.point),...c.tanks,...hsHeatResolve(this.pipes,c).flatMap(p=>p.points),...(this._draft?.waypoints??[])];if(!pts.length)return [-10,-10,20,20];const minX=Math.min(...pts.map(p=>p.x)),maxX=Math.max(...pts.map(p=>p.x)),minZ=Math.min(...pts.map(p=>p.z)),maxZ=Math.max(...pts.map(p=>p.z));let w=Math.max(8,maxX-minX+8),h=Math.max(8,maxZ-minZ+8);return [(minX+maxX-w/this._zoom)/2+this._pan[0],(minZ+maxZ-h/this._zoom)/2+this._pan[1],w/this._zoom,h/this._zoom]}
  world(e){const svg=this.renderRoot.querySelector("svg.map");if(!svg)return null;const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const m=svg.getScreenCTM();return m?p.matrixTransform(m.inverse()):null}
@@ -98,7 +65,7 @@ function hsHeatEditorClass(){return class extends ne{
  ${!this.ready?f`<div class="notice">Gebäude werden geladen. Zum Speichern müssen alle platzierten Pläne verfügbar sein.</div>`:y}
  ${this._message?f`<div class="notice" role="status">${this._message}</div>`:y}
  <main><section class="canvas">${this._preview&&this.site?f`<hs3d-view3d .hass=${this.hass} .building=${this.site} .noSave=${true} .thermalMode=${"focus"} .floorId=${null} .roomId=${null} .hideRoof=${true} .showEnergy=${false} .roomLabels=${false} .floorThumbs=${false} .walkable=${false}></hs3d-view3d>`:this.map(c)}<footer><span class="red">● Vorlauf</span><span class="blue">● Rücklauf</span><span>Lokale Leitungen bleiben im Gebäude.</span></footer></section>
- <aside><h3>Gebäude & Speicher</h3>${this.plans.map(p=>f`<button class="building" ?disabled=${this._busy} @click=${()=>{if(!this._draft||confirm("Ungespeicherte Leitung verwerfen?"))this.openBuilding(p.id)}}><span><b>${p.name??p.id}</b><small>${p.id!=="main"&&!p.site?.on?"Nicht auf dem Grundstück":(this.buildings.get(p.id)?.floors??[]).reduce((sum,fl)=>sum+(fl.thermal?.tanks?.length??0),0)+" Speicher"}</small></span><span>Bearbeiten ›</span></button>`)}
+ <aside><h3>Gebäude & Speicher</h3>${this.plans.map(p=>f`<button class="building" ?disabled=${this._busy} @click=${()=>{this.openBuilding(p.id)}}><span><b>${p.name??p.id}</b><small>${p.id!=="main"&&!p.site?.on?"Nicht auf dem Grundstück":(this.buildings.get(p.id)?.floors??[]).reduce((sum,fl)=>sum+(fl.thermal?.tanks?.length??0),0)+" Speicher"}</small></span><span>Bearbeiten ›</span></button>`)}
  <h3>Grundstücksleitungen</h3><div class="tools"><button ?disabled=${!this.editable} class="red" @click=${()=>this.newPipe("supply")}>＋ Vorlauf</button><button ?disabled=${!this.editable} class="blue" @click=${()=>this.newPipe("return")}>＋ Rücklauf</button></div>
  ${this.pipes.map(p=>f`<div class="pipe-row"><button class=${p.id===this._selected?"active":""} @click=${()=>this.selectPipe(p)}><span style=${"color:"+hsHeatColor(p.role)}>━</span> ${p.name}<small>${visible.has(p.id)?"Verbunden": "Ausgeblendet / Anschluss fehlt"}</small></button><button ?disabled=${!this.editable} type="button" title="Leitung löschen" @click=${e=>{e.stopPropagation();this.deletePipe(p)}}>✕</button></div>`)}
  ${d?f`<div class="form"><h3>${this._selected?"Leitung bearbeiten":"Neue Leitung"}</h3><label>Name<input .value=${d.name} maxlength="120" @change=${e=>this.patch({name:e.target.value})}></label><label>Typ<select .value=${d.role} @change=${e=>this.patch({role:e.target.value})}><option value="supply">Vorlauf</option><option value="return">Rücklauf</option><option value="neutral">Neutral</option></select></label>${this.portSelect(c,"from","Start")}${this.portSelect(c,"to","Ziel")}${this._portOptions.length?f`<div class="form"><b>Mehrere Anschlüsse an dieser Stelle</b>${c.ports.filter(p=>this._portOptions.includes(p.key)).sort((a,b)=>b.localHeight-a.localHeight).map(p=>f`<button type="button" @click=${()=>this.choose(this._pick==="from"?"from":"to",p.key)} style=${"color:"+hsHeatColor(p.role)}>${this.label(p)}</button>`)}</div>`:y}
@@ -109,4 +76,7 @@ function hsHeatEditorClass(){return class extends ne{
  <p>Wird ein Gebäude vom Grundstück ausgeblendet, verschwinden seine Speicher und die daran angeschlossenen Grundstücksleitungen. Beim erneuten Einblenden bleiben die Verbindungen erhalten.</p></aside></main></div>`}
  static styles=se`:host{display:block;flex:1;min-height:0;min-width:0;color:#e5effa}*{box-sizing:border-box}.heat-root{height:100%;display:flex;flex-direction:column;background:#101b2a}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;background:#172537;border-bottom:1px solid #334b60;flex-wrap:wrap}h2,h3{margin:0 0 6px}h2{font-size:19px}h3{font-size:15px;color:#cce6ef}small,p{color:#99b2c7;font-size:12px}main{display:flex;flex:1;min-height:0;overflow:hidden}.canvas{flex:1;min-width:0;min-height:0;position:relative;display:flex;flex-direction:column;background:#101c29}.map{width:100%;height:100%;flex:1;min-height:0;touch-action:none;cursor:crosshair}.port{cursor:pointer}hs3d-view3d{flex:1;position:relative;min-height:0}footer{display:flex;gap:14px;flex-wrap:wrap;padding:9px;font-size:12px;background:#172537}aside{width:355px;max-width:45%;overflow:auto;background:#152235;border-left:1px solid #334b60;padding:14px;display:flex;flex-direction:column;gap:9px}button,input,select{font:inherit;background:#203449;color:#e4f0fb;border:1px solid #405b72;border-radius:8px;padding:8px;min-width:0}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}.primary,.active{background:#27566a;border-color:#76dfec;color:#c7faff}.tools{display:flex;gap:6px;flex-wrap:wrap}.red{color:#ff826c}.blue{color:#75bdff}.building{display:flex;justify-content:space-between;align-items:center;text-align:left;gap:5px}.building small,.pipe-row small{display:block;margin-top:3px}.pipe-row{display:flex;gap:5px}.pipe-row button:first-child{flex:1;text-align:left}.form{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #3b586e;border-radius:12px;background:#182b3c}label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#aac6d8}.notice{padding:9px 16px;background:#29455a}.waypoint{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;padding:7px;border:1px solid #405b72;border-radius:8px}.waypoint-coords{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.waypoint-coords input{width:100%;padding:5px}@media(max-width:750px){main{flex-direction:column;overflow:auto}.canvas{min-height:340px}aside{width:100%;max-width:none;overflow:visible}}`
 }}
-customElements.get('homestudio-heat-site')||customElements.define('homestudio-heat-site',hsHeatEditorClass());
+
+export function registerHeatEditor(deps){
+  if(!customElements.get("homestudio-heat-site"))customElements.define("homestudio-heat-site",hsHeatEditorClass(deps));
+}

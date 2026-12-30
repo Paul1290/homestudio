@@ -44,6 +44,7 @@ export function installArchitectureEditor(C:any,{html,svg,storeImage,uid,prefix,
   });
   wrap("onPointerDown",(e,old,a)=>{
     const ev=a[0],s=S(e);
+    if(e.heatStudio)return old.apply(e,a);
     if((s.measure||s.quad)&&s.floor===e._floorId&&ev.button===0&&!e.spaceHeld&&e.floor){
       const pts=s.quad??s.points, max=s.quad?4:s.measure==="angle"?3:2;
       if(pts.length<max){pts.push(e.toWorld(...e.localPoint(ev)));s.pointer=ev.pointerId;ev.preventDefault();e.requestUpdate();return}

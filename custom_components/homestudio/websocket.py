@@ -209,7 +209,11 @@ def _take_part(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
             connection.send_error(msg["id"], "upload_busy", "Too many uploads; please retry shortly.")
             return None
         held = uploads[key] = {
-            "upload": msg["upload"], "total": msg["total"], "chunks": [], "scope": scope, "touched": now
+            "upload": msg["upload"],
+            "total": msg["total"],
+            "chunks": [],
+            "scope": scope,
+            "touched": now,
         }
     if (
         held is None

@@ -40,8 +40,8 @@ export type SessionState = "loading" | "ready" | "error";
 /** Viewer settings of the time travel, kept in this browser only. */
 function pref(key: string, value?: string): string | null {
   try {
-    if (value !== undefined) localStorage.setItem(`fp3d-tt-${key}`, value);
-    return localStorage.getItem(`fp3d-tt-${key}`);
+    if (value !== undefined) localStorage.setItem(`hs3d-tt-${key}`, value);
+    return localStorage.getItem(`hs3d-tt-${key}`);
   } catch {
     return null;
   }
@@ -203,7 +203,7 @@ export class Session implements TimeTravelSession {
     for (let i = 0; i < parts; i++) {
       const entityIds = req.entities.slice(i * BATCH, (i + 1) * BATCH);
       const statIds = req.stats.slice(i * STAT_BATCH, (i + 1) * STAT_BATCH);
-      const msg: Record<string, unknown> = { type: "neonplan3d/timetravel/history", start_time: from / 1000, end_time: to / 1000, entity_ids: entityIds, statistic_ids: statIds };
+      const msg: Record<string, unknown> = { type: "homestudio/timetravel/history", start_time: from / 1000, end_time: to / 1000, entity_ids: entityIds, statistic_ids: statIds };
       // the cars' own trackers: the integration answers them as home or away only
       const cars = req.cars.filter((id) => entityIds.includes(id));
       if (cars.length) msg.car_trackers = cars;

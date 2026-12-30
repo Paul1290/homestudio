@@ -58,7 +58,7 @@ export async function readFile(name: string, bytes: Uint8Array, options: ReadOpt
     throw new Error(e === "json" ? "not_json" : "unknown_format");
   }
   const d = data as { format?: string; building?: Building; version?: number; floors?: unknown; settings?: unknown };
-  if (d?.format === EXPORT_FORMAT && d.building) {
+  if ((d?.format === EXPORT_FORMAT || d?.format === "neonplan3d") && d.building) {
     const r = repairPlan(d.building);
     return { kind: "neonplan", raw: null, building: r.building, warnings: r.warnings };
   }

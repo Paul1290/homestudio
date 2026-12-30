@@ -80,10 +80,10 @@ export class Floorplan3dCardEditor extends LitElement {
   };
 
   declare hass: HomeAssistant | undefined;
-  /** Inside NeonPlan's editor (a card template): the plan being edited, and no template choice of its own. */
+  /** Inside HomeStudio's editor (a card template): the plan being edited, and no template choice of its own. */
   declare building: Building | null;
   declare embedded: boolean;
-  /** Inside NeonPlan's editor the form stands in tabs; on a dashboard it is one page as before. */
+  /** Inside HomeStudio's editor the form stands in tabs; on a dashboard it is one page as before. */
   private declare _tab: "for" | "view" | "show" | "features" | "kiosk";
   private declare _config: CardConfig;
   private declare _floors: { id: string; name: string; rooms: { id: string; name: string; points: [number, number][]; outdoor: boolean }[] }[];
@@ -102,7 +102,7 @@ export class Floorplan3dCardEditor extends LitElement {
 
   constructor() {
     super();
-    this._config = { type: "custom:neonplan3d-card" };
+    this._config = { type: "custom:homestudio-card" };
     this._floors = [];
     this._templates = [];
     this._plans = [];
@@ -120,7 +120,7 @@ export class Floorplan3dCardEditor extends LitElement {
   protected willUpdate(): void {
     // a language beyond German and English: its texts are fetched first, then everything renders
     if (this.hass && !languageReady(this.hass.language)) void loadLanguage(this.hass.language).then(() => this.requestUpdate());
-    // the floors of the plan, for the floor choice (in NeonPlan's editor: the plan being edited)
+    // the floors of the plan, for the floor choice (in HomeStudio's editor: the plan being edited)
     if (this.building) this.takePlan(this.building);
     else if (this.hass && !this.loading && (!this._floors.length || this.fetchedPlan !== this.planOfCard)) {
       // the card's plan: its floors, rooms and templates (another plan chosen: fetched again)
@@ -163,15 +163,15 @@ export class Floorplan3dCardEditor extends LitElement {
     this._templates = (b.card_templates ?? []).map((t) => ({ id: t.id, name: t.name }));
   }
 
-  /** Which card template the card shows (made in NeonPlan's editor under Settings → Card templates). */
+  /** Which card template the card shows (made in HomeStudio's editor under Settings → Card templates). */
   private renderTemplate() {
     const id = this._config.template;
     // a card set up with an earlier id of a renamed template shows that template
     const tpl = cardTemplate(this.plan, id);
     const chosen = tpl?.id ?? id;
-    // to NeonPlan's editor (a new tab: this dialog and its unsaved card stay), admins only
+    // to HomeStudio's editor (a new tab: this dialog and its unsaved card stay), admins only
     const link = this.hass?.user?.is_admin
-      ? html`<a class="more" href=${`/neonplan3d?settings=cards${this.planOfCard !== MAIN_PLAN ? `&plan=${encodeURIComponent(this.planOfCard)}` : ""}${tpl ? `&template=${encodeURIComponent(tpl.id)}` : ""}`} target="_blank" rel="noopener"
+      ? html`<a class="more" href=${`/homestudio?settings=cards${this.planOfCard !== MAIN_PLAN ? `&plan=${encodeURIComponent(this.planOfCard)}` : ""}${tpl ? `&template=${encodeURIComponent(tpl.id)}` : ""}`} target="_blank" rel="noopener"
           >${this.t(tpl ? "card_template_open" : "card_template_make")} ↗</a
         >`
       : nothing;
@@ -222,7 +222,7 @@ export class Floorplan3dCardEditor extends LitElement {
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: next }, bubbles: true, composed: true }));
   }
 
-  /** The options of the card's template (none inside NeonPlan's editor, where the form is the template). */
+  /** The options of the card's template (none inside HomeStudio's editor, where the form is the template). */
   private get templateOptions(): Partial<CardConfig> {
     return this.embedded ? {} : (cardTemplate(this.plan, this._config.template)?.config ?? {});
   }
@@ -261,7 +261,7 @@ export class Floorplan3dCardEditor extends LitElement {
 
   /** A style choice (grouped); an empty choice removes the option. */
   private styleSelect(key: "theme" | "theme_evening" | "theme_night" | "zoom_style", label: I18nKey, current: string, opts: { auto?: boolean; house?: boolean; none?: boolean }) {
-    // the plan fetched for a card on a dashboard too, not only the one NeonPlan's editor hands over (#1077)
+    // the plan fetched for a card on a dashboard too, not only the one HomeStudio's editor hands over (#1077)
     setCustomStyles((this.building ?? this.plan)?.settings.styles_custom);
     return html`<label class="field"
       >${this.t(label)}
@@ -1012,7 +1012,7 @@ export class Floorplan3dCardEditor extends LitElement {
       background: var(--card-background-color, #fff);
       color: var(--primary-text-color);
     }
-    /* inside NeonPlan's editor (card templates): neon headings, switches as rows that light up when on */
+    /* inside HomeStudio's editor (card templates): neon headings, switches as rows that light up when on */
     :host([embedded]) h3 {
       color: var(--primary-color);
     }
@@ -1023,7 +1023,7 @@ export class Floorplan3dCardEditor extends LitElement {
       border: 1px solid transparent;
     }
     :host([embedded]) .toggle:hover {
-      background: var(--fp3d-field-hover, rgba(127, 127, 127, 0.08));
+      background: var(--hs3d-field-hover, rgba(127, 127, 127, 0.08));
     }
     :host([embedded]) .toggle:has(input:checked) {
       border-color: color-mix(in srgb, var(--primary-color) 45%, transparent);
@@ -1131,4 +1131,4 @@ export class Floorplan3dCardEditor extends LitElement {
   `;
 }
 
-if (!customElements.get("neonplan3d-card-editor")) customElements.define("neonplan3d-card-editor", Floorplan3dCardEditor);
+if (!customElements.get("homestudio-card-editor")) customElements.define("homestudio-card-editor", Floorplan3dCardEditor);

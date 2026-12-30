@@ -7,6 +7,9 @@ import "../i18n-editor.ts";
 import { SIGN_DEFAULT } from "../neon-sign.ts";
 import { isStyleChoice, styleOptions } from "../style-select.ts";
 import { allStyles, newStyleId, setCustomStyles, styleById, type CustomStyle, type StyleDef } from "../looks.ts";
+import { floorHeatingEditorMethods } from "./floor-heating-editor.js";
+import { localThermalMethods } from "./local-thermal-editor.js";
+import type { ThermalFloor } from "../thermal-model.ts";
 import { css, html, LitElement, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import { linesField } from "./lines-field.ts";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
@@ -389,6 +392,7 @@ const onVeil = (e: Event): boolean => e.target === e.currentTarget && (pressedOn
 
 export class Fp3dEditor extends LitElement {
   static properties = {
+    _heatingOverlay:{state:true}, heatStudio: {type:Boolean}, _thermalAction:{state:true}, _thermalKind:{state:true}, _thermalSelected:{state:true}, _thermalDraft:{state:true}, _thermalEnd:{state:true}, _thermalPortOptions:{state:true}, _thermalRole:{state:true},
     _shiftX: { state: true },
     _shiftAll: { state: true },
     _bgEdit: { state: true },
@@ -778,8 +782,29 @@ export class Fp3dEditor extends LitElement {
   private resizeObserver?: ResizeObserver;
   private loadingImages = new Set<string>();
 
+  private declare _heatingOverlay:boolean;
+  declare renderHeatingOverlay:(floor:Floor)=>TemplateResult;
+  declare renderHomeStudioHeating:(room:Room)=>TemplateResult;
+  declare heatStudio: boolean;
+  private declare _thermalAction: string;
+  private declare _thermalKind: string;
+  private declare _thermalSelected: string;
+  private declare _thermalDraft: unknown[];
+  private declare _thermalEnd: unknown;
+  private declare _thermalPortOptions: string[];
+  private declare _thermalRole: string;
+  private thermalDrag: {pointer:number; floor:string; id:string; index:number|null; start:Vec2; at:Vec2; origin:Vec2; moved:boolean} | null = null;
+  declare thermalChange: (change:(thermal:ThermalFloor)=>void)=>void;
+  declare thermalClick: (world:Vec2,target:Element)=>void;
+  declare renderThermalPlan: (floor:Floor)=>TemplateResult;
+  declare renderThermalEditor: (floor:Floor)=>TemplateResult;
+
   constructor() {
     super();
+    this._heatingOverlay=false;try{this._heatingOverlay=localStorage.getItem("homestudio.heatingOverlay")==="1";}catch{}
+    this.heatStudio=false; this._thermalAction="select"; this._thermalKind="storage";
+    this._thermalSelected=""; this._thermalDraft=[]; this._thermalEnd=null;
+    this._thermalPortOptions=[]; this._thermalRole="supply";
     this.narrow = false;
     this._floorId = null;
     this._roomId = null;
@@ -832,7 +857,7 @@ export class Fp3dEditor extends LitElement {
     this._cardJoin = null;
     this._wallView3d = (() => {
       try {
-        return localStorage.getItem("neonplan3d.wall3d") !== "0";
+        return localStorage.getItem("homestudio.wall3d") !== "0";
       } catch {
         return true;
       }
@@ -852,21 +877,21 @@ export class Fp3dEditor extends LitElement {
     this._diagInvite = false;
     this._mapStartOff = false;
     try {
-      this._phoneHint = localStorage.getItem("neonplan3d.phoneHint") !== "0";
-      this._mapStartOff = localStorage.getItem("neonplan3d.mapStart") === "0";
+      this._phoneHint = localStorage.getItem("homestudio.phoneHint") !== "0";
+      this._mapStartOff = localStorage.getItem("homestudio.mapStart") === "0";
     } catch {
       // no storage: shown until closed
     }
     let split = false;
     try {
-      split = localStorage.getItem("neonplan3d.editor3d") === "1";
+      split = localStorage.getItem("homestudio.editor3d") === "1";
     } catch {
       // no storage
     }
     this._split = split;
     this._splitRatio = 0.55;
     try {
-      const saved = Number(localStorage.getItem("neonplan3d.editorSplit"));
+      const saved = Number(localStorage.getItem("homestudio.editorSplit"));
       if (saved >= 20 && saved <= 80) this._splitRatio = saved / 100;
     } catch {
       /* no storage */
@@ -878,10 +903,10 @@ export class Fp3dEditor extends LitElement {
     this._style3d = "neon";
     this._names3d = true;
     try {
-      if (localStorage.getItem("neonplan3d.walls3d") === "auto") this._wall3d = "auto";
-      this._fx3d = localStorage.getItem("neonplan3d.editor_fx") !== "0";
-      this._names3d = localStorage.getItem("neonplan3d.editor_names") !== "0";
-      const st = localStorage.getItem("neonplan3d.editor_style");
+      if (localStorage.getItem("homestudio.walls3d") === "auto") this._wall3d = "auto";
+      this._fx3d = localStorage.getItem("homestudio.editor_fx") !== "0";
+      this._names3d = localStorage.getItem("homestudio.editor_names") !== "0";
+      const st = localStorage.getItem("homestudio.editor_style");
       this._style3d = isStyleChoice(st) ? st : "neon";
     } catch {
       // no storage: the default
@@ -890,14 +915,14 @@ export class Fp3dEditor extends LitElement {
     this._sideOpen = false;
     let pinned = true;
     try {
-      pinned = localStorage.getItem("neonplan3d.sidePinned") !== "0";
+      pinned = localStorage.getItem("homestudio.sidePinned") !== "0";
     } catch {
       // no storage
     }
     this._sidePinned = pinned;
     let min = false;
     try {
-      min = localStorage.getItem("neonplan3d.sideMin") === "1";
+      min = localStorage.getItem("homestudio.sideMin") === "1";
     } catch {
       // no storage
     }
@@ -910,7 +935,7 @@ export class Fp3dEditor extends LitElement {
     this._toolMenu = null;
     let width = 320;
     try {
-      width = Number(localStorage.getItem("neonplan3d.sideWidth")) || 320;
+      width = Number(localStorage.getItem("homestudio.sideWidth")) || 320;
     } catch {
       // no storage: the default width
     }
@@ -958,6 +983,14 @@ export class Fp3dEditor extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues): void {
+    if (changed.has("heatStudio") || changed.has("_floorId") || changed.has("planId")) {
+      this._thermalAction="select"; this._thermalSelected=""; this._thermalDraft=[]; this._thermalEnd=null;
+      this._thermalPortOptions=[]; this.thermalDrag=null;
+      if(changed.has("heatStudio") && this.heatStudio){
+        this._tool="select"; this._sideOpen=true; this._sideMin=false;
+        this._wallPick=false; this._ctx=null; this._draft=[]; this.selectItem("room",null);
+      }
+    }
     // this bundle keeps its own pack registry – and its own language table, so it fetches the language itself
     if (changed.has("packs")) setPacks(this.packs ?? []);
     // the modules of the packs (Pool Pro's fields and pipe rules, the voice sentences) are loaded here too: an
@@ -984,6 +1017,7 @@ export class Fp3dEditor extends LitElement {
       this.fitted = false;
     }
     if (changed.has("building") && this.building !== this._doc) {
+      this.thermalDrag=null;
       this._doc = this.building;
       this._doc3d = this.building;
       // the first plan: the floor chosen in the house settings (D418), else the first of the list
@@ -995,7 +1029,7 @@ export class Fp3dEditor extends LitElement {
   }
 
   protected firstUpdated(): void {
-    const stage = this.renderRoot.querySelector(".fp3d-canvas-wrap") as HTMLElement;
+    const stage = this.renderRoot.querySelector(".hs3d-canvas-wrap") as HTMLElement;
     this.resizeObserver = new ResizeObserver(() => {
       this._size = { w: stage.clientWidth, h: stage.clientHeight };
       // a plan nobody has moved since it was fitted stays fitted (the 3D half opening beside the roof tool)
@@ -1027,7 +1061,7 @@ export class Fp3dEditor extends LitElement {
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
       try {
-        localStorage.setItem("neonplan3d.editorSplit", String(Math.round(this._splitRatio * 100)));
+        localStorage.setItem("homestudio.editorSplit", String(Math.round(this._splitRatio * 100)));
       } catch {
         /* no storage */
       }
@@ -1041,7 +1075,7 @@ export class Fp3dEditor extends LitElement {
   private toggleSplit(): void {
     this._split = !this._split;
     try {
-      localStorage.setItem("neonplan3d.editor3d", this._split ? "1" : "0");
+      localStorage.setItem("homestudio.editor3d", this._split ? "1" : "0");
     } catch {
       // no storage: the choice lasts for this page
     }
@@ -1096,12 +1130,12 @@ export class Fp3dEditor extends LitElement {
 
   /** Bar under the 3D pane: turn or delete the selected item or device (as when furnishing in the panel). */
   private render3dBar() {
-    if (!this.isAdmin) return nothing;
+    if (!this.isAdmin || this.heatStudio) return nothing;
     const f = this.furnitureItem;
     const d = this.device;
     if (f) {
       const wallItem = canLift(f);
-      const num = (key: "w" | "d" | "h", label: string, min = 0.05) => html`<label class="fp3d-3d-size" title=${this.t(`size_${key}` as I18nKey)}
+      const num = (key: "w" | "d" | "h", label: string, min = 0.05) => html`<label class="hs3d-3d-size" title=${this.t(`size_${key}` as I18nKey)}
         >${label}
         <input
           type=${this.unit === "imperial" ? "text" : "number"}
@@ -1115,11 +1149,11 @@ export class Fp3dEditor extends LitElement {
           }}
         />
       </label>`;
-      return html`<div class="fp3d-3d-bar">
+      return html`<div class="hs3d-3d-bar">
         <span>${furnitureName(this.hass, f.type)}</span>
         ${num("w", this.t("size_short_w"))} ${num("d", this.t("size_short_d"))} ${num("h", this.t("size_short_h"))}
         ${wallItem
-          ? html`<label class="fp3d-3d-size" title=${this.t("mount_height")}
+          ? html`<label class="hs3d-3d-size" title=${this.t("mount_height")}
               >↕
               <input
                 type=${this.unit === "imperial" ? "text" : "number"}
@@ -1134,24 +1168,24 @@ export class Fp3dEditor extends LitElement {
               />
             </label>`
           : nothing}
-        <button class="fp3d-chip" @click=${() => this.rotateFurniture(-45)}>↺ 45°</button>
-        <button class="fp3d-chip" @click=${() => this.rotateFurniture(45)}>↻ 45°</button>
+        <button class="hs3d-chip" @click=${() => this.rotateFurniture(-45)}>↺ 45°</button>
+        <button class="hs3d-chip" @click=${() => this.rotateFurniture(45)}>↻ 45°</button>
         ${this.fixButton("furniture", f.id)}
-        <button class="fp3d-chip fp3d-danger-chip" @click=${() => this.deleteFurniture()}>${this.t("delete")}</button>
+        <button class="hs3d-chip hs3d-danger-chip" @click=${() => this.deleteFurniture()}>${this.t("delete")}</button>
       </div>`;
     }
     if (d) {
       const kind = kindOf(d.entity_id);
       const light = kind === "light";
       const auto = kind ? defaultHeight(kind, this.floor?.height ?? 2.5, light ? (d.mount ?? "ceiling") : null) : 1;
-      return html`<div class="fp3d-3d-bar">
+      return html`<div class="hs3d-3d-bar">
         <span>${entityName(this.hass, d.entity_id)}</span>
         ${light
-          ? html`<select class="fp3d-3d-select" title=${this.t("lamp_mount")} @change=${(e: Event) => this.updateDevice({ mount: (e.target as HTMLSelectElement).value as LampMount, y: null })}>
+          ? html`<select class="hs3d-3d-select" title=${this.t("lamp_mount")} @change=${(e: Event) => this.updateDevice({ mount: (e.target as HTMLSelectElement).value as LampMount, y: null })}>
               ${(["ceiling", "floor", "table", "wall"] as const).map((m) => html`<option value=${m} ?selected=${m === (d.mount ?? "ceiling")}>${this.t(`lamp_${m}`)}</option>`)}
             </select>`
           : nothing}
-        <label class="fp3d-3d-size" title=${this.t("marker_height")}
+        <label class="hs3d-3d-size" title=${this.t("marker_height")}
           >${this.t("size_short_h")}
           <input
             type="number"
@@ -1165,10 +1199,10 @@ export class Fp3dEditor extends LitElement {
             }}
           />
         </label>
-        <button class="fp3d-chip" @click=${() => this.updateDevice({ rotation: ((((d.rotation ?? 0) - 45) % 360) + 360) % 360 })}>↺ 45°</button>
-        <button class="fp3d-chip" @click=${() => this.updateDevice({ rotation: (((d.rotation ?? 0) + 45) % 360) % 360 })}>↻ 45°</button>
+        <button class="hs3d-chip" @click=${() => this.updateDevice({ rotation: ((((d.rotation ?? 0) - 45) % 360) + 360) % 360 })}>↺ 45°</button>
+        <button class="hs3d-chip" @click=${() => this.updateDevice({ rotation: (((d.rotation ?? 0) + 45) % 360) % 360 })}>↻ 45°</button>
         ${this.fixButton("device", d.entity_id)}
-        <button class="fp3d-chip fp3d-danger-chip" @click=${() => this.deleteItem("device", d.entity_id)}>${this.t("delete")}</button>
+        <button class="hs3d-chip hs3d-danger-chip" @click=${() => this.deleteItem("device", d.entity_id)}>${this.t("delete")}</button>
       </div>`;
     }
     return nothing;
@@ -1259,7 +1293,7 @@ export class Fp3dEditor extends LitElement {
   private setStyle3d(style: string): void {
     this._style3d = style;
     try {
-      localStorage.setItem("neonplan3d.editor_style", style);
+      localStorage.setItem("homestudio.editor_style", style);
     } catch {
       /* no storage */
     }
@@ -1268,7 +1302,7 @@ export class Fp3dEditor extends LitElement {
   private setNames3d(on: boolean): void {
     this._names3d = on;
     try {
-      localStorage.setItem("neonplan3d.editor_names", on ? "1" : "0");
+      localStorage.setItem("homestudio.editor_names", on ? "1" : "0");
     } catch {
       /* no storage */
     }
@@ -1277,7 +1311,7 @@ export class Fp3dEditor extends LitElement {
   private setFx3d(on: boolean): void {
     this._fx3d = on;
     try {
-      localStorage.setItem("neonplan3d.editor_fx", on ? "1" : "0");
+      localStorage.setItem("homestudio.editor_fx", on ? "1" : "0");
     } catch {
       /* no storage */
     }
@@ -1285,24 +1319,25 @@ export class Fp3dEditor extends LitElement {
 
   private render3d() {
     setCustomStyles(this._doc.settings.styles_custom);
-    return html`<div class="fp3d-editor-3d">
+    return html`<div class="hs3d-editor-3d">
       ${this.houseTool
         ? nothing
-        : html`<div class="fp3d-seg fp3d-3d-walls">
+        : html`<div class="hs3d-seg hs3d-3d-walls">
             <button aria-pressed=${this._wall3d === "auto"} @click=${() => this.setWall3d("auto")}>${this.t("walls_auto")}</button>
             <button aria-pressed=${this._wall3d === "cut"} @click=${() => this.setWall3d("cut")}>${this.t("walls_cut")}</button>
-            <button class="fp3d-fx3d" aria-pressed=${this._fx3d} title=${this.t("fx3d_hint")} @click=${() => this.setFx3d(!this._fx3d)}>${this.t("fx3d")}</button>
-            <button class="fp3d-fx3d" aria-pressed=${this._names3d} title=${this.t("names3d_hint")} @click=${() => this.setNames3d(!this._names3d)}>${this.t("names3d")}</button>
-            <select class="fp3d-style3d" title=${this.t("style")} aria-label=${this.t("style")} @change=${(e: Event) => this.setStyle3d((e.target as HTMLSelectElement).value)}>
+            <button class="hs3d-fx3d" aria-pressed=${this._fx3d} title=${this.t("fx3d_hint")} @click=${() => this.setFx3d(!this._fx3d)}>${this.t("fx3d")}</button>
+            <button class="hs3d-fx3d" aria-pressed=${this._names3d} title=${this.t("names3d_hint")} @click=${() => this.setNames3d(!this._names3d)}>${this.t("names3d")}</button>
+            <select class="hs3d-style3d" title=${this.t("style")} aria-label=${this.t("style")} @change=${(e: Event) => this.setStyle3d((e.target as HTMLSelectElement).value)}>
               ${styleOptions((k) => this.t(k), this._style3d, { auto: true, house: true })}
             </select>
           </div>`}
       ${this.render3dBar()}
-      <fp3d-view3d
+      <hs3d-view3d
               .walkable=${false}
         .pivotMark=${true}
         .hass=${this.hass}
         .building=${this._doc3d}
+        .thermalMode=${this.heatStudio?"focus":"normal"}
         .floorId=${this.houseTool ? null : this._floorId}
         .roomId=${null}
         .wallMode=${this.houseTool ? "auto" : this._wall3d}
@@ -1319,7 +1354,7 @@ export class Fp3dEditor extends LitElement {
         .showEnergy=${false}
         .holograms=${this._tool === "energy" ? true : null}
         .flows=${false}
-        ?furnish=${this.isAdmin}
+        ?furnish=${this.isAdmin && !this.heatStudio}
         .surfaceGrab=${this.isAdmin && this.houseTool ? this.surfaceGrabber : null}
         .furnishTypes=${this._tool === "energy" ? ENERGY_DEVICES : this._tool === "roof" ? [] : null}
         .selectedFurniture=${this._furnitureId}
@@ -1332,32 +1367,35 @@ export class Fp3dEditor extends LitElement {
         .alerts=${false}
         .scenes=${false}
         @furniture-select=${(e: CustomEvent<{ id: string | null }>) => {
+          if(this.heatStudio)return;
           if (e.detail.id) this.selectFrom3d("furniture", e.detail.id);
           else if (this._furnitureId) this.selectFrom3d("furniture", null);
         }}
         @furniture-move=${this.onFurnitureMoved3d}
         @device-select=${(e: CustomEvent<{ id: string | null }>) => {
+          if(this.heatStudio)return;
           if (e.detail.id) this.selectFrom3d("device", e.detail.id);
           else if (this._deviceId) this.selectFrom3d("device", null);
         }}
         @device-move=${this.onDeviceMoved3d}
         @floor-tap=${(e: CustomEvent<{ floorId: string | null }>) => {
           if (e.detail.floorId) this._floorId = e.detail.floorId;
-          this._sideOpen = false;
+          if(!this.heatStudio)this._sideOpen = false;
         }}
         @room-tap=${(e: CustomEvent<{ floorId: string; roomId: string | null }>) => {
           if (e.detail.floorId) this._floorId = e.detail.floorId;
+          if(this.heatStudio)return;
           if (e.detail.roomId) this.selectFrom3d("room", e.detail.roomId);
           else this._sideOpen = false;
         }}
-      ></fp3d-view3d>
+      ></hs3d-view3d>
     </div>`;
   }
 
   private setWall3d(mode: WallMode): void {
     this._wall3d = mode;
     try {
-      localStorage.setItem("neonplan3d.walls3d", mode);
+      localStorage.setItem("homestudio.walls3d", mode);
     } catch {
       // no storage: not remembered
     }
@@ -1368,7 +1406,7 @@ export class Fp3dEditor extends LitElement {
     if (this.diagInviteChecked || !this.hass || !this.isAdmin || !released("diagnostics")) return;
     this.diagInviteChecked = true;
     try {
-      if (localStorage.getItem("neonplan3d.diagInvite") === "0") return;
+      if (localStorage.getItem("homestudio.diagInvite") === "0") return;
     } catch {
       return;
     }
@@ -1380,7 +1418,7 @@ export class Fp3dEditor extends LitElement {
   private closeDiagInvite(): void {
     this._diagInvite = false;
     try {
-      localStorage.setItem("neonplan3d.diagInvite", "0");
+      localStorage.setItem("homestudio.diagInvite", "0");
     } catch {
       // no storage: gone for this visit
     }
@@ -1389,10 +1427,10 @@ export class Fp3dEditor extends LitElement {
   protected updated(): void {
     this.checkDiagInvite();
     // the settings dialog shows its section unfolded (its summary is hidden there)
-    if (this._settingsDialog) for (const d of this.renderRoot.querySelectorAll<HTMLDetailsElement>(".fp3d-dialog details")) d.open = true;
+    if (this._settingsDialog) for (const d of this.renderRoot.querySelectorAll<HTMLDetailsElement>(".hs3d-dialog details")) d.open = true;
     // the item preview is placed in window coordinates; with the 3D view beside the plan an ancestor becomes its
     // containing block (a transform or filter), so "fixed" no longer means the window: measure and correct once
-    const preview = this._preview ? this.renderRoot.querySelector<HTMLElement>(".fp3d-preview") : null;
+    const preview = this._preview ? this.renderRoot.querySelector<HTMLElement>(".hs3d-preview") : null;
     if (preview && this._preview) {
       const r = preview.getBoundingClientRect();
       const dx = r.left - this._preview.left;
@@ -1410,7 +1448,7 @@ export class Fp3dEditor extends LitElement {
     if (this.reframe3d) {
       this.reframe3d = false;
       // after the 3D half got its new floor (and built the roof): frame it
-      setTimeout(() => (this.renderRoot.querySelector("fp3d-view3d") as (HTMLElement & { resetView(): void }) | null)?.resetView(), 250);
+      setTimeout(() => (this.renderRoot.querySelector("hs3d-view3d") as (HTMLElement & { resetView(): void }) | null)?.resetView(), 250);
     }
     const bg = this.floor?.background;
     if (bg && !this._images[bg.image_id] && !this.loadingImages.has(bg.image_id)) void this.loadImage(bg.image_id);
@@ -1628,7 +1666,7 @@ export class Fp3dEditor extends LitElement {
     this.guardFixed(this.localPoint(e));
     clearTimeout(this.pressTimer);
     this.pressStart = null;
-    if (e.pointerType === "touch" && (this._tool === "select" || this._tool === "furniture")) {
+    if (!this.heatStudio && e.pointerType === "touch" && (this._tool === "select" || this._tool === "furniture")) {
       const at = this.localPoint(e);
       const target = e.target as Element;
       this.pressStart = at;
@@ -1667,6 +1705,7 @@ export class Fp3dEditor extends LitElement {
     const local = this.localPoint(e);
     this.pointers.set(e.pointerId, local);
     if (this.pointers.size === 2) {
+      this.thermalDrag=null;
       // second finger: cancel the current gesture and pinch instead
       if (this.drag && EDIT_DRAGS.has(this.drag.kind) && "moved" in this.drag && this.drag.moved && "base" in this.drag) this.restoreLive(this.drag.base);
       this.drag = null;
@@ -1683,6 +1722,22 @@ export class Fp3dEditor extends LitElement {
     }
     const world = this.toWorld(...local);
     const target = e.target as Element;
+    if(this.heatStudio){
+      if(!this.isAdmin||this._doc.settings.lock_plan)return;
+      const id=target.closest("[data-thermal-id]")?.getAttribute("data-thermal-id")??"";
+      const index=target.closest("[data-thermal-waypoint]")?.getAttribute("data-thermal-waypoint");
+      if(this._thermalAction==="select"&&id){
+        const tank=this.floor.thermal?.tanks.find(t=>t.id===id);
+        const pipe=this.floor.thermal?.pipes.find(p=>p.id===id);
+        const n=index==null?null:Number(index);
+        const point=tank??(n==null?undefined:pipe?.points[n]);
+        if(point){
+          this._thermalSelected=id;
+          this.thermalDrag={pointer:e.pointerId,floor:this.floor.id,id,index:tank?null:n,start:world,at:world,origin:[point.x,point.z],moved:false};return;
+        }
+      }
+      this.thermalClick(world,target);return;
+    }
     if (this._wallPick) {
       this.pickWall(world);
       return;
@@ -1870,7 +1925,7 @@ export class Fp3dEditor extends LitElement {
         return;
       }
       if (this._tool === "roof") this._roofWinId = null;
-      const device = this._tool === "energy" ? target.closest(".fp3d-energy-item")?.getAttribute("data-furniture") : null;
+      const device = this._tool === "energy" ? target.closest(".hs3d-energy-item")?.getAttribute("data-furniture") : null;
       if (device) {
         // an energy device (inverter, battery, wallbox): selected and moved like furniture
         this._solarId = null;
@@ -2115,6 +2170,12 @@ export class Fp3dEditor extends LitElement {
   }
 
   private onPointerMove(e: PointerEvent): void {
+    if (this.thermalDrag?.pointer===e.pointerId) {
+      const world=this.toWorld(...this.localPoint(e)),d=this.thermalDrag;
+      d.at=world; d.moved ||= Math.hypot(world[0]-d.start[0],world[1]-d.start[1])*this._view.scale>3;
+      if(d.moved)this.requestUpdate();
+      return;
+    }
     if (this.rightPress && !this.rightPress.moved) {
       const p = this.localPoint(e);
       if (Math.hypot(p[0] - this.rightPress.at[0], p[1] - this.rightPress.at[1]) > 5) this.rightPress.moved = true;
@@ -2686,12 +2747,22 @@ export class Fp3dEditor extends LitElement {
   }
 
   private onPointerUp(e: PointerEvent): void {
+    if(this.thermalDrag?.pointer===e.pointerId){
+      const d=this.thermalDrag; this.thermalDrag=null;this.pointers.delete(e.pointerId);this.requestUpdate();
+      if(d.moved && e.type!=="pointercancel" && this.floor?.id===d.floor){
+        this.thermalChange(thermal=>{
+          const point=d.index==null?thermal.tanks.find(t=>t.id===d.id):thermal.pipes.find(p=>p.id===d.id)?.points[d.index];
+          if(point){point.x=Math.round((d.origin[0]+d.at[0]-d.start[0])*100)/100;point.z=Math.round((d.origin[1]+d.at[1]-d.start[1])*100)/100;}
+        });
+      }
+      return;
+    }
     const right = this.rightPress;
     this.rightPress = null;
     if (right && e.button === 2) {
       // the browser's contextmenu event (before or after this) stays quiet; a click without moving opens the menu
       this.rightUp = performance.now();
-      if (!right.moved && e.type !== "pointercancel" && (this._tool === "select" || this._tool === "furniture")) this.openContext(right.target, right.at);
+      if (!this.heatStudio && !right.moved && e.type !== "pointercancel" && (this._tool === "select" || this._tool === "furniture")) this.openContext(right.target, right.at);
     }
     clearTimeout(this.pressTimer);
     this.pressStart = null;
@@ -2929,13 +3000,13 @@ export class Fp3dEditor extends LitElement {
     return html`<section>
       <h3>${this.t("measure")}</h3>
       ${!first
-        ? html`<p class="fp3d-sub">${this.t("measure_start")}</p>`
-        : html`<p class="fp3d-sub">${this.t("measure_from", { x: this.m(first[0]), z: this.m(first[1]) })}</p>
-            <div class="fp3d-form">
-              <label class="fp3d-field fp3d-wide"
+        ? html`<p class="hs3d-sub">${this.t("measure_start")}</p>`
+        : html`<p class="hs3d-sub">${this.t("measure_from", { x: this.m(first[0]), z: this.m(first[1]) })}</p>
+            <div class="hs3d-form">
+              <label class="hs3d-field hs3d-wide"
                 >${unitLabel(this.t("measure_length"), this.unit)}
                 <input
-                  class="fp3d-measure-input"
+                  class="hs3d-measure-input"
                   type=${this.unit === "imperial" ? "text" : "number"}
                   inputmode="decimal"
                   step="0.01"
@@ -2950,27 +3021,27 @@ export class Fp3dEditor extends LitElement {
                     } else if (e.key === "Enter") this.closeDraft();
                   }}
               /></label>
-              <div class="fp3d-arrows fp3d-wide">
-                ${arrows.map(([dir, label]) => html`<button class="fp3d-btn fp3d-arrow-${dir}" title=${this.t(`dir_${dir}`)} @click=${() => this.measureStep(dir)}>${label}</button>`)}
+              <div class="hs3d-arrows hs3d-wide">
+                ${arrows.map(([dir, label]) => html`<button class="hs3d-btn hs3d-arrow-${dir}" title=${this.t(`dir_${dir}`)} @click=${() => this.measureStep(dir)}>${label}</button>`)}
               </div>
             </div>
             ${draft.length > 1
-              ? html`<ol class="fp3d-measure-list">
+              ? html`<ol class="hs3d-measure-list">
                   ${draft.slice(1).map((p, i) => html`<li>${this.m(Math.hypot(p[0] - draft[i][0], p[1] - draft[i][1]))}</li>`)}
                 </ol>`
               : nothing}
-            <div class="fp3d-actions">
-              <button class="fp3d-btn fp3d-primary" ?disabled=${draft.length < 3} @click=${() => this.closeDraft()}>${this.t("measure_close")}</button>
-              <button class="fp3d-btn" ?disabled=${draft.length < 2} @click=${() => (this._draft = draft.slice(0, -1))}>${this.t("measure_undo")}</button>
+            <div class="hs3d-actions">
+              <button class="hs3d-btn hs3d-primary" ?disabled=${draft.length < 3} @click=${() => this.closeDraft()}>${this.t("measure_close")}</button>
+              <button class="hs3d-btn" ?disabled=${draft.length < 2} @click=${() => (this._draft = draft.slice(0, -1))}>${this.t("measure_undo")}</button>
             </div>
-            ${draft.length >= 3 ? html`<p class="fp3d-sub">${this.t("measure_gap", { gap: len(gap) })}</p>` : nothing}`}
-      <h4 class="fp3d-lib-head">${this.t("rect_by_size")}</h4>
-      <div class="fp3d-form">
+            ${draft.length >= 3 ? html`<p class="hs3d-sub">${this.t("measure_gap", { gap: len(gap) })}</p>` : nothing}`}
+      <h4 class="hs3d-lib-head">${this.t("rect_by_size")}</h4>
+      <div class="hs3d-form">
         ${this.len(this.t("width"), this._rectSize[0], (v) => (this._rectSize = [Math.max(0.1, v), this._rectSize[1]]), 0.01, 0.1)}
         ${this.len(this.t("depth"), this._rectSize[1], (v) => (this._rectSize = [this._rectSize[0], Math.max(0.1, v)]), 0.01, 0.1)}
-        <button class="fp3d-btn fp3d-wide" @click=${() => this.rectBySize()}>${this.t("rect_add")}</button>
+        <button class="hs3d-btn hs3d-wide" @click=${() => this.rectBySize()}>${this.t("rect_add")}</button>
       </div>
-      <p class="fp3d-sub">${this.t("measure_hint")}</p>
+      <p class="hs3d-sub">${this.t("measure_hint")}</p>
     </section>`;
   }
 
@@ -3008,16 +3079,16 @@ export class Fp3dEditor extends LitElement {
       const [x0, y0] = this.toScreen(w.a);
       const [x1, y1] = this.toScreen(w.b);
       const sel = w.id === this._wallId;
-      return svg`<g data-free-wall=${w.id} class=${`fp3d-free-wall${sel ? " fp3d-free-wall-sel" : ""}`}>
-        <line class="fp3d-hit" x1=${x0} y1=${y0} x2=${x1} y2=${y1} />
-        <line class="fp3d-free-wall-line" x1=${x0} y1=${y0} x2=${x1} y2=${y1} />
+      return svg`<g data-free-wall=${w.id} class=${`hs3d-free-wall${sel ? " hs3d-free-wall-sel" : ""}`}>
+        <line class="hs3d-hit" x1=${x0} y1=${y0} x2=${x1} y2=${y1} />
+        <line class="hs3d-free-wall-line" x1=${x0} y1=${y0} x2=${x1} y2=${y1} />
       </g>
       ${sel && this.isAdmin && !isFixed(w, true, this._doc.settings)
-        ? svg`<g class="fp3d-vertex" data-wall-end=${`${w.id}:a`}><circle cx=${x0} cy=${y0} r="16" class="fp3d-hit" /><circle cx=${x0} cy=${y0} r="6" /></g>
-            <g class="fp3d-vertex" data-wall-end=${`${w.id}:b`}><circle cx=${x1} cy=${y1} r="16" class="fp3d-hit" /><circle cx=${x1} cy=${y1} r="6" /></g>`
+        ? svg`<g class="hs3d-vertex" data-wall-end=${`${w.id}:a`}><circle cx=${x0} cy=${y0} r="16" class="hs3d-hit" /><circle cx=${x0} cy=${y0} r="6" /></g>
+            <g class="hs3d-vertex" data-wall-end=${`${w.id}:b`}><circle cx=${x1} cy=${y1} r="16" class="hs3d-hit" /><circle cx=${x1} cy=${y1} r="6" /></g>`
         : nothing}
       ${sel && w.slope
-        ? svg`<text class="fp3d-vertex-no" x=${x0 + 9} y=${y0 - 9}>1</text><text class="fp3d-vertex-no" x=${x1 + 9} y=${y1 - 9}>2</text>`
+        ? svg`<text class="hs3d-vertex-no" x=${x0 + 9} y=${y0 - 9}>1</text><text class="hs3d-vertex-no" x=${x1 + 9} y=${y1 - 9}>2</text>`
         : nothing}`;
     })}</g>`;
   }
@@ -3047,10 +3118,10 @@ export class Fp3dEditor extends LitElement {
       if (hex) this.showWallColours();
     };
     return html`<section>
-      <div class="fp3d-h3row"><h3>${this.t("free_wall")}</h3>${this.fixButton("wall", w.id)}</div>
-      <div class="fp3d-form">
+      <div class="hs3d-h3row"><h3>${this.t("free_wall")}</h3>${this.fixButton("wall", w.id)}</div>
+      <div class="hs3d-form">
         ${this.len(this.t("x"), mid[0], (v) => moveTo(0, v))} ${this.len(this.t("z"), mid[1], (v) => moveTo(1, v))}
-        <p class="fp3d-sub fp3d-wide">${this.t("wall_pos_hint")}</p>
+        <p class="hs3d-sub hs3d-wide">${this.t("wall_pos_hint")}</p>
         ${this.len(this.t("wall_length"), length, setLength, 0.01, 0.1)}
         ${this.len(this.t("wall_thickness"), w.thickness ?? this._doc.settings.wall_interior, (v) => this.updateFreeWall({ thickness: Math.min(1, Math.max(0.02, v)) }), 0.01, 0.02)}
         ${slope
@@ -3058,20 +3129,20 @@ export class Fp3dEditor extends LitElement {
             ${this.len(this.t("wall_slope_end", { n: 2 }), slope[1], (v) => setSlope([slope[0], v]), 0.05, 0.05)}`
           : this.len(this.t("wall_height"), w.height ?? H, (v) => this.updateFreeWall({ height: Math.min(20, Math.max(0.05, v)) }), 0.05, 0.05)}
         ${admin
-          ? html`<button class="fp3d-btn" aria-pressed=${!!slope} title=${this.t("wall_slope_hint")} @click=${() => setSlope(slope ? null : [w.height ?? H, w.height ?? H])}>◢ ${this.t("wall_slope")}</button>`
+          ? html`<button class="hs3d-btn" aria-pressed=${!!slope} title=${this.t("wall_slope_hint")} @click=${() => setSlope(slope ? null : [w.height ?? H, w.height ?? H])}>◢ ${this.t("wall_slope")}</button>`
           : nothing}
       </div>
-      <div class="fp3d-wall-all">
+      <div class="hs3d-wall-all">
         <span>🎨 ${this.t("color")}</span>
         <input type="color" title=${this.t("color")} ?disabled=${!admin} .value=${w.color ?? "#f0ede8"} @change=${(e: Event) => setColour((e.target as HTMLInputElement).value)} />
-        ${admin && w.color ? html`<button class="fp3d-btn" title=${this.t("color_reset")} @click=${() => setColour(null)}>↺</button>` : nothing}
+        ${admin && w.color ? html`<button class="hs3d-btn" title=${this.t("color_reset")} @click=${() => setColour(null)}>↺</button>` : nothing}
       </div>
       ${admin
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteFreeWall()}>${this.t("delete")}</button>
+        ? html`<div class="hs3d-actions">
+            <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteFreeWall()}>${this.t("delete")}</button>
           </div>`
         : nothing}
-      <p class="fp3d-sub">${this.t("free_wall_hint")}</p>
+      <p class="hs3d-sub">${this.t("free_wall_hint")}</p>
     </section>`;
   }
 
@@ -3141,14 +3212,14 @@ export class Fp3dEditor extends LitElement {
     };
     // a round or oval pool is made from its box: its corners are not edited one by one
     if (a.pool_shape) return nothing;
-    return html`<details class="fp3d-points" ?open=${!rect}>
+    return html`<details class="hs3d-points" ?open=${!rect}>
       <summary>${this.t("points")} (${a.points.length})</summary>
       ${a.points.map(
-        (p, i) => html`<div class="fp3d-point">
-          <span class="fp3d-muted">${i + 1}</span>
+        (p, i) => html`<div class="hs3d-point">
+          <span class="hs3d-muted">${i + 1}</span>
           ${this.len(this.t("x"), p[0], (v) => setPoint(i, 0, v))} ${this.len(this.t("z"), p[1], (v) => setPoint(i, 1, v))}
           ${admin
-            ? html`<button class="fp3d-btn" title=${this.t("delete_point")} ?disabled=${a.points.length <= min} @click=${() => dropPoint(i)}>×</button>`
+            ? html`<button class="hs3d-btn" title=${this.t("delete_point")} ?disabled=${a.points.length <= min} @click=${() => dropPoint(i)}>×</button>`
             : nothing}
         </div>`,
       )}
@@ -3200,6 +3271,18 @@ export class Fp3dEditor extends LitElement {
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
+    if(this.heatStudio){
+      if(e.key==="Escape"){
+        this._thermalAction="select";this._thermalDraft=[];this._thermalEnd=null;
+        this._thermalPortOptions=[];this._thermalSelected="";this.thermalDrag=null;this.requestUpdate();
+      }else if(mod && this.isAdmin && !this._doc.settings.lock_plan){
+        const key=e.key.toLowerCase();
+        if(key==="z"||key==="y"){e.preventDefault();if(key==="y"||e.shiftKey)this.redo();else this.undo();}
+      }
+      // Ordinary Delete/duplicate/rotate shortcuts must never edit rooms or furniture in the heat workspace.
+      if(e.key==="Backspace"||e.key==="Delete")e.preventDefault();
+      return;
+    }
     // the wall view has its own keys: Delete there must never reach what is chosen in the plan behind it
     // (it took the whole pool with every pipe); only undo and redo still work from here
     if (this._wallView && !(mod && ["z", "y"].includes(e.key.toLowerCase()))) return;
@@ -3462,7 +3545,7 @@ export class Fp3dEditor extends LitElement {
   private renderRoofFloors() {
     const floors = [...this._doc.floors].sort((a, b) => b.elevation - a.elevation);
     if (floors.length < 2) return nothing;
-    return html`<div class="fp3d-seg fp3d-dev-source">
+    return html`<div class="hs3d-seg hs3d-dev-source">
       ${floors.map((f) => html`<button aria-pressed=${f.id === this._floorId} @click=${() => (this._floorId = f.id)}>${f.name}</button>`)}
     </div>`;
   }
@@ -3589,7 +3672,7 @@ export class Fp3dEditor extends LitElement {
   private renderRoofSections() {
     const roof = this._doc.settings.roof;
     const sections = roof.type === "custom" ? (roof.sections ?? []) : [];
-    return svg`<g class="fp3d-roof-layer">${sections.map((sec, i) => {
+    return svg`<g class="hs3d-roof-layer">${sections.map((sec, i) => {
       const sel = sec.id === this._roofId;
       const fr = sectionFrame(sec);
       const shape = sec.shape === "flat" && sec.points && sec.points.length >= 3 ? sec.points : null;
@@ -3606,22 +3689,22 @@ export class Fp3dEditor extends LitElement {
       const ridge = geom ? svg`${geom.ridges.map(([p, q]) => line(fr.at(p[0], p[1]), fr.at(q[0], q[1])))}` : nothing;
       const [cx, cy] = this.toScreen(fr.at((fr.u0 + fr.u1) / 2, fr.w / 2));
       const label = `${this.roofFixed(sec) ? "🔒 " : ""}${i + 1} · ${sec.dormer ? this.t("roof_dormer") : sec.open ? this.t("roof_open_short") : this.t(`roof_shape_${sec.shape}` as I18nKey)} · ${this.m(ridgeHeight(sec), 1)}`;
-      return svg`<g data-roof=${sec.id} class=${`fp3d-roof-sec${sel ? " fp3d-roof-sel" : ""}`}>
+      return svg`<g data-roof=${sec.id} class=${`hs3d-roof-sec${sel ? " hs3d-roof-sel" : ""}`}>
           <polygon points=${pts.map((p) => p.join(",")).join(" ")} />
-          <g class="fp3d-roof-ridge">${ridge}</g>
+          <g class="hs3d-roof-ridge">${ridge}</g>
           <text x=${cx} y=${cy - 14}>${label}</text>
         </g>
         ${sel && this.isAdmin && !this.roofFixed(sec) && shape
           ? shape.map((p, k) => {
               const [x, y] = this.toScreen(p);
-              return svg`<g class="fp3d-vertex" data-roof-vertex=${`${sec.id}:${k}`}><circle cx=${x} cy=${y} r="16" class="fp3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>`;
+              return svg`<g class="hs3d-vertex" data-roof-vertex=${`${sec.id}:${k}`}><circle cx=${x} cy=${y} r="16" class="hs3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>`;
             })
           : nothing}
         ${sel && this.isAdmin && !this.roofFixed(sec) && !shape
           ? ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).map(([kx, kz]) => {
               // a turned section (#856) shows its corners where they lie after the turn
               const [x, y] = this.toScreen(turnPoint(sectionTurn(sec), [kx ? Math.max(sec.x0, sec.x1) : Math.min(sec.x0, sec.x1), kz ? Math.max(sec.z0, sec.z1) : Math.min(sec.z0, sec.z1)]));
-              return svg`<g class="fp3d-vertex" data-roof-corner=${`${sec.id}:${kx}:${kz}`}><circle cx=${x} cy=${y} r="16" class="fp3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>`;
+              return svg`<g class="hs3d-vertex" data-roof-corner=${`${sec.id}:${kx}:${kz}`}><circle cx=${x} cy=${y} r="16" class="hs3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>`;
             })
           : nothing}`;
     })}</g>`;
@@ -3638,7 +3721,7 @@ export class Fp3dEditor extends LitElement {
     const fields = this._doc.settings.roof.solar ?? [];
     if (!fields.length) return nothing;
     const faces = roofFaces(this._doc);
-    return svg`<g class="fp3d-solar-layer">${fields.map((f) => {
+    return svg`<g class="hs3d-solar-layer">${fields.map((f) => {
       const face = fieldFace(this._doc, f, faces);
       if (!face || (face.wall && face.wall.floorId !== this._floorId)) return nothing;
       const sel = f.id === this._solarId;
@@ -3649,15 +3732,15 @@ export class Fp3dEditor extends LitElement {
         const reach = 0.9 + Math.max(...fieldModules(face, f, true).flatMap((m) => m.corners.map((p) => Math.hypot(p[0] - cx, p[2] - cz)))) * 0.5;
         const [fx, fy] = this.toScreen([cx, cz]);
         const [hx, hy] = this.toScreen([cx + Math.sin(r) * reach, cz - Math.cos(r) * reach]);
-        handle = svg`<g class="fp3d-rotate" data-solar-turn=${f.id}>
+        handle = svg`<g class="hs3d-rotate" data-solar-turn=${f.id}>
           <line x1=${fx} y1=${fy} x2=${hx} y2=${hy} />
-          <circle cx=${hx} cy=${hy} r="16" class="fp3d-hit" />
+          <circle cx=${hx} cy=${hy} r="16" class="hs3d-hit" />
           <circle cx=${hx} cy=${hy} r="8" />
           <path d="M${hx - 4} ${hy - 1}a4 4 0 1 1 2 3.5" />
         </g>`;
       }
       // the selected field also shows its switched-off modules (dashed), so they can be switched on again
-      return svg`<g data-solar=${f.id} class=${`fp3d-solar${sel ? " fp3d-solar-sel" : ""}${sel && this._solarPick ? " fp3d-solar-pick" : ""}`}>${fieldModules(face, f, sel).map(
+      return svg`<g data-solar=${f.id} class=${`hs3d-solar${sel ? " hs3d-solar-sel" : ""}${sel && this._solarPick ? " hs3d-solar-pick" : ""}`}>${fieldModules(face, f, sel).map(
         (m) => {
           // on a wall the modules stand upright: in the plan a strip just outside the wall
           // as deep as the modules stand off the wall (tilted ones further), at least 30 cm to grab
@@ -3669,7 +3752,7 @@ export class Fp3dEditor extends LitElement {
                 return i === 0 ? [q, o] : [o, q];
               })
             : m.corners.map((p) => [p[0], p[2]] as Vec2);
-          return svg`<polygon data-cell=${m.cell} class=${m.skipped ? "fp3d-solar-off" : ""} points=${pts.map((p) => this.toScreen(p).join(",")).join(" ")} />`;
+          return svg`<polygon data-cell=${m.cell} class=${m.skipped ? "hs3d-solar-off" : ""} points=${pts.map((p) => this.toScreen(p).join(",")).join(" ")} />`;
         },
       )}</g>${handle}`;
     })}</g>`;
@@ -3680,11 +3763,11 @@ export class Fp3dEditor extends LitElement {
     const windows = this._doc.settings.roof.windows ?? [];
     if (!windows.length) return nothing;
     const faces = new Map(roofFaces(this._doc).map((f) => [f.key, f]));
-    return svg`<g class="fp3d-roofwin-layer">${windows.map((w) => {
+    return svg`<g class="hs3d-roofwin-layer">${windows.map((w) => {
       const face = faces.get(w.face);
       const c = face ? windowCorners(face, w) : null;
       if (!c) return nothing;
-      return svg`<g data-roofwin=${w.id} class=${`fp3d-roofwin${w.id === this._roofWinId ? " fp3d-roofwin-sel" : ""}`}><polygon points=${c.map((p) => this.toScreen([p[0], p[2]]).join(",")).join(" ")} /></g>`;
+      return svg`<g data-roofwin=${w.id} class=${`hs3d-roofwin${w.id === this._roofWinId ? " hs3d-roofwin-sel" : ""}`}><polygon points=${c.map((p) => this.toScreen([p[0], p[2]]).join(",")).join(" ")} /></g>`;
     })}</g>`;
   }
 
@@ -3723,13 +3806,13 @@ export class Fp3dEditor extends LitElement {
     const faces = new Map(roofFaces(this._doc).map((f) => [f.key, f]));
     return html`<section>
       <h3>🪟 ${this.t("roof_windows")}</h3>
-      <p class="fp3d-sub">${this.t(faces.size ? "roof_windows_hint" : "solar_no_roof")}</p>
+      <p class="hs3d-sub">${this.t(faces.size ? "roof_windows_hint" : "solar_no_roof")}</p>
       ${windows.length
-        ? html`<div class="fp3d-room-list">
+        ? html`<div class="hs3d-room-list">
             ${windows.map((w, i) => {
               const face = faces.get(w.face);
-              return html`<div class="fp3d-row">
-                <button class="fp3d-dev-name" @click=${() => {
+              return html`<div class="hs3d-row">
+                <button class="hs3d-dev-name" @click=${() => {
                   this._roofWinId = w.id;
                   this._roofId = null;
                 }}>
@@ -3739,7 +3822,7 @@ export class Fp3dEditor extends LitElement {
             })}
           </div>`
         : nothing}
-      <div class="fp3d-actions"><button class="fp3d-btn" ?disabled=${!this.isAdmin || !faces.size} @click=${() => this.addRoofWindow()}>+ ${this.t("roof_window")}</button></div>
+      <div class="hs3d-actions"><button class="hs3d-btn" ?disabled=${!this.isAdmin || !faces.size} @click=${() => this.addRoofWindow()}>+ ${this.t("roof_window")}</button></div>
     </section>`;
   }
 
@@ -3750,18 +3833,18 @@ export class Fp3dEditor extends LitElement {
     const index = (this._doc.settings.roof.windows ?? []).findIndex((x) => x.id === w.id) + 1;
     const covers = this.entityOptions((id) => id.startsWith("cover."));
     const contacts = this.entityOptions((id) => binaryish(id) || numberish(id));
-    return html`<button class="fp3d-btn fp3d-back" @click=${() => (this._roofWinId = null)}>‹ ${this.t("roof_sections")}</button>
+    return html`<button class="hs3d-btn hs3d-back" @click=${() => (this._roofWinId = null)}>‹ ${this.t("roof_sections")}</button>
       <section>
-        <div class="fp3d-h3row">
+        <div class="hs3d-h3row">
           <h3>🪟 ${this.t("roof_window")} ${index}</h3>
           ${admin
-            ? html`<button class="fp3d-btn fp3d-fix" aria-pressed=${!!w.locked} title=${this.t("fix_hint")} @click=${() => set({ locked: !w.locked })}>
+            ? html`<button class="hs3d-btn hs3d-fix" aria-pressed=${!!w.locked} title=${this.t("fix_hint")} @click=${() => set({ locked: !w.locked })}>
                 ${w.locked ? `🔒 ${this.t("unfix")}` : `🔓 ${this.t("fix")}`}
               </button>`
             : nothing}
         </div>
-        <div class="fp3d-form">
-          <label class="fp3d-field fp3d-wide"
+        <div class="hs3d-form">
+          <label class="hs3d-field hs3d-wide"
             >${this.t("solar_face")}
             <select ?disabled=${!admin} @change=${(e: Event) => {
               const next = faces.find((x) => x.key === (e.target as HTMLSelectElement).value);
@@ -3778,19 +3861,19 @@ export class Fp3dEditor extends LitElement {
           ${this.entitySelect(this.t("contact_entity"), w.contact ?? null, undefined, contacts, (v) => set({ contact: v === "none" ? null : v }))}
           ${this.entitySelect(this.t("roof_window_tilt"), w.tilt ?? null, undefined, contacts, (v) => set({ tilt: v === "none" ? null : v }))}
           ${this.entitySelect(this.t("roof_window_motor"), w.window ?? null, undefined, covers, (v) => set({ window: v === "none" ? null : v }))}
-          <label class="fp3d-field fp3d-wide"
+          <label class="hs3d-field hs3d-wide"
             >${this.t("roof_window_name")}
             <input .value=${w.name ?? ""} ?disabled=${!admin} maxlength="64" @change=${(e: Event) => set({ name: (e.target as HTMLInputElement).value.trim() || null })}
           /></label>
         </div>
-        <label class="fp3d-check"
+        <label class="hs3d-check"
           ><input type="checkbox" ?disabled=${!admin} .checked=${!!w.float} @change=${(e: Event) => set({ float: (e.target as HTMLInputElement).checked || undefined })} />
           ${this.t("roof_window_float")}</label
         >
-        <p class="fp3d-sub">${this.t("roof_window_float_hint")}</p>
-        <p class="fp3d-sub">${this.t("roof_window_motor_hint")}</p>
-        <p class="fp3d-sub">${this.t("roof_window_hint")}</p>
-        ${admin ? html`<div class="fp3d-actions"><button class="fp3d-btn fp3d-danger" @click=${() => this.deleteRoofWindow()}>${this.t("delete")}</button></div>` : nothing}
+        <p class="hs3d-sub">${this.t("roof_window_float_hint")}</p>
+        <p class="hs3d-sub">${this.t("roof_window_motor_hint")}</p>
+        <p class="hs3d-sub">${this.t("roof_window_hint")}</p>
+        ${admin ? html`<div class="hs3d-actions"><button class="hs3d-btn hs3d-danger" @click=${() => this.deleteRoofWindow()}>${this.t("delete")}</button></div>` : nothing}
       </section>`;
   }
 
@@ -3867,9 +3950,9 @@ export class Fp3dEditor extends LitElement {
     const cables = this._doc.settings.roof.cables ?? [];
     const sel = this._cableId;
     const keys = [...new Set(all.map((x) => x.key!))];
-    return svg`<g class="fp3d-cable-layer">${keys.map((key) => {
+    return svg`<g class="hs3d-cable-layer">${keys.map((key) => {
       const laid = cables.find((c) => c.id === key);
-      const cls = `fp3d-cable fp3d-cable-${key.split(":")[0]}${laid ? " fp3d-cable-laid" : ""}${key === sel ? " fp3d-cable-sel" : ""}`;
+      const cls = `hs3d-cable hs3d-cable-${key.split(":")[0]}${laid ? " hs3d-cable-laid" : ""}${key === sel ? " hs3d-cable-sel" : ""}`;
       const mine = all.filter((x) => x.key === key);
       const lines = segs
         .filter((x) => x.key === key)
@@ -3878,15 +3961,15 @@ export class Fp3dEditor extends LitElement {
           const b = this.toScreen([x.b[0], x.b[2]]);
           return svg`<line x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]} />`;
         });
-      if (!(laid && key === sel && laid.floor_id === this._floorId && !laid.locked)) return lines.length ? svg`<g class=${cls} data-cable=${key}><g class="fp3d-cable-hit">${lines}</g>${lines}</g>` : nothing;
+      if (!(laid && key === sel && laid.floor_id === this._floorId && !laid.locked)) return lines.length ? svg`<g class=${cls} data-cable=${key}><g class="hs3d-cable-hit">${lines}</g>${lines}</g>` : nothing;
       // the picked laid cable: its points to drag; every piece from device to device takes new points
       const first = mine[0];
       const last = mine[mine.length - 1];
       const chain = [this.toScreen([first.a[0], first.a[2]]), ...laid.points.map((p) => this.toScreen(p)), this.toScreen([last.b[0], last.b[2]])];
-      const pieces = chain.slice(0, -1).map((p, i) => svg`<line class="fp3d-cable-piece" data-cable-line=${key} data-cable-seg=${i} x1=${p[0]} y1=${p[1]} x2=${chain[i + 1][0]} y2=${chain[i + 1][1]} />`);
+      const pieces = chain.slice(0, -1).map((p, i) => svg`<line class="hs3d-cable-piece" data-cable-line=${key} data-cable-seg=${i} x1=${p[0]} y1=${p[1]} x2=${chain[i + 1][0]} y2=${chain[i + 1][1]} />`);
       const handles = laid.points.map((p, i) => {
         const q = this.toScreen(p);
-        return svg`<g class="fp3d-vertex" data-cable-pt=${`${key}:${i}`}><circle cx=${q[0]} cy=${q[1]} r="16" class="fp3d-hit" /><circle cx=${q[0]} cy=${q[1]} r="6" /></g>`;
+        return svg`<g class="hs3d-vertex" data-cable-pt=${`${key}:${i}`}><circle cx=${q[0]} cy=${q[1]} r="16" class="hs3d-hit" /><circle cx=${q[0]} cy=${q[1]} r="6" /></g>`;
       });
       return svg`<g class=${cls} data-cable=${key}>${lines}${pieces}${handles}</g>`;
     })}</g>`;
@@ -3901,12 +3984,12 @@ export class Fp3dEditor extends LitElement {
     const sel = this._cableId ? cables.find((c) => c.id === this._cableId) : undefined;
     return html`<section>
       <h3>〰 ${this.t("cables_title")}</h3>
-      <p class="fp3d-sub">${this.t("cables_hint")}</p>
-      <div class="fp3d-room-list">
+      <p class="hs3d-sub">${this.t("cables_hint")}</p>
+      <div class="hs3d-room-list">
         ${keys.map(
-          (key) => html`<div class="fp3d-row">
+          (key) => html`<div class="hs3d-row">
             <button
-              class="fp3d-dev-name ${key === this._cableId ? "fp3d-sel" : ""}"
+              class="hs3d-dev-name ${key === this._cableId ? "hs3d-sel" : ""}"
               @click=${() => {
                 this._cableId = key === this._cableId ? null : key;
                 // a laid cable lives on its floor: the plan goes there so its points can be dragged
@@ -3914,31 +3997,31 @@ export class Fp3dEditor extends LitElement {
                 if (this._cableId && laid && this._doc.floors.some((f) => f.id === laid.floor_id)) this._floorId = laid.floor_id;
               }}
             >
-              <span>${this.cableLabel(key)}${cables.some((c) => c.id === key) ? html` <em class="fp3d-sub">· ${this.t("cable_laid")}</em>` : nothing}</span>
+              <span>${this.cableLabel(key)}${cables.some((c) => c.id === key) ? html` <em class="hs3d-sub">· ${this.t("cable_laid")}</em>` : nothing}</span>
             </button>
           </div>`,
         )}
       </div>
       ${this._cableId
-        ? html`<div class="fp3d-actions">
+        ? html`<div class="hs3d-actions">
               ${sel
-                ? html`<button class="fp3d-btn fp3d-fix" aria-pressed=${!!sel.locked} title=${this.t("fix_hint")} ?disabled=${!admin} @click=${() => this.change((d) => {
+                ? html`<button class="hs3d-btn hs3d-fix" aria-pressed=${!!sel.locked} title=${this.t("fix_hint")} ?disabled=${!admin} @click=${() => this.change((d) => {
                       const c = d.settings.roof.cables?.find((x) => x.id === sel.id);
                       if (c) c.locked = !c.locked;
                     })}>
                       ${sel.locked ? `🔒 ${this.t("unfix")}` : `🔓 ${this.t("fix")}`}
                     </button>
-                    <button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.change((d) => (d.settings.roof.cables = (d.settings.roof.cables ?? []).filter((c) => c.id !== this._cableId)))}>${this.t("cable_auto")}</button>`
-                : html`<button class="fp3d-btn fp3d-primary" ?disabled=${!admin || !this._floorId} @click=${() => this.layCable(this._cableId!)}>${this.t("cable_lay")}</button>`}
+                    <button class="hs3d-btn" ?disabled=${!admin} @click=${() => this.change((d) => (d.settings.roof.cables = (d.settings.roof.cables ?? []).filter((c) => c.id !== this._cableId)))}>${this.t("cable_auto")}</button>`
+                : html`<button class="hs3d-btn hs3d-primary" ?disabled=${!admin || !this._floorId} @click=${() => this.layCable(this._cableId!)}>${this.t("cable_lay")}</button>`}
             </div>
             ${sel
-              ? html`<div class="fp3d-form">
+              ? html`<div class="hs3d-form">
                     ${this.len(this.t("cable_height"), sel.height, (v) => this.change((d) => {
                       const c = d.settings.roof.cables?.find((x) => x.id === sel.id);
                       if (c) c.height = Math.min(30, Math.max(0, round(v)));
                     }), 0.05, 0)}
                   </div>
-                  <p class="fp3d-sub">${sel.floor_id === this._floorId ? this.t("cable_points_hint") : this.t("cable_other_floor", { floor: this._doc.floors.find((f) => f.id === sel.floor_id)?.name ?? "" })}</p>`
+                  <p class="hs3d-sub">${sel.floor_id === this._floorId ? this.t("cable_points_hint") : this.t("cable_other_floor", { floor: this._doc.floors.find((f) => f.id === sel.floor_id)?.name ?? "" })}</p>`
               : nothing}`
         : nothing}
     </section>`;
@@ -3950,12 +4033,12 @@ export class Fp3dEditor extends LitElement {
     const icons: Record<string, string> = { inverter: "⚡", home_battery: "🔋", wallbox: "🔌", meter: "📟", grid_point: "🏁" };
     const h = this._doc.settings.roof.hologram;
     const holoPt = hasFeature("energy_pro") && h?.place === "free" && Number.isFinite(h.x) && Number.isFinite(h.z) ? this.toScreen([h.x!, h.z!]) : null;
-    return svg`<g class="fp3d-energy-markers">${
+    return svg`<g class="hs3d-energy-markers">${
       holoPt
-        ? svg`<g data-holo-pt="1" class="fp3d-energy-marker fp3d-holo-pt">
+        ? svg`<g data-holo-pt="1" class="hs3d-energy-marker hs3d-holo-pt">
           <circle cx=${holoPt[0]} cy=${holoPt[1]} r="17" />
-          <text x=${holoPt[0]} y=${holoPt[1] + 6} class="fp3d-energy-icon">◈</text>
-          <text x=${holoPt[0]} y=${holoPt[1] + 32} class="fp3d-energy-name">${this.t("holo_settings")}</text>
+          <text x=${holoPt[0]} y=${holoPt[1] + 6} class="hs3d-energy-icon">◈</text>
+          <text x=${holoPt[0]} y=${holoPt[1] + 32} class="hs3d-energy-name">${this.t("holo_settings")}</text>
           <title>${this.t("holo_place_free")}</title>
         </g>`
         : nothing
@@ -3964,10 +4047,10 @@ export class Fp3dEditor extends LitElement {
       .map((m) => {
         const [x, y] = this.toScreen([m.x, m.z]);
         const sel = m.id === this._furnitureId;
-        return svg`<g data-energy-device=${m.id} class=${`fp3d-energy-marker${sel ? " fp3d-energy-marker-sel" : ""}`}>
+        return svg`<g data-energy-device=${m.id} class=${`hs3d-energy-marker${sel ? " hs3d-energy-marker-sel" : ""}`}>
           <circle cx=${x} cy=${y} r="17" />
-          <text x=${x} y=${y + 6} class="fp3d-energy-icon">${icons[m.type] ?? "⚡"}</text>
-          ${sel ? svg`<text x=${x} y=${y + 32} class="fp3d-energy-name">${this.t(`furn_${m.type}` as I18nKey)}</text>` : nothing}
+          <text x=${x} y=${y + 6} class="hs3d-energy-icon">${icons[m.type] ?? "⚡"}</text>
+          ${sel ? svg`<text x=${x} y=${y + 32} class="hs3d-energy-name">${this.t(`furn_${m.type}` as I18nKey)}</text>` : nothing}
           <title>${this.t(`furn_${m.type}` as I18nKey)}</title>
         </g>`;
       })}</g>`;
@@ -4113,15 +4196,15 @@ export class Fp3dEditor extends LitElement {
     return html`<section>
       ${this.renderRoofFloors()}
       <h3>☀ ${this.t("solar_fields")}</h3>
-      <p class="fp3d-sub">${this.t(roofList.length ? "solar_hint" : "solar_no_roof")}</p>
+      <p class="hs3d-sub">${this.t(roofList.length ? "solar_hint" : "solar_no_roof")}</p>
       ${fields.length
-        ? html`<div class="fp3d-room-list">
+        ? html`<div class="hs3d-room-list">
             ${fields.map((f, i) => {
               const face = faces.get(f.id);
               const n = face ? fieldModules(face, f).length : 0;
-              return html`<div class="fp3d-row">
+              return html`<div class="hs3d-row">
                 <button
-                  class="fp3d-dev-name"
+                  class="hs3d-dev-name"
                   @click=${() => this.selectSolar(f.id)}
                 >
                   <span>${f.name || `${this.t("solar_field")} ${i + 1}`} · ${face ? this.faceLabel(face) : this.t("solar_face_gone")} · ${this.t("solar_summary", { n, kwp: formatNumber(this.hass, (n * (f.wp ?? 400)) / 1000, 1) })}</span>
@@ -4130,19 +4213,19 @@ export class Fp3dEditor extends LitElement {
             })}
           </div>`
         : nothing}
-      <div class="fp3d-actions">
-        <button class="fp3d-btn fp3d-primary" ?disabled=${!admin || !roofList.length} @click=${() => this.addSolarField()}>+ ${this.t("solar_add")}</button>
-        <button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.addGroundField()}>+ ${this.t("solar_add_ground")}</button>
-        <button class="fp3d-btn" ?disabled=${!admin || !this._floorId} @click=${() => this.addWallField()}>+ ${this.t("solar_add_wall")}</button>
+      <div class="hs3d-actions">
+        <button class="hs3d-btn hs3d-primary" ?disabled=${!admin || !roofList.length} @click=${() => this.addSolarField()}>+ ${this.t("solar_add")}</button>
+        <button class="hs3d-btn" ?disabled=${!admin} @click=${() => this.addGroundField()}>+ ${this.t("solar_add_ground")}</button>
+        <button class="hs3d-btn" ?disabled=${!admin || !this._floorId} @click=${() => this.addWallField()}>+ ${this.t("solar_add_wall")}</button>
       </div>
       ${(this._doc.settings.roof.strings ?? []).length
-        ? html`<h4 class="fp3d-lib-head">${this.t("solar_strings")}</h4>
+        ? html`<h4 class="hs3d-lib-head">${this.t("solar_strings")}</h4>
             ${(this._doc.settings.roof.strings ?? []).map((st) => {
               const own = fields.filter((f) => f.string === st.id);
               const counts = own.map((f) => (faces.get(f.id) ? fieldModules(faces.get(f.id)!, f).length : 0));
               const n = counts.reduce((a, b) => a + b, 0);
               const kwp = own.reduce((a, f, k) => a + (counts[k] * (f.wp ?? 400)) / 1000, 0);
-              return html`<p class="fp3d-sub">🔗 <b>${st.name}</b> · ${this.t("solar_string_sum", { fields: own.length, n, kwp: formatNumber(this.hass, kwp, 1) })}</p>`;
+              return html`<p class="hs3d-sub">🔗 <b>${st.name}</b> · ${this.t("solar_string_sum", { fields: own.length, n, kwp: formatNumber(this.hass, kwp, 1) })}</p>`;
             })}`
         : nothing}
     </section>`;
@@ -4160,19 +4243,19 @@ export class Fp3dEditor extends LitElement {
     const power = this.entityOptions((id) => this.isPowerSensor(id));
     const set = (patch: Partial<SolarField>) => this.updateSolar(patch);
     const index = (this._doc.settings.roof.solar ?? []).findIndex((x) => x.id === f.id) + 1;
-    return html`<button class="fp3d-btn fp3d-back" @click=${() => (this._solarId = null)}>‹ ${this.t("solar_fields")}</button>
+    return html`<button class="hs3d-btn hs3d-back" @click=${() => (this._solarId = null)}>‹ ${this.t("solar_fields")}</button>
       <section>
         ${this.renderRoofFloors()}
-        <div class="fp3d-h3row">
+        <div class="hs3d-h3row">
           <h3>☀ ${f.name || `${this.t("solar_field")} ${index}`}</h3>
           ${admin
-            ? html`<button class="fp3d-btn fp3d-fix" aria-pressed=${!!f.locked} title=${this.t("fix_hint")} @click=${() => this.updateSolar({ locked: !f.locked })}>
+            ? html`<button class="hs3d-btn hs3d-fix" aria-pressed=${!!f.locked} title=${this.t("fix_hint")} @click=${() => this.updateSolar({ locked: !f.locked })}>
                 ${f.locked ? `🔒 ${this.t("unfix")}` : `🔓 ${this.t("fix")}`}
               </button>`
             : nothing}
         </div>
-        <div class="fp3d-form">
-          <label class="fp3d-field fp3d-wide"
+        <div class="hs3d-form">
+          <label class="hs3d-field hs3d-wide"
             >${this.t("solar_name")}
             <input
               type="text"
@@ -4181,7 +4264,7 @@ export class Fp3dEditor extends LitElement {
               placeholder=${this.t("solar_name_hint")}
               @change=${(e: Event) => set({ name: (e.target as HTMLInputElement).value.trim() || null })}
           /></label>
-          <label class="fp3d-field fp3d-wide"
+          <label class="hs3d-field hs3d-wide"
             >${this.t("solar_face")}
             <select
               ?disabled=${!admin}
@@ -4207,7 +4290,7 @@ export class Fp3dEditor extends LitElement {
             // rows of their own length keep their counts; new rows take the last row's
             set(f.layout?.length ? { layout: Array.from({ length: rows }, (_, i) => f.layout![i] ?? f.layout![f.layout!.length - 1]), rows } : { rows });
           }, 1, 1)}
-          <label class="fp3d-field"
+          <label class="hs3d-field"
             >${this.t("solar_cols")}
             <input
               type="text"
@@ -4224,62 +4307,62 @@ export class Fp3dEditor extends LitElement {
               }}
           /></label>
         </div>
-        <p class="fp3d-sub">
+        <p class="hs3d-sub">
           ${face && !face.unbounded ? html`${this.t("solar_face_size", { w: formatNumber(this.hass, face.lu, 1), h: formatNumber(this.hass, face.ls, 1) })} · ` : nothing}${this.t("solar_cols_hint")}
         </p>
         ${f.layout?.length && new Set(f.layout).size > 1
-          ? html`<div class="fp3d-seg fp3d-dev-source">
+          ? html`<div class="hs3d-seg hs3d-dev-source">
               ${(["left", "center", "right"] as const).map((a) => html`<button aria-pressed=${(f.align ?? "left") === a} ?disabled=${!admin} @click=${() => set({ align: a })}>${this.t(`solar_align_${a}` as I18nKey)}</button>`)}
             </div>`
           : nothing}
-        <div class="fp3d-seg fp3d-dev-source">
+        <div class="hs3d-seg hs3d-dev-source">
           <button aria-pressed=${f.portrait !== false} ?disabled=${!admin} @click=${() => set({ portrait: true })}>${this.t("solar_portrait")}</button>
           <button aria-pressed=${f.portrait === false} ?disabled=${!admin} @click=${() => set({ portrait: false })}>${this.t("solar_landscape")}</button>
         </div>
-        <div class="fp3d-seg fp3d-dev-source">
+        <div class="hs3d-seg hs3d-dev-source">
           <button aria-pressed=${f.look !== "blue"} ?disabled=${!admin} @click=${() => set({ look: "black" })}>${this.t("solar_look_black")}</button>
           <button aria-pressed=${f.look === "blue"} ?disabled=${!admin} @click=${() => set({ look: "blue" })}>${this.t("solar_look_blue")}</button>
         </div>
-        <div class="fp3d-form">
+        <div class="hs3d-form">
           ${this.len(this.t("solar_module_w"), f.module_w ?? 1.13, (v) => set({ module_w: Math.max(0.3, Math.min(3, round(v))) }), 0.01, 0.3)}
           ${this.len(this.t("solar_module_h"), f.module_h ?? 1.72, (v) => set({ module_h: Math.max(0.3, Math.min(3, round(v))) }), 0.01, 0.3)}
           ${this.num(this.t("solar_wp"), f.wp ?? 400, (v) => set({ wp: Math.max(50, Math.min(1500, Math.round(v))) }), 5, 50)}
         </div>
-        <div class="fp3d-actions">
-          <button class="fp3d-btn" aria-pressed=${this._solarPick} ?disabled=${!admin} @click=${() => (this._solarPick = !this._solarPick)}>${this._solarPick ? "✓ " : ""}${this.t("solar_pick")}</button>
-          ${f.skip?.length ? html`<button class="fp3d-btn" ?disabled=${!admin} @click=${() => set({ skip: null })}>${this.t("solar_pick_all")}</button>` : nothing}
+        <div class="hs3d-actions">
+          <button class="hs3d-btn" aria-pressed=${this._solarPick} ?disabled=${!admin} @click=${() => (this._solarPick = !this._solarPick)}>${this._solarPick ? "✓ " : ""}${this.t("solar_pick")}</button>
+          ${f.skip?.length ? html`<button class="hs3d-btn" ?disabled=${!admin} @click=${() => set({ skip: null })}>${this.t("solar_pick_all")}</button>` : nothing}
         </div>
-        ${this._solarPick ? html`<p class="fp3d-sub">${this.t("solar_pick_hint")}</p>` : nothing}
-        <div class="fp3d-form">
+        ${this._solarPick ? html`<p class="hs3d-sub">${this.t("solar_pick_hint")}</p>` : nothing}
+        <div class="hs3d-form">
           ${ground
             ? html`${this.len(this.t("solar_base"), f.base ?? 0, (v) => set({ base: v > 0.001 ? Math.min(60, round(v)) : null }), 0.05, 0)}
                 ${this.num(this.t("solar_rotation"), f.rotation ?? 0, (v) => set(turnGroundField(this._doc, f, v)), 5)}
-                <div class="fp3d-actions">
-                  <button class="fp3d-chip" ?disabled=${!admin} @click=${() => set(turnGroundField(this._doc, f, (f.rotation ?? 0) - 15))}>↺ 15°</button>
-                  <button class="fp3d-chip" ?disabled=${!admin} @click=${() => set(turnGroundField(this._doc, f, (f.rotation ?? 0) + 15))}>↻ 15°</button>
+                <div class="hs3d-actions">
+                  <button class="hs3d-chip" ?disabled=${!admin} @click=${() => set(turnGroundField(this._doc, f, (f.rotation ?? 0) - 15))}>↺ 15°</button>
+                  <button class="hs3d-chip" ?disabled=${!admin} @click=${() => set(turnGroundField(this._doc, f, (f.rotation ?? 0) + 15))}>↻ 15°</button>
                 </div>`
             : html`${this.len(this.t("solar_u"), f.u, (v) => set({ u: round(v) }), 0.05)} ${this.num(this.t(face?.wall ? "solar_v_wall" : "solar_v"), f.v, (v) => set({ v: round(v) }), 0.05)}`}
           ${face?.wall
             ? html`${this.num(this.t("solar_tilt_wall"), f.tilt ?? 0, (v) => set({ tilt: Math.max(0, Math.min(90, Math.round(v))) }), 5, 0)}
-                <label class="fp3d-check fp3d-wide"
+                <label class="hs3d-check hs3d-wide"
                   ><input type="checkbox" ?disabled=${!admin} .checked=${!!f.flip} @change=${(e: Event) => set({ flip: (e.target as HTMLInputElement).checked })} />
                   ${this.t("solar_flip_wall")}</label
                 >`
             : nothing}
           ${face?.flat
             ? html`${this.num(this.t("solar_tilt"), f.tilt ?? 15, (v) => set({ tilt: Math.max(0, Math.min(45, Math.round(v))) }), 1, 0)}
-                <label class="fp3d-check fp3d-wide"
+                <label class="hs3d-check hs3d-wide"
                   ><input type="checkbox" ?disabled=${!admin} .checked=${!!f.flip} @change=${(e: Event) => set({ flip: (e.target as HTMLInputElement).checked })} />
                   ${this.t("solar_flip")}</label
                 >`
             : nothing}
         </div>
-        <p class="fp3d-sub">
+        <p class="hs3d-sub">
           ${this.t("solar_summary", { n, kwp: formatNumber(this.hass, (n * (f.wp ?? 400)) / 1000, 1) })}${n < total ? html` · <b>${this.t("solar_partial", { n, total })}</b>` : nothing}
         </p>
-        <h4 class="fp3d-lib-head">🔗 ${this.t("solar_string")}</h4>
-        <div class="fp3d-form">
-          <label class="fp3d-field fp3d-wide"
+        <h4 class="hs3d-lib-head">🔗 ${this.t("solar_string")}</h4>
+        <div class="hs3d-form">
+          <label class="hs3d-field hs3d-wide"
             >${this.t("solar_string")}
             <select ?disabled=${!admin} @change=${(e: Event) => {
               const v = (e.target as HTMLSelectElement).value;
@@ -4305,12 +4388,12 @@ export class Fp3dEditor extends LitElement {
                   return { id: m.id, label: `${own || `${this.t(`furn_${type}`)} ${i + 1}`} · ${fl.name}` };
                 });
             const inverters = [...named("inverter"), ...named("home_battery")];
-            return html`<label class="fp3d-field fp3d-wide"
+            return html`<label class="hs3d-field hs3d-wide"
                 >${this.t("solar_string_name")}
                 <input type="text" ?disabled=${!admin} .value=${st.name} @change=${(e: Event) => this.updateSolarString({ name: (e.target as HTMLInputElement).value.trim() || st.name })}
               /></label>
               ${this.entitySelect(this.t("solar_string_entity"), st.entity ?? null, undefined, power, (v) => this.updateSolarString({ entity: v === "none" ? null : v }))}
-              <label class="fp3d-field fp3d-wide"
+              <label class="hs3d-field hs3d-wide"
                 >${this.t("solar_string_inverter")}
                 <select ?disabled=${!admin} @change=${(e: Event) => this.updateSolarString({ inverter: (e.target as HTMLSelectElement).value || null })}>
                   <option value="" ?selected=${!st.inverter}>${this.t(inverters.length ? "solar_string_inverter_none" : "solar_string_inverter_missing")}</option>
@@ -4319,12 +4402,12 @@ export class Fp3dEditor extends LitElement {
               >`;
           })()}
         </div>
-        <p class="fp3d-sub">${this.t("solar_string_hint")}</p>
-        <p class="fp3d-sub">${this.t("solar_form_hint")}</p>
+        <p class="hs3d-sub">${this.t("solar_string_hint")}</p>
+        <p class="hs3d-sub">${this.t("solar_form_hint")}</p>
         ${admin
-          ? html`<div class="fp3d-actions">
-              <button class="fp3d-btn" ?disabled=${!face} @click=${() => face && set({ ...proposeField(face, f.id), portrait: f.portrait })}>${this.t("solar_fit")}</button>
-              <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteSolar()}>${this.t("delete")}</button>
+          ? html`<div class="hs3d-actions">
+              <button class="hs3d-btn" ?disabled=${!face} @click=${() => face && set({ ...proposeField(face, f.id), portrait: f.portrait })}>${this.t("solar_fit")}</button>
+              <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteSolar()}>${this.t("delete")}</button>
             </div>`
           : nothing}
       </section>`;
@@ -4343,21 +4426,21 @@ export class Fp3dEditor extends LitElement {
     <section>
       ${this.renderRoofFloors()}
       <h3>${this.t("roof_sections")}</h3>
-      <p class="fp3d-sub">${this.t("roof_sections_hint")}</p>
+      <p class="hs3d-sub">${this.t("roof_sections_hint")}</p>
       ${roof.type !== "custom"
-        ? html`<div class="fp3d-actions"><button class="fp3d-btn fp3d-primary" ?disabled=${!admin} @click=${() => this.useRoofSections()}>${this.t("roof_sections_start")}</button></div>`
-        : html`<div class="fp3d-room-list">
+        ? html`<div class="hs3d-actions"><button class="hs3d-btn hs3d-primary" ?disabled=${!admin} @click=${() => this.useRoofSections()}>${this.t("roof_sections_start")}</button></div>`
+        : html`<div class="hs3d-room-list">
               ${sections.map(
-                (x, i) => html`<div class="fp3d-row">
-                  <button class="fp3d-dev-name" @click=${() => (this._roofId = x.id)}>
+                (x, i) => html`<div class="hs3d-row">
+                  <button class="hs3d-dev-name" @click=${() => (this._roofId = x.id)}>
                     <span>${i + 1} · ${x.dormer ? this.t("roof_dormer") : this.t(`roof_shape_${x.shape}` as I18nKey)} · ${this.m(Math.abs(x.x1 - x.x0), 1)} × ${this.m(Math.abs(x.z1 - x.z0), 1)} · ${this.t("roof_ridge_height")} ${this.m(ridgeHeight(x), 1)}</span>
                   </button>
                 </div>`,
               )}
             </div>
-            <div class="fp3d-actions">
-              <button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.useRoofSections(true)}>${this.t("roof_sections_regen")}</button>
-              <button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.change((doc) => (doc.settings.roof.type = "gable"))}>${this.t("roof_sections_off")}</button>
+            <div class="hs3d-actions">
+              <button class="hs3d-btn" ?disabled=${!admin} @click=${() => this.useRoofSections(true)}>${this.t("roof_sections_regen")}</button>
+              <button class="hs3d-btn" ?disabled=${!admin} @click=${() => this.change((doc) => (doc.settings.roof.type = "gable"))}>${this.t("roof_sections_off")}</button>
             </div>`}
     </section>
     ${this.renderRoofWindowList()}`;
@@ -4369,7 +4452,7 @@ export class Fp3dEditor extends LitElement {
     if (field) return this.renderSolarForm(field);
     const device = this._furnitureId ? this.floor?.furniture.find((x) => x.id === this._furnitureId && (ENERGY_DEVICES as readonly string[]).includes(x.type)) : undefined;
     if (device)
-      return html`<button class="fp3d-btn fp3d-back" @click=${() => this.selectItem("furniture", null)}>‹ ${this.t("tool_energy")}</button>
+      return html`<button class="hs3d-btn hs3d-back" @click=${() => this.selectItem("furniture", null)}>‹ ${this.t("tool_energy")}</button>
         ${this.renderFurnitureForm(device)}`;
     const pro = hasFeature("energy_pro");
     return html`${this.renderEnergyChecklist()}${this.renderSolarList()}${this.renderEnergyDevices()}${this.renderEnergyBalance()}${pro ? this.renderCableSettings() : nothing}${pro ? this.renderHologramSettings() : nothing}${this.renderProCard()}`;
@@ -4401,9 +4484,9 @@ export class Fp3dEditor extends LitElement {
     };
     return html`<section>
       <h3>◈ ${this.t("holo_settings")}</h3>
-      <p class="fp3d-sub">${this.t("holo_settings_hint")}</p>
-      <div class="fp3d-form">
-        <label class="fp3d-field fp3d-wide"
+      <p class="hs3d-sub">${this.t("holo_settings_hint")}</p>
+      <div class="hs3d-form">
+        <label class="hs3d-field hs3d-wide"
           >${this.t("holo_place")}
           <select ?disabled=${!admin} @change=${(e: Event) => ((e.target as HTMLSelectElement).value === "free" ? setFree() : set({ place: "field" }))}>
             <option value="field" ?selected=${!free}>${this.t("holo_place_field")}</option>
@@ -4411,12 +4494,12 @@ export class Fp3dEditor extends LitElement {
           </select>
         </label>
         ${free
-          ? html`<p class="fp3d-sub fp3d-wide">${this.t("holo_free_hint")}</p>
+          ? html`<p class="hs3d-sub hs3d-wide">${this.t("holo_free_hint")}</p>
               ${this.len("X (m)", h.x ?? 0, (v) => set({ x: round(v) }), 0.25)} ${this.len("Z (m)", h.z ?? 0, (v) => set({ z: round(v) }), 0.25)}
               ${this.len(this.t("holo_height"), h.height ?? 3, (v) => set({ height: Math.min(60, Math.max(0, round(v))) }), 0.25, 0)}`
           : !fields.length
-            ? html`<p class="fp3d-sub fp3d-wide">${this.t("holo_no_field")}</p>`
-          : html`<label class="fp3d-field fp3d-wide"
+            ? html`<p class="hs3d-sub hs3d-wide">${this.t("holo_no_field")}</p>`
+          : html`<label class="hs3d-field hs3d-wide"
                 >${this.t("holo_field")}
                 <select ?disabled=${!admin} @change=${(e: Event) => set({ field: (e.target as HTMLSelectElement).value || null })}>
                   <option value="" ?selected=${!h.field}>${this.t("holo_field_auto")}</option>
@@ -4427,19 +4510,19 @@ export class Fp3dEditor extends LitElement {
               ${this.len(this.t("holo_up"), h.up, (v) => set({ up: Math.min(30, Math.max(-30, round(v))) }), 0.25)}`}
         ${this.num(this.t("holo_size"), h.size, (v) => set({ size: Math.min(3, Math.max(0.3, round(v))) }), 0.1, 0.3)}
         ${this.num(this.t("holo_device_min_w"), h.device_min_w ?? 0, (v) => set({ device_min_w: Math.max(0, Math.round(v)) }), 1, 0)}
-        <label class="fp3d-check fp3d-wide" title=${this.t("holo_device_house_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("holo_device_house_hint")}
           ><input type="checkbox" .checked=${h.device_house !== false} ?disabled=${!admin} @change=${(e: Event) => set({ device_house: (e.target as HTMLInputElement).checked ? undefined : false })} />
           ${this.t("holo_device_house")}</label
         >
-        <label class="fp3d-check fp3d-wide" title=${this.t("holo_device_room_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("holo_device_room_hint")}
           ><input type="checkbox" .checked=${!!h.device_room} ?disabled=${!admin} @change=${(e: Event) => set({ device_room: (e.target as HTMLInputElement).checked || undefined })} />
           ${this.t("holo_device_room")}</label
         >
-        <label class="fp3d-check fp3d-wide" title=${this.t("holo_plant_floor_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("holo_plant_floor_hint")}
           ><input type="checkbox" .checked=${!!h.plant_floor} ?disabled=${!admin} @change=${(e: Event) => set({ plant_floor: (e.target as HTMLInputElement).checked || undefined })} />
           ${this.t("holo_plant_floor")}</label
         >
-        <label class="fp3d-check fp3d-wide" title=${this.t("holo_mirror_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("holo_mirror_hint")}
           ><input type="checkbox" .checked=${h.mirror !== false} ?disabled=${!admin} @change=${(e: Event) => set({ mirror: (e.target as HTMLInputElement).checked ? undefined : false })} />
           ${this.t("holo_mirror")}</label
         >
@@ -4500,26 +4583,26 @@ export class Fp3dEditor extends LitElement {
       pro ? { state: "ok", label: this.t("chk_pro_active") } : { state: "opt", label: this.t("chk_pro_get"), href: shopUrl(this.hass?.language) },
     ];
     const done = rows.filter((r) => r.state === "ok").length;
-    return html`<section class="fp3d-checklist">
-      <h3>☑ ${this.t("chk_title")} <span class="fp3d-sub">${done}/${rows.length}</span></h3>
-      <p class="fp3d-sub">${this.t("chk_hint")}</p>
+    return html`<section class="hs3d-checklist">
+      <h3>☑ ${this.t("chk_title")} <span class="hs3d-sub">${done}/${rows.length}</span></h3>
+      <p class="hs3d-sub">${this.t("chk_hint")}</p>
       ${rows.map((r) =>
         r.href
-          ? html`<a class="fp3d-chk fp3d-chk-${r.state}" href=${r.href} target="_blank" rel="noopener"><span>${r.state === "ok" ? "✓" : r.state === "todo" ? "○" : "·"}</span>${r.label}</a>`
-          : html`<button class="fp3d-chk fp3d-chk-${r.state}" ?disabled=${!this.isAdmin && !!r.action && r.state !== "ok"} @click=${r.action}><span>${r.state === "ok" ? "✓" : r.state === "todo" ? "○" : "·"}</span>${r.label}</button>`,
+          ? html`<a class="hs3d-chk hs3d-chk-${r.state}" href=${r.href} target="_blank" rel="noopener"><span>${r.state === "ok" ? "✓" : r.state === "todo" ? "○" : "·"}</span>${r.label}</a>`
+          : html`<button class="hs3d-chk hs3d-chk-${r.state}" ?disabled=${!this.isAdmin && !!r.action && r.state !== "ok"} @click=${r.action}><span>${r.state === "ok" ? "✓" : r.state === "todo" ? "○" : "·"}</span>${r.label}</button>`,
       )}
     </section>`;
   }
 
   /** Where to report a problem and where to propose an idea. */
   private renderHelpLinks() {
-    return html`<section class="fp3d-help">
+    return html`<section class="hs3d-help">
       <h3>${this.t("help_title")}</h3>
-      <p class="fp3d-sub">${this.t("help_hint")}</p>
-      <div class="fp3d-actions">
-        <a class="fp3d-btn" href="https://github.com/Mastershort/neonplan3d/issues/new/choose" target="_blank" rel="noopener">🐞 ${this.t("help_issue")}</a>
-        <a class="fp3d-btn" href="https://github.com/Mastershort/neonplan3d/discussions/categories/ideas" target="_blank" rel="noopener">💡 ${this.t("help_idea")}</a>
-        <a class="fp3d-btn" href="https://discord.gg/SSdVVFsev7" target="_blank" rel="noopener">💬 ${this.t("help_discord")}</a>
+      <p class="hs3d-sub">${this.t("help_hint")}</p>
+      <div class="hs3d-actions">
+        <a class="hs3d-btn" href="https://github.com/Mastershort/neonplan3d/issues/new/choose" target="_blank" rel="noopener">🐞 ${this.t("help_issue")}</a>
+        <a class="hs3d-btn" href="https://github.com/Mastershort/neonplan3d/discussions/categories/ideas" target="_blank" rel="noopener">💡 ${this.t("help_idea")}</a>
+        <a class="hs3d-btn" href="https://discord.gg/SSdVVFsev7" target="_blank" rel="noopener">💬 ${this.t("help_discord")}</a>
       </div>
     </section>`;
   }
@@ -4528,15 +4611,15 @@ export class Fp3dEditor extends LitElement {
   private renderProCard() {
     const lang = this.hass?.language;
     if (hasFeature("energy_pro")) {
-      return html`<section class="fp3d-teaser fp3d-teaser-on">
-        <div class="fp3d-teaser-head"><b>✓ ${this.t("energy_pro_active")}</b></div>
-        <p class="fp3d-sub">${this.t("energy_pro_active_hint")}</p>
-        <div class="fp3d-actions"><a class="fp3d-btn" href=${manualUrl(lang, "energy_pro")} target="_blank" rel="noopener">📖 ${this.t("manual")}</a></div>
+      return html`<section class="hs3d-teaser hs3d-teaser-on">
+        <div class="hs3d-teaser-head"><b>✓ ${this.t("energy_pro_active")}</b></div>
+        <p class="hs3d-sub">${this.t("energy_pro_active_hint")}</p>
+        <div class="hs3d-actions"><a class="hs3d-btn" href=${manualUrl(lang, "energy_pro")} target="_blank" rel="noopener">📖 ${this.t("manual")}</a></div>
       </section>`;
     }
     const picture = new URL("./images/solar-pro.jpg", import.meta.url).href;
-    return html`<section class="fp3d-teaser">
-      <div class="fp3d-teaser-head"><b>⚡ ${this.t("pro_name_energy_pro")}</b><a class="fp3d-btn fp3d-primary" href=${shopUrl(lang)} target="_blank" rel="noopener">${this.t("pro_unlock")}</a></div>
+    return html`<section class="hs3d-teaser">
+      <div class="hs3d-teaser-head"><b>⚡ ${this.t("pro_name_energy_pro")}</b><a class="hs3d-btn hs3d-primary" href=${shopUrl(lang)} target="_blank" rel="noopener">${this.t("pro_unlock")}</a></div>
       <img src=${picture} alt=${this.t("solar_pro_title")} loading="lazy" />
       <ul>
         <li>${this.t("solar_pro_1")}</li>
@@ -4544,8 +4627,8 @@ export class Fp3dEditor extends LitElement {
         <li>${this.t("solar_pro_3")}</li>
         <li>${this.t("solar_pro_4")}</li>
       </ul>
-      <p class="fp3d-sub">${this.t("solar_pro_free")}</p>
-      <div class="fp3d-actions"><a class="fp3d-btn" href=${manualUrl(lang, "energy_pro")} target="_blank" rel="noopener">📖 ${this.t("manual")}</a></div>
+      <p class="hs3d-sub">${this.t("solar_pro_free")}</p>
+      <div class="hs3d-actions"><a class="hs3d-btn" href=${manualUrl(lang, "energy_pro")} target="_blank" rel="noopener">📖 ${this.t("manual")}</a></div>
     </section>`;
   }
 
@@ -4614,13 +4697,13 @@ export class Fp3dEditor extends LitElement {
     const list = this._doc.floors.flatMap((fl) => fl.furniture.filter((m) => (ENERGY_DEVICES as readonly string[]).includes(m.type)).map((m) => ({ fl, m })));
     return html`<section>
       <h3>⚡ ${this.t("energy_devices")}</h3>
-      <p class="fp3d-sub">${this.t("energy_devices_hint")}</p>
+      <p class="hs3d-sub">${this.t("energy_devices_hint")}</p>
       ${list.length
-        ? html`<div class="fp3d-room-list">
+        ? html`<div class="hs3d-room-list">
             ${list.map(
-              ({ fl, m }) => html`<div class="fp3d-row">
+              ({ fl, m }) => html`<div class="hs3d-row">
                 <button
-                  class="fp3d-dev-name"
+                  class="hs3d-dev-name"
                   @click=${() => {
                     this._floorId = fl.id;
                     this._solarId = null;
@@ -4634,10 +4717,10 @@ export class Fp3dEditor extends LitElement {
             )}
           </div>`
         : nothing}
-      <div class="fp3d-actions">
+      <div class="hs3d-actions">
         ${ENERGY_DEVICES.map(
           (type) => html`<button
-            class="fp3d-btn"
+            class="hs3d-btn"
             ?disabled=${!admin || !this.floor}
             @click=${() => {
               this._solarId = null;
@@ -4662,7 +4745,7 @@ export class Fp3dEditor extends LitElement {
     const on = !!e.hub_point;
     const m = on ? e.meter : null;
     const floorName = m ? this._doc.floors.find((f) => f.id === m.floor_id)?.name : null;
-    return html`<label class="fp3d-check fp3d-wide" title=${this.t("energy_hub_point_hint")}
+    return html`<label class="hs3d-check hs3d-wide" title=${this.t("energy_hub_point_hint")}
         ><input
           type="checkbox"
           .checked=${on}
@@ -4677,11 +4760,11 @@ export class Fp3dEditor extends LitElement {
         ${this.t("energy_hub_point")}</label
       >
       ${on
-        ? html`<div class="fp3d-actions">
-              <button class="fp3d-btn ${this._placeHub ? "fp3d-primary" : ""}" ?disabled=${!admin || !this.floor} @click=${() => (this._placeHub = !this._placeHub)}>${this.t("energy_hub_set")}</button>
-              ${m ? html`<button class="fp3d-btn" @click=${() => ((this._floorId = m.floor_id), this.showPoint(m.x, m.z))}>${this.t("energy_hub")}: ${floorName ?? ""}</button>` : nothing}
+        ? html`<div class="hs3d-actions">
+              <button class="hs3d-btn ${this._placeHub ? "hs3d-primary" : ""}" ?disabled=${!admin || !this.floor} @click=${() => (this._placeHub = !this._placeHub)}>${this.t("energy_hub_set")}</button>
+              ${m ? html`<button class="hs3d-btn" @click=${() => ((this._floorId = m.floor_id), this.showPoint(m.x, m.z))}>${this.t("energy_hub")}: ${floorName ?? ""}</button>` : nothing}
             </div>
-            <p class="fp3d-sub">${this.t(this._placeHub ? "energy_hub_tap" : "energy_hub_point_hint")}</p>`
+            <p class="hs3d-sub">${this.t(this._placeHub ? "energy_hub_tap" : "energy_hub_point_hint")}</p>`
         : nothing}`;
   }
 
@@ -4697,20 +4780,20 @@ export class Fp3dEditor extends LitElement {
     const num = (label: string, value: number, apply: (v: number) => void, step = 0.05, min = 0) => this.len(label, value, (v) => apply(Math.max(min, round(v))), step, min);
     const deg = (label: string, value: number, apply: (v: number) => void) => this.num(label, value, (v) => apply(Math.max(0, round(v))), 1, 0);
     const planLocked = !!this._doc.settings.lock_plan;
-    return html`<button class="fp3d-btn fp3d-back" @click=${() => (this._roofId = null)}>‹ ${this.t("roof_sections")}</button>
+    return html`<button class="hs3d-btn hs3d-back" @click=${() => (this._roofId = null)}>‹ ${this.t("roof_sections")}</button>
       <section>
         ${this.renderRoofFloors()}
-        <div class="fp3d-h3row">
+        <div class="hs3d-h3row">
           <h3>${sec.dormer ? this.t("roof_dormer") : this.t("roof_section")} ${n(this._doc.settings.roof.sections ?? [])}</h3>
           ${admin
             ? planLocked
-              ? html`<button class="fp3d-btn fp3d-fix" aria-pressed="true" title=${this.t("lock_plan_hint")} @click=${() => this.toggleLockPlan()}>🔒 ${this.t("plan_locked")}</button>`
-              : html`<button class="fp3d-btn fp3d-fix" aria-pressed=${!!sec.locked} title=${this.t("fix_hint")} @click=${() => set({ locked: !sec.locked })}>
+              ? html`<button class="hs3d-btn hs3d-fix" aria-pressed="true" title=${this.t("lock_plan_hint")} @click=${() => this.toggleLockPlan()}>🔒 ${this.t("plan_locked")}</button>`
+              : html`<button class="hs3d-btn hs3d-fix" aria-pressed=${!!sec.locked} title=${this.t("fix_hint")} @click=${() => set({ locked: !sec.locked })}>
                   ${sec.locked ? `🔒 ${this.t("unfix")}` : `🔓 ${this.t("fix")}`}
                 </button>`
             : nothing}
         </div>
-        <label class="fp3d-field fp3d-wide"
+        <label class="hs3d-field hs3d-wide"
           >${this.t("roof_shape")}
           <select ?disabled=${!admin} @change=${(e: Event) => set({ shape: (e.target as HTMLSelectElement).value as RoofShape })}>
             ${ROOF_SHAPES.map((shape) => html`<option value=${shape} ?selected=${sec.shape === shape}>${this.t(`roof_shape_${shape}` as I18nKey)}</option>`)}
@@ -4718,28 +4801,28 @@ export class Fp3dEditor extends LitElement {
         </label>
         ${flat
           ? nothing
-          : html`<div class="fp3d-seg fp3d-dev-source">
+          : html`<div class="hs3d-seg hs3d-dev-source">
               <button aria-pressed=${sec.axis === "x"} ?disabled=${!admin} @click=${() => set({ axis: "x" })}>${this.t("roof_axis_x")}</button>
               <button aria-pressed=${sec.axis === "z"} ?disabled=${!admin} @click=${() => set({ axis: "z" })}>${this.t("roof_axis_z")}</button>
             </div>`}
         ${sec.points || sec.dormer
           ? nothing
-          : html`<div class="fp3d-form" title=${this.t("roof_turn_hint")}>
+          : html`<div class="hs3d-form" title=${this.t("roof_turn_hint")}>
               ${this.num(`${this.t("roof_turn")} (°)`, sec.rotation ?? 0, (v) => this.turnRoofSection(Math.max(-180, Math.min(180, round(v)))), 1)}
               ${admin && !this.roofFixed(sec)
-                ? html`<div class="fp3d-actions">
-                    <button class="fp3d-btn" @click=${() => this.turnRoofSection(turnBy(sec.rotation ?? 0, -15))}>↺ 15°</button>
-                    <button class="fp3d-btn" @click=${() => this.turnRoofSection(turnBy(sec.rotation ?? 0, 15))}>↻ 15°</button>
+                ? html`<div class="hs3d-actions">
+                    <button class="hs3d-btn" @click=${() => this.turnRoofSection(turnBy(sec.rotation ?? 0, -15))}>↺ 15°</button>
+                    <button class="hs3d-btn" @click=${() => this.turnRoofSection(turnBy(sec.rotation ?? 0, 15))}>↻ 15°</button>
                   </div>`
                 : nothing}
             </div>`}
         ${sec.shape === "gable" || sec.shape === "hip" || sec.shape === "halfhip"
-          ? html`<div class="fp3d-form" title=${this.t("roof_end_hint")}>
+          ? html`<div class="hs3d-form" title=${this.t("roof_end_hint")}>
               ${([0, 1] as const).map((end) => {
                 // the u0 end is the left one (ridge across the plan) or the top one (ridge up and down)
                 const where = this.t(sec.axis === "x" ? (end === 0 ? "roof_side_left" : "roof_side_right") : end === 0 ? "roof_side_top" : "roof_side_bottom");
                 const value = (end === 0 ? sec.end_u0 : sec.end_u1) ?? "";
-                return html`<label class="fp3d-field"
+                return html`<label class="hs3d-field"
                   >${this.t("roof_end")} ${where}
                   <select
                     ?disabled=${!admin}
@@ -4755,11 +4838,11 @@ export class Fp3dEditor extends LitElement {
               })}
             </div>`
           : nothing}
-        <label class="fp3d-check fp3d-wide" title=${this.t("roof_open_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("roof_open_hint")}
           ><input type="checkbox" .checked=${!!sec.open} ?disabled=${!admin} @change=${(e: Event) => set({ open: (e.target as HTMLInputElement).checked })} />
           ${this.t("roof_open")}</label
         >
-        <div class="fp3d-form">
+        <div class="hs3d-form">
           ${flat
             ? num(this.t("roof_height"), sec.eave_a, (v) => set({ eave_a: v, eave_b: v }))
             : html`${num(`${this.t("roof_eave")} ${pent ? "" : sideA}`, sec.eave_a, (v) => set({ eave_a: v }))}
@@ -4770,7 +4853,7 @@ export class Fp3dEditor extends LitElement {
                 ? this.num(this.t("roof_pitch_upper"), mansardUpperPitch(sec), (v) => set({ pitch_upper: Math.min(MANSARD_UPPER_MAX, Math.max(MANSARD_UPPER_MIN, round(v))) }), 1, MANSARD_UPPER_MIN)
                 : nothing}`}
           ${num(this.t("roof_base"), sec.base, (v) => set({ base: v }))}
-          <label class="fp3d-field" title=${this.t("roof_on_floor_hint")}
+          <label class="hs3d-field" title=${this.t("roof_on_floor_hint")}
             >${this.t("roof_on_floor")}
             <select
               ?disabled=${!admin}
@@ -4789,29 +4872,29 @@ export class Fp3dEditor extends LitElement {
                 .map((f) => html`<option value=${f.id} ?selected=${sectionFloor(this._doc, sec)?.id === f.id}>${f.name}</option>`)}
             </select></label
           >
-          <p class="fp3d-sub fp3d-wide">${this.t("roof_base_hint")}</p>
+          <p class="hs3d-sub hs3d-wide">${this.t("roof_base_hint")}</p>
           ${num(this.t("roof_overhang"), sec.overhang ?? this._doc.settings.roof.overhang, (v) => set({ overhang: Math.min(2, v) }), 0.05, 0)}
           ${sec.points || sec.shape === "parapet" ? nothing : this.renderOverhangSides(sec, sideA, sideB)}
         </div>
         ${flat && admin
-          ? html`<div class="fp3d-actions">
-              <button class="fp3d-btn" title=${this.t("roof_outline_hint")} @click=${() => this.takeRoofOutline()}>${this.t("roof_outline")}</button>
-              ${sec.points ? html`<button class="fp3d-btn" @click=${() => set({ points: null })}>${this.t("roof_rect")}</button>` : nothing}
+          ? html`<div class="hs3d-actions">
+              <button class="hs3d-btn" title=${this.t("roof_outline_hint")} @click=${() => this.takeRoofOutline()}>${this.t("roof_outline")}</button>
+              ${sec.points ? html`<button class="hs3d-btn" @click=${() => set({ points: null })}>${this.t("roof_rect")}</button>` : nothing}
             </div>
-            <p class="fp3d-sub">${this.t(sec.points ? "roof_points_hint" : "roof_outline_hint")}</p>`
+            <p class="hs3d-sub">${this.t(sec.points ? "roof_points_hint" : "roof_outline_hint")}</p>`
           : nothing}
-        <p class="fp3d-sub">${this.t("roof_ridge_height")}: ${this.m(ridgeHeight(sec), 2)} · ${this.t("roof_section_hint")}</p>
+        <p class="hs3d-sub">${this.t("roof_ridge_height")}: ${this.m(ridgeHeight(sec), 2)} · ${this.t("roof_section_hint")}</p>
         ${admin
-          ? html`<div class="fp3d-actions">
+          ? html`<div class="hs3d-actions">
               ${flat
                 ? nothing
-                : html`<button class="fp3d-btn" title=${this.t("roof_swap_hint")} @click=${() => set({ flip: !sec.flip })}>⇅ ${this.t("roof_swap")}</button>`}
+                : html`<button class="hs3d-btn" title=${this.t("roof_swap_hint")} @click=${() => set({ flip: !sec.flip })}>⇅ ${this.t("roof_swap")}</button>`}
               ${!flat && !sec.dormer && !sec.open
-                ? html`<button class="fp3d-btn" title=${this.t("roof_dormer_hint")} @click=${() => this.addDormer("a")}>+ ${this.t("roof_dormer")} ${sideA}</button>
-                  ${pent ? nothing : html`<button class="fp3d-btn" title=${this.t("roof_dormer_hint")} @click=${() => this.addDormer("b")}>+ ${this.t("roof_dormer")} ${sideB}</button>`}`
+                ? html`<button class="hs3d-btn" title=${this.t("roof_dormer_hint")} @click=${() => this.addDormer("a")}>+ ${this.t("roof_dormer")} ${sideA}</button>
+                  ${pent ? nothing : html`<button class="hs3d-btn" title=${this.t("roof_dormer_hint")} @click=${() => this.addDormer("b")}>+ ${this.t("roof_dormer")} ${sideB}</button>`}`
                 : nothing}
-              <button class="fp3d-btn" @click=${() => this.duplicateRoofSection()}>${this.t("duplicate")}</button>
-              <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteRoofSection()}>${this.t("delete")}</button>
+              <button class="hs3d-btn" @click=${() => this.duplicateRoofSection()}>${this.t("duplicate")}</button>
+              <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteRoofSection()}>${this.t("delete")}</button>
             </div>`
           : nothing}
       </section>`;
@@ -4826,7 +4909,7 @@ export class Fp3dEditor extends LitElement {
     const own = sec.overhang_sides ?? null;
     const auto = sectionOverhang(this._doc, sec, sec.overhang ?? this._doc.settings.roof.overhang);
     const toggle = admin
-      ? html`<button class="fp3d-btn" aria-pressed=${!!own} title=${this.t("roof_overhang_sides_hint")} @click=${() => this.updateRoofSection({ overhang_sides: own ? null : [auto.a, auto.b, auto.u0, auto.u1] })}>
+      ? html`<button class="hs3d-btn" aria-pressed=${!!own} title=${this.t("roof_overhang_sides_hint")} @click=${() => this.updateRoofSection({ overhang_sides: own ? null : [auto.a, auto.b, auto.u0, auto.u1] })}>
           ${this.t("roof_overhang_sides")}
         </button>`
       : nothing;
@@ -4903,6 +4986,7 @@ export class Fp3dEditor extends LitElement {
 
   private onContextMenu(e: MouseEvent): void {
     e.preventDefault();
+    if(this.heatStudio)return;
     // a mouse's right button is handled on its release (drag = move the plan); this is a long press on a tablet
     if (this.rightPress || performance.now() - this.rightUp < 600) return;
     if (this._tool !== "select" && this._tool !== "furniture") return;
@@ -4957,7 +5041,7 @@ export class Fp3dEditor extends LitElement {
     const c = this._ctx;
     if (!c) return nothing;
     const fixed = this.isFixedItem(c.kind, c.id);
-    const wrap = this.renderRoot.querySelector(".fp3d-canvas-wrap") as HTMLElement | null;
+    const wrap = this.renderRoot.querySelector(".hs3d-canvas-wrap") as HTMLElement | null;
     // keep the menu inside the plan
     const x = Math.max(4, Math.min(c.x, (wrap?.clientWidth ?? 800) - 190));
     const y = Math.max(4, Math.min(c.y, (wrap?.clientHeight ?? 600) - 190));
@@ -4965,7 +5049,7 @@ export class Fp3dEditor extends LitElement {
       this._ctx = null;
       fn();
     };
-    return html`<div class="fp3d-ctx" style=${`left:${x}px;top:${y}px`} @pointerdown=${(e: Event) => e.stopPropagation()} @contextmenu=${(e: Event) => e.preventDefault()}>
+    return html`<div class="hs3d-ctx" style=${`left:${x}px;top:${y}px`} @pointerdown=${(e: Event) => e.stopPropagation()} @contextmenu=${(e: Event) => e.preventDefault()}>
       ${c.kind === "furniture" || c.kind === "device"
         ? html`<button title=${this.t("fix_hint")} @click=${run(() => this.toggleFixed(c.kind, c.id))}>${fixed ? `🔓 ${this.t("unfix")}` : `🔒 ${this.t("fix")}`}</button>`
         : html`<button title=${this.t("lock_plan_hint")} @click=${run(() => this.toggleLockPlan())}>${this._doc.settings.lock_plan ? `🔓 ${this.t("plan_unlock")}` : `🔒 ${this.t("plan_lock")}`}</button>`}
@@ -4979,7 +5063,7 @@ export class Fp3dEditor extends LitElement {
               if (f) this.openWallViewFor(f);
             })}>▦ ${this.t("wall_view")}</button>`
         : nothing}
-      <button class="fp3d-ctx-danger" @click=${run(() => this.deleteItem(c.kind, c.id))}>✕ ${this.t("delete")}</button>
+      <button class="hs3d-ctx-danger" @click=${run(() => this.deleteItem(c.kind, c.id))}>✕ ${this.t("delete")}</button>
     </div>`;
   }
 
@@ -4989,13 +5073,13 @@ export class Fp3dEditor extends LitElement {
     if (kind !== "furniture" && kind !== "device") {
       // part of the floor plan: shows the plan lock, a click releases it
       return this._doc.settings.lock_plan
-        ? html`<button class="fp3d-btn fp3d-fix" aria-pressed="true" title=${this.t("lock_plan_hint")} @click=${() => this.toggleLockPlan()}>
+        ? html`<button class="hs3d-btn hs3d-fix" aria-pressed="true" title=${this.t("lock_plan_hint")} @click=${() => this.toggleLockPlan()}>
             🔒 ${this.t("plan_locked")}
           </button>`
         : nothing;
     }
     const fixed = this.isFixedItem(kind, id);
-    return html`<button class="fp3d-btn fp3d-fix" aria-pressed=${fixed} title=${this.t("fix_hint")} @click=${() => this.toggleFixed(kind, id)}>
+    return html`<button class="hs3d-btn hs3d-fix" aria-pressed=${fixed} title=${this.t("fix_hint")} @click=${() => this.toggleFixed(kind, id)}>
       ${fixed ? `🔒 ${this.t("unfix")}` : `🔓 ${this.t("fix")}`}
     </button>`;
   }
@@ -5008,7 +5092,7 @@ export class Fp3dEditor extends LitElement {
     // something else chosen: its form sits at the top of the sidebar, which may be scrolled far down (#837: a garage
     // door "could not be selected" – its form was out of sight)
     const shown = this._openingId ? `opening:${this._openingId}` : this._furnitureId ? `furniture:${this._furnitureId}` : this._deviceId ? `device:${this._deviceId}` : this._outdoorId ? `outdoor:${this._outdoorId}` : this._wallId ? `wall:${this._wallId}` : `room:${this._roomId}`;
-    if (id && `${kind}:${id}` !== shown) void this.updateComplete.then(() => this.renderRoot.querySelector(".fp3d-side")?.scrollTo(0, 0));
+    if (id && `${kind}:${id}` !== shown) void this.updateComplete.then(() => this.renderRoot.querySelector(".hs3d-side")?.scrollTo(0, 0));
     this._outdoorId = kind === "outdoor" ? id : null;
     this._wallId = kind === "wall" ? id : null;
     this._edgeHi = null;
@@ -5145,7 +5229,7 @@ export class Fp3dEditor extends LitElement {
 
   /** How strongly a lamp glows in 3D, in percent (#181): many bright LED strips need not outshine the room. */
   private glowScaleField(value: number | null | undefined, set: (v: number | null) => void) {
-    return html`<label class="fp3d-field" title=${this.t("glow_scale_hint")}
+    return html`<label class="hs3d-field" title=${this.t("glow_scale_hint")}
       >${this.t("glow_scale")}
       <input
         type="number"
@@ -5253,7 +5337,7 @@ export class Fp3dEditor extends LitElement {
     if (!options.length) return nothing;
     // a camera with a look of its own can go back to the built-in camera model
     const look = pl.entity_id.startsWith("camera.") ? this.floor?.furniture.find((m) => m.look_of === pl.entity_id) : undefined;
-    return html`<label class="fp3d-field fp3d-wide" title=${this.t("as_furniture_hint")}
+    return html`<label class="hs3d-field hs3d-wide" title=${this.t("as_furniture_hint")}
       >${this.t("as_furniture")}
       <select
         @change=${(e: Event) => {
@@ -5782,7 +5866,7 @@ export class Fp3dEditor extends LitElement {
     const item = news.find((n) => {
       if (UNRELEASED.includes(n.feature) || hasFeature(n.feature) || !customer) return false;
       try {
-        return localStorage.getItem(`neonplan3d.news.${n.id}`) !== "never";
+        return localStorage.getItem(`homestudio.news.${n.id}`) !== "never";
       } catch {
         return true;
       }
@@ -5790,22 +5874,22 @@ export class Fp3dEditor extends LitElement {
     if (!item) return nothing;
     const never = () => {
       try {
-        localStorage.setItem(`neonplan3d.news.${item.id}`, "never");
+        localStorage.setItem(`homestudio.news.${item.id}`, "never");
       } catch {
         // a private window: it only stays away for this visit
       }
       this.newsLater = true;
       this.requestUpdate();
     };
-    return html`<div class="fp3d-news-veil" @click=${(e: Event) => onVeil(e) && ((this.newsLater = true), this.requestUpdate())}>
-      <div class="fp3d-news" role="dialog" aria-label=${this.t("news_pets_title")}>
-        <div class="fp3d-news-pic">🐱 🐶 🐰 🐟</div>
+    return html`<div class="hs3d-news-veil" @click=${(e: Event) => onVeil(e) && ((this.newsLater = true), this.requestUpdate())}>
+      <div class="hs3d-news" role="dialog" aria-label=${this.t("news_pets_title")}>
+        <div class="hs3d-news-pic">🐱 🐶 🐰 🐟</div>
         <h3>${this.t("news_pets_title")}</h3>
         <p>${this.t("news_pets_text")}</p>
-        <div class="fp3d-news-actions">
-          <a class="fp3d-btn fp3d-primary" href=${shopUrl(this.hass?.language)} target="_blank" rel="noopener" @click=${() => ((this.newsLater = true), this.requestUpdate())}>🎁 ${this.t("news_to_shop")}</a>
-          <button class="fp3d-btn" @click=${() => ((this.newsLater = true), this.requestUpdate())}>${this.t("news_later")}</button>
-          <button class="fp3d-btn" @click=${never}>${this.t("news_never")}</button>
+        <div class="hs3d-news-actions">
+          <a class="hs3d-btn hs3d-primary" href=${shopUrl(this.hass?.language)} target="_blank" rel="noopener" @click=${() => ((this.newsLater = true), this.requestUpdate())}>🎁 ${this.t("news_to_shop")}</a>
+          <button class="hs3d-btn" @click=${() => ((this.newsLater = true), this.requestUpdate())}>${this.t("news_later")}</button>
+          <button class="hs3d-btn" @click=${never}>${this.t("news_never")}</button>
         </div>
       </div>
     </div>`;
@@ -5830,39 +5914,39 @@ export class Fp3dEditor extends LitElement {
     const admin = this.isAdmin;
     const open = this._toolMenu === "floor";
     const close = () => ((this._toolMenu = null), (this._floorMenu = false));
-    return html`<div class="fp3d-seg fp3d-seg-menu">
-      <div class="fp3d-menu-wrap">
+    return html`<div class="hs3d-seg hs3d-seg-menu">
+      <div class="hs3d-menu-wrap">
         <button aria-haspopup="menu" aria-expanded=${open} @click=${() => ((this._toolMenu = open ? null : "floor"), (this._floorMenu = false), (this._viewMenu = false))}>
-          <span class="fp3d-menu-label">${this.t("floor_label")}</span> ${floor?.name ?? this.t("floors")} <span class="fp3d-caret">▾</span>
+          <span class="hs3d-menu-label">${this.t("floor_label")}</span> ${floor?.name ?? this.t("floors")} <span class="hs3d-caret">▾</span>
         </button>
         ${open
-          ? html`<div class="fp3d-menu-veil" @click=${close}></div>
-              <div class="fp3d-menu" role="menu">
+          ? html`<div class="hs3d-menu-veil" @click=${close}></div>
+              <div class="hs3d-menu" role="menu">
                 ${[...floors].reverse().map(
-                  (f) => html`<button role="menuitem" class="fp3d-menu-item ${f.id === this._floorId ? "fp3d-menu-on" : ""}" @click=${() => (close(), this.selectFloor(f.id))}>
-                    ${f.name}<span class="fp3d-menu-more">${f.id === this._floorId ? "✓" : ""}</span>
+                  (f) => html`<button role="menuitem" class="hs3d-menu-item ${f.id === this._floorId ? "hs3d-menu-on" : ""}" @click=${() => (close(), this.selectFloor(f.id))}>
+                    ${f.name}<span class="hs3d-menu-more">${f.id === this._floorId ? "✓" : ""}</span>
                   </button>`,
                 )}
                 ${admin
-                  ? html`<div class="fp3d-menu-sep"></div>
+                  ? html`<div class="hs3d-menu-sep"></div>
                       <button
                         role="menuitem"
-                        class="fp3d-menu-item"
+                        class="hs3d-menu-item"
                         aria-expanded=${this.freeHaFloors.length ? this._floorMenu : nothing}
                         @click=${() => (this.freeHaFloors.length ? (this._floorMenu = !this._floorMenu) : (close(), this.addFloor()))}
                       >
-                        ${this.t("add_floor")}${this.freeHaFloors.length ? html`<span class="fp3d-menu-more">${this._floorMenu ? "▾" : "▸"}</span>` : nothing}
+                        ${this.t("add_floor")}${this.freeHaFloors.length ? html`<span class="hs3d-menu-more">${this._floorMenu ? "▾" : "▸"}</span>` : nothing}
                       </button>
                       ${this._floorMenu
-                        ? html`<div class="fp3d-menu-sub">
-                            ${this.freeHaFloors.map((f) => html`<button class="fp3d-chip" @click=${() => (close(), this.addFloor(f))}>${f.name}</button>`)}
-                            <button class="fp3d-chip" @click=${() => (close(), this.addFloor())}>${this.t("floor_empty")}</button>
+                        ? html`<div class="hs3d-menu-sub">
+                            ${this.freeHaFloors.map((f) => html`<button class="hs3d-chip" @click=${() => (close(), this.addFloor(f))}>${f.name}</button>`)}
+                            <button class="hs3d-chip" @click=${() => (close(), this.addFloor())}>${this.t("floor_empty")}</button>
                           </div>`
                         : nothing}
                       ${floor
                         ? html`<button
                             role="menuitem"
-                            class="fp3d-menu-item"
+                            class="hs3d-menu-item"
                             @click=${() => {
                               close();
                               // the floor's settings are the sidebar's first page: "Select", nothing chosen
@@ -5904,7 +5988,21 @@ export class Fp3dEditor extends LitElement {
    * buttons of their own. Tools with choices (room, outdoor, pool) unfold them in the menu; a group's button names the
    * tool in use. Undo and redo stay, the view switches (fit, 3D beside, wall view, lock) are in a view menu.
    */
+  private toggleHeatingOverlay = ():void=>{
+    this._heatingOverlay=!this._heatingOverlay;
+    try{localStorage.setItem("homestudio.heatingOverlay",this._heatingOverlay?"1":"0");}catch{}
+  };
+  private heatingOverlayButton(){
+    return html`<button aria-pressed=${this._heatingOverlay} title="Heizkreise im Grundriss anzeigen" @click=${this.toggleHeatingOverlay}>♨ Heizkreise</button>`;
+  }
   private renderToolBar(floor: Floor | undefined) {
+    if(this.heatStudio)return html`<div class="hs3d-seg hs3d-seg-menu">
+      <button ?disabled=${!this.isAdmin||this._doc.settings.lock_plan||!this._canUndo} @click=${()=>this.undo()} title=${this.t("undo")}>↶</button>
+      <button ?disabled=${!this.isAdmin||this._doc.settings.lock_plan||!this._canRedo} @click=${()=>this.redo()} title=${this.t("redo")}>↷</button>
+      <button aria-pressed=${this._split} @click=${()=>this.toggleSplit()}>${this.t("split_3d")}</button>
+      <button @click=${()=>this.fit()}>${this.t("fit")}</button>
+      ${this.heatingOverlayButton()}
+    </div>`;
     const admin = this.isAdmin;
     const off = !floor || !admin;
     type Choice = { label: string; on: boolean; pick: () => void };
@@ -5966,25 +6064,25 @@ export class Fp3dEditor extends LitElement {
     const close = () => ((this._toolMenu = null), (this._toolOpen = null));
     const plain = (tool: Tool, label: string) =>
       html`<button aria-pressed=${this._tool === tool} ?disabled=${off} @click=${() => (close(), this.setTool(tool))}>${label}</button>`;
-    return html`<div class="fp3d-seg fp3d-seg-menu" role="group">
+    return html`<div class="hs3d-seg hs3d-seg-menu" role="group">
         <button aria-pressed=${this._tool === "select"} ?disabled=${!floor} @click=${() => (close(), this.setTool("select"))}>${this.t("tool_select")}</button>
         ${groups.map((g) => {
           const active = g.entries.find(inEntry);
           const open = this._toolMenu === g.id;
           const text = active ? `${active.label}${detail(active) ? `: ${detail(active)}` : ""}` : g.label;
-          return html`<div class="fp3d-menu-wrap">
+          return html`<div class="hs3d-menu-wrap">
             <button aria-pressed=${!!active} aria-haspopup="menu" aria-expanded=${open} ?disabled=${off} @click=${() => ((this._toolMenu = open ? null : g.id), (this._toolOpen = null), (this._viewMenu = false))}>
-              ${text} <span class="fp3d-caret">▾</span>
+              ${text} <span class="hs3d-caret">▾</span>
             </button>
             ${open
-              ? html`<div class="fp3d-menu-veil" @click=${close}></div>
-                  <div class="fp3d-menu" role="menu">
+              ? html`<div class="hs3d-menu-veil" @click=${close}></div>
+                  <div class="hs3d-menu" role="menu">
                     ${g.entries.map((x) => {
                       const choices = x.choices?.() ?? [];
                       const unfolded = this._toolOpen === x.tool;
                       return html`<button
                           role="menuitem"
-                          class="fp3d-menu-item ${inEntry(x) ? "fp3d-menu-on" : ""}"
+                          class="hs3d-menu-item ${inEntry(x) ? "hs3d-menu-on" : ""}"
                           aria-expanded=${choices.length ? unfolded : nothing}
                           @click=${() => {
                             if (choices.length) this._toolOpen = unfolded ? null : x.tool;
@@ -5994,14 +6092,14 @@ export class Fp3dEditor extends LitElement {
                             }
                           }}
                         >
-                          ${x.label}${choices.length ? html`<span class="fp3d-menu-more">${unfolded ? "▾" : "▸"}</span>` : nothing}
+                          ${x.label}${choices.length ? html`<span class="hs3d-menu-more">${unfolded ? "▾" : "▸"}</span>` : nothing}
                         </button>
                         ${unfolded
-                          ? html`<div class="fp3d-menu-sub">
+                          ? html`<div class="hs3d-menu-sub">
                               ${choices.map(
                                 (c) =>
                                   html`<button
-                                    class="fp3d-chip ${c.on ? "fp3d-menu-on" : ""}"
+                                    class="hs3d-chip ${c.on ? "hs3d-menu-on" : ""}"
                                     @click=${() => {
                                       c.pick();
                                       this._draft = [];
@@ -6020,14 +6118,15 @@ export class Fp3dEditor extends LitElement {
         })}
         ${plain("furniture", this.t("tool_furniture"))} ${plain("energy", this.t("tool_energy"))}
       </div>
-      <div class="fp3d-seg fp3d-seg-menu">
-        <button class="fp3d-undo" ?disabled=${!this._canUndo} @click=${() => this.undo()} title=${`${this.t("undo")} (Ctrl+Z)`} aria-label=${this.t("undo")}>↶</button>
-        <button class="fp3d-undo" ?disabled=${!this._canRedo} @click=${() => this.redo()} title=${`${this.t("redo")} (Ctrl+Y)`} aria-label=${this.t("redo")}>↷</button>
+      <div class="hs3d-seg hs3d-seg-menu">
+        <button class="hs3d-undo" ?disabled=${!this._canUndo} @click=${() => this.undo()} title=${`${this.t("undo")} (Ctrl+Z)`} aria-label=${this.t("undo")}>↶</button>
+        <button class="hs3d-undo" ?disabled=${!this._canRedo} @click=${() => this.redo()} title=${`${this.t("redo")} (Ctrl+Y)`} aria-label=${this.t("redo")}>↷</button>
       </div>
-      <div class="fp3d-seg fp3d-seg-menu">
+      <div class="hs3d-seg hs3d-seg-menu">
         <button aria-pressed=${this._split} title=${this.t("split_3d_hint")} @click=${() => (close(), this.toggleSplit())}>${this.t("split_3d")}</button>
         <button aria-pressed=${this._wallPick} title=${this.t("wall_view_open")} @click=${(e: Event) => (close(), this.toggleWallPick(e.currentTarget as HTMLElement))}>${this.t("wall_view")}</button>
         <button title=${this.t("fit_hint")} @click=${() => (close(), this.fit())}>${this.t("fit")}</button>
+        ${this.heatingOverlayButton()}
       </div>
       ${this.renderSettingsMenu(close)}`;
   }
@@ -6044,8 +6143,8 @@ export class Fp3dEditor extends LitElement {
       const last = topics.find((t) => t.key === this.settingsLast && t.key !== "locate") ?? topics.find((t) => t.key !== "locate");
       if (last) this.pickTopic(last.key);
     };
-    return html`<div class="fp3d-seg fp3d-seg-menu fp3d-seg-settings">
-      <button aria-pressed=${!!this._settingsDialog} title=${this.t("settings")} @click=${open}>⚙ <span class="fp3d-settings-word">${this.t("settings")}</span></button>
+    return html`<div class="hs3d-seg hs3d-seg-menu hs3d-seg-settings">
+      <button aria-pressed=${!!this._settingsDialog} title=${this.t("settings")} @click=${open}>⚙ <span class="hs3d-settings-word">${this.t("settings")}</span></button>
     </div>`;
   }
 
@@ -6126,14 +6225,14 @@ export class Fp3dEditor extends LitElement {
     };
     const body =
       topic === "plans"
-        ? html`<fp3d-plan-manager
+        ? html`<hs3d-plan-manager
             .hass=${this.hass}
             .plans=${this.plans ?? []}
             .trash=${this.trash ?? []}
             .current=${this.planId ?? MAIN_PLAN}
             .locatePlan=${this.locatePlan ?? MAIN_PLAN}
             @plan-pick=${() => close()}
-          ></fp3d-plan-manager>`
+          ></hs3d-plan-manager>`
         : topic === "house"
         ? this.renderHouseSettings()
         : topic === "weather"
@@ -6157,37 +6256,37 @@ export class Fp3dEditor extends LitElement {
                       : topic === "diagnostics"
                         ? this.renderDiagnostics(true)
                         : topic === "fun"
-                          ? html`<fp3d-fun-packs .hass=${this.hass} .building=${this._doc} .packs=${this.packs} ?admin=${this.isAdmin} .edit=${(fn: (b: Building) => void) => this.change((d) => fn(d))}></fp3d-fun-packs>`
+                          ? html`<hs3d-fun-packs .hass=${this.hass} .building=${this._doc} .packs=${this.packs} ?admin=${this.isAdmin} .edit=${(fn: (b: Building) => void) => this.change((d) => fn(d))}></hs3d-fun-packs>`
                           : topic === "cards"
-                            ? html`<fp3d-card-templates .hass=${this.hass} .building=${this._doc} .plan=${this.planId ?? null} .initial=${this.openTemplate} ?admin=${this.isAdmin} .edit=${(fn: (b: Building) => void) => this.change((d) => fn(d))}></fp3d-card-templates>`
+                            ? html`<hs3d-card-templates .hass=${this.hass} .building=${this._doc} .plan=${this.planId ?? null} .initial=${this.openTemplate} ?admin=${this.isAdmin} .edit=${(fn: (b: Building) => void) => this.change((d) => fn(d))}></hs3d-card-templates>`
                             : this.renderModuleSettings();
     // one dialog for all topics: they stand in groups on the left, the chosen one on the right
     const groups = this.settingsGroups();
     const folded = topic === "cards" && !this._settingsNav;
-    return html`<div class="fp3d-dialog-veil" @click=${(e: Event) => onVeil(e) && close()}>
-      <div class="fp3d-dialog fp3d-set ${topic === "cards" ? "fp3d-set-slim" : ""} ${folded ? "fp3d-set-folded" : ""}" role="dialog" aria-label=${this.t("settings")} tabindex="-1" @keydown=${(e: KeyboardEvent) => e.key === "Escape" && close()}>
-        <div class="fp3d-dialog-head fp3d-set-head">
+    return html`<div class="hs3d-dialog-veil" @click=${(e: Event) => onVeil(e) && close()}>
+      <div class="hs3d-dialog hs3d-set ${topic === "cards" ? "hs3d-set-slim" : ""} ${folded ? "hs3d-set-folded" : ""}" role="dialog" aria-label=${this.t("settings")} tabindex="-1" @keydown=${(e: KeyboardEvent) => e.key === "Escape" && close()}>
+        <div class="hs3d-dialog-head hs3d-set-head">
           <h3>${this.t("settings")}</h3>
-          ${topic === "cards" ? html`<button class="fp3d-btn fp3d-set-fold" aria-expanded=${!folded} @click=${() => (this._settingsNav = folded)}>${folded ? "▸" : "◂"} ${this.t("settings_topics")}</button>` : nothing}
-          <button class="fp3d-btn" aria-label=${this.t("close")} @click=${close}>✕</button>
+          ${topic === "cards" ? html`<button class="hs3d-btn hs3d-set-fold" aria-expanded=${!folded} @click=${() => (this._settingsNav = folded)}>${folded ? "▸" : "◂"} ${this.t("settings_topics")}</button>` : nothing}
+          <button class="hs3d-btn" aria-label=${this.t("close")} @click=${close}>✕</button>
         </div>
-        <div class="fp3d-set-layout">
-          <nav class="fp3d-set-nav" aria-label=${this.t("settings")}>
+        <div class="hs3d-set-layout">
+          <nav class="hs3d-set-nav" aria-label=${this.t("settings")}>
             ${groups.map(
-              (g) => html`<div class="fp3d-set-group">
+              (g) => html`<div class="hs3d-set-group">
                 <h4>${g.label}</h4>
                 ${g.topics.map(
-                  (t) => html`<button class="fp3d-set-item" aria-current=${t.key === topic} @click=${() => this.pickTopic(t.key)}>${t.label}</button>`,
+                  (t) => html`<button class="hs3d-set-item" aria-current=${t.key === topic} @click=${() => this.pickTopic(t.key)}>${t.label}</button>`,
                 )}
               </div>`,
             )}
           </nav>
-          <select class="fp3d-set-pick" aria-label=${this.t("settings")} @change=${(e: Event) => this.pickTopic((e.target as HTMLSelectElement).value as SettingsTopic)}>
+          <select class="hs3d-set-pick" aria-label=${this.t("settings")} @change=${(e: Event) => this.pickTopic((e.target as HTMLSelectElement).value as SettingsTopic)}>
             ${groups.map((g) => html`<optgroup label=${g.label}>${g.topics.map((t) => html`<option value=${t.key} ?selected=${t.key === topic}>${t.label}</option>`)}</optgroup>`)}
           </select>
-          <div class="fp3d-set-main ${topic === "cards" ? "fp3d-set-wide" : ""}">
-            <h3 class="fp3d-set-title">${titles[topic]}</h3>
-            <div class="fp3d-dialog-body">${body}</div>
+          <div class="hs3d-set-main ${topic === "cards" ? "hs3d-set-wide" : ""}">
+            <h3 class="hs3d-set-title">${titles[topic]}</h3>
+            <div class="hs3d-dialog-body">${body}</div>
           </div>
         </div>
       </div>
@@ -6198,29 +6297,29 @@ export class Fp3dEditor extends LitElement {
   /** The modules installed (code from the shop) and the button that imports one – a module file need not go through the extensions page. */
   private renderModuleSettings() {
     const modules = (this.packs ?? []).filter((p) => p.module || p.features?.length);
-    return html`<div class="fp3d-form">
+    return html`<div class="hs3d-form">
       ${modules.length
         ? modules.map(
-            (p) => html`<div class="fp3d-wide">
+            (p) => html`<div class="hs3d-wide">
               <b>${packName(p, this.hass?.language ?? "de")}</b>
-              <p class="fp3d-sub">${p.module ? this.t("pack_module", { publisher: p.publisher }) : this.t((p.features ?? []).every((f) => f.startsWith("fun_")) ? "pack_fun_module" : "pack_pro_module", { publisher: p.publisher })}${p.release && p.release > 1 ? ` · v${p.release}` : ""}</p>
+              <p class="hs3d-sub">${p.module ? this.t("pack_module", { publisher: p.publisher }) : this.t((p.features ?? []).every((f) => f.startsWith("fun_")) ? "pack_fun_module" : "pack_pro_module", { publisher: p.publisher })}${p.release && p.release > 1 ? ` · v${p.release}` : ""}</p>
               ${p.module && moduleWaits(p)
-                ? html`<p class="fp3d-sub">${this.t(p.module.approved === true ? "module_update_waits" : "module_waits", { from: p.release ?? 1, to: p.pending?.release ?? 1 })} ${this.t("module_waits_where")}</p>`
+                ? html`<p class="hs3d-sub">${this.t(p.module.approved === true ? "module_update_waits" : "module_waits", { from: p.release ?? 1, to: p.pending?.release ?? 1 })} ${this.t("module_waits_where")}</p>`
                 : p.module
                   ? (() => {
                       const own = this.hass ? moduleSettings(p.id, this.editorHost()) : [];
-                      return own.length ? html`<div class="fp3d-form">${this.renderFields(own, false)}</div>` : html`<p class="fp3d-sub">${this.t("module_no_settings")}</p>`;
+                      return own.length ? html`<div class="hs3d-form">${this.renderFields(own, false)}</div>` : html`<p class="hs3d-sub">${this.t("module_no_settings")}</p>`;
                     })()
                   : nothing}
             </div>`,
           )
-        : html`<p class="fp3d-sub fp3d-wide">${this.t("modules_none")}</p>`}
-      <label class="fp3d-btn fp3d-primary fp3d-wide">
+        : html`<p class="hs3d-sub hs3d-wide">${this.t("modules_none")}</p>`}
+      <label class="hs3d-btn hs3d-primary hs3d-wide">
         ${this.t("module_import")}
         <input type="file" accept=".fp3dpack,.json,application/json" multiple hidden @change=${(e: Event) => void this.importModuleFile(e)} />
       </label>
-      ${this._moduleMsg ? html`<p class="fp3d-sub fp3d-wide ${this._moduleMsg.ok ? "" : "fp3d-pack-error"}">${this._moduleMsg.text}</p>` : nothing}
-      <p class="fp3d-sub fp3d-wide">${this.t("module_import_hint")}</p>
+      ${this._moduleMsg ? html`<p class="hs3d-sub hs3d-wide ${this._moduleMsg.ok ? "" : "hs3d-pack-error"}">${this._moduleMsg.text}</p>` : nothing}
+      <p class="hs3d-sub hs3d-wide">${this.t("module_import_hint")}</p>
     </div>`;
   }
 
@@ -6259,7 +6358,7 @@ export class Fp3dEditor extends LitElement {
     const more = pairs.length - shown.length;
     const first = pairs[0]?.[0];
     return html`<button
-      class="fp3d-warn fp3d-warn-btn"
+      class="hs3d-warn hs3d-warn-btn"
       title=${pairs.map(([p, q]) => `${name(p)} / ${name(q)}`).join(", ")}
       @click=${() => {
         if (first && floor?.rooms.some((r) => r.id === first)) this._roomId = first;
@@ -6274,25 +6373,25 @@ export class Fp3dEditor extends LitElement {
     const walls = floor ? generateWalls(floor.rooms, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior }, floor.walls ?? []) : null;
     return html`
       ${this.renderPreview()} ${this.renderWallView()} ${this.renderPartCard()} ${this.renderDiagnosticsView()} ${this.renderNews()} ${this.renderSettingsDialog()}
-      <div class="fp3d-editor ${this.narrow ? "fp3d-narrow" : ""}" style=${`--fp3d-side-w:${this._sideWidth}px`}>
-        <div class="fp3d-main">
-          <div class="fp3d-toolbar">
-            ${this._wallPick ? html`<div class="fp3d-pick-tip" style=${`left:${this.wallPickTip[0]}px;top:${this.wallPickTip[1]}px`} @click=${() => (this._wallPick = false)}>${this.t("hint_wall_pick")}</div>` : nothing}
+      <div class="hs3d-editor ${this.narrow ? "hs3d-narrow" : ""}" style=${`--hs3d-side-w:${this._sideWidth}px`}>
+        <div class="hs3d-main">
+          <div class="hs3d-toolbar">
+            ${this._wallPick ? html`<div class="hs3d-pick-tip" style=${`left:${this.wallPickTip[0]}px;top:${this.wallPickTip[1]}px`} @click=${() => (this._wallPick = false)}>${this.t("hint_wall_pick")}</div>` : nothing}
             ${this.renderFloorMenu()} ${this.renderToolBar(floor)}
             ${walls?.warnings.length ? this.renderOverlap(floor, walls.warnings) : nothing}
           </div>
-          <div class="fp3d-stage-pair ${this._split ? "fp3d-split" : ""}" style=${this._split && !this.narrow ? `--fp3d-split:${Math.round(this._splitRatio * 100)}%` : ""}>
-          <div class="fp3d-canvas-wrap">
+          <div class="hs3d-stage-pair ${this._split ? "hs3d-split" : ""}" style=${this._split && !this.narrow ? `--hs3d-split:${Math.round(this._splitRatio * 100)}%` : ""}>
+          <div class="hs3d-canvas-wrap">
             ${this._phoneHint
-              ? html`<div class="fp3d-phone-hint">
+              ? html`<div class="hs3d-phone-hint">
                   <span>${this.t("phone_hint")}</span>
                   <button
-                    class="fp3d-btn"
+                    class="hs3d-btn"
                     aria-label=${this.t("close")}
                     @click=${() => {
                       this._phoneHint = false;
                       try {
-                        localStorage.setItem("neonplan3d.phoneHint", "0");
+                        localStorage.setItem("homestudio.phoneHint", "0");
                       } catch {
                         // no storage: gone for this visit
                       }
@@ -6303,11 +6402,11 @@ export class Fp3dEditor extends LitElement {
                 </div>`
               : nothing}
             ${this._diagInvite
-              ? html`<div class="fp3d-diag-invite" role="note">
+              ? html`<div class="hs3d-diag-invite" role="note">
                   <span><b>🛟 ${this.t("diag_title")}</b> ${this.t("diag_invite")}</span>
-                  <span class="fp3d-diag-invite-buttons">
+                  <span class="hs3d-diag-invite-buttons">
                     <button
-                      class="fp3d-btn primary"
+                      class="hs3d-btn primary"
                       @click=${() => {
                         this.closeDiagInvite();
                         this._settingsDialog = "diagnostics";
@@ -6316,14 +6415,14 @@ export class Fp3dEditor extends LitElement {
                     >
                       ${this.t("diag_invite_look")}
                     </button>
-                    <button class="fp3d-btn" @click=${() => this.closeDiagInvite()}>${this.t("diag_invite_later")}</button>
+                    <button class="hs3d-btn" @click=${() => this.closeDiagInvite()}>${this.t("diag_invite_later")}</button>
                   </span>
                 </div>`
               : nothing}
             ${this.renderMapStart(floor)}
-            ${this.houseTool ? html`<div class="fp3d-tool-note">${this.t(this._tool === "energy" ? "energy_only_note" : "roof_only_note")}</div>` : nothing}
+            ${this.houseTool ? html`<div class="hs3d-tool-note">${this.t(this._tool === "energy" ? "energy_only_note" : "roof_only_note")}</div>` : nothing}
             <svg
-              class="fp3d-plan fp3d-tool-${this._tool}"
+              class="hs3d-plan hs3d-tool-${this._tool}"
               @pointerdown=${this.onPointerDown}
               @pointermove=${this.onPointerMove}
               @pointerup=${this.onPointerUp}
@@ -6335,7 +6434,7 @@ export class Fp3dEditor extends LitElement {
               @contextmenu=${this.onContextMenu}
             >
               ${this.renderBackground(floor)} ${this.renderGrid()} ${this.renderGhost()} ${walls ? this.renderWalls(walls.walls) : nothing}
-              ${floor ? this.renderSurroundPlan(floor) : nothing} ${floor ? this.renderOutdoor(floor) : nothing} ${floor ? this.renderRooms(floor) : nothing} ${floor ? this.renderFurniture(floor) : nothing}
+              ${floor ? this.renderSurroundPlan(floor) : nothing} ${floor ? this.renderOutdoor(floor) : nothing} ${floor ? this.renderRooms(floor) : nothing} ${floor && this._heatingOverlay?this.renderHeatingOverlay(floor):nothing} ${floor ? this.renderFurniture(floor) : nothing}
               ${floor ? this.renderFreeWalls(floor) : nothing}
               ${floor && walls ? this.renderOpenings(floor, walls.walls) : nothing} ${floor ? this.renderMeter(floor) : nothing}
               ${floor && this._tool === "select" ? this.renderDevices(floor) : nothing}
@@ -6344,12 +6443,13 @@ export class Fp3dEditor extends LitElement {
               ${this.room && this._tool === "select" ? this.renderSplitMarks(this.room) : nothing}
               ${floor ? this.renderHeadroom(floor) : nothing}
               ${this._tool === "roof" ? svg`${this.renderRoofSections()}${this.renderRoofWindows()}` : this._tool === "energy" ? svg`${this.renderRoofSections()}${this.renderSolarFields()}${this.renderCables()}${this.renderEnergyMarkers()}` : this._tool === "pool" && floor && this.pipeRules ? this.renderPoolPlan(floor) : nothing} ${this.renderDraft()} ${this.renderGuides()}
+              ${floor && this.heatStudio ? this.renderThermalPlan(floor) : nothing}
             </svg>
             ${this.renderContext()}
-            <p class="fp3d-hint ${this._fixedHint ? "fp3d-hint-fixed" : ""}">${!floor ? this.t("hint_empty") : this._bgMap ? this.t(`bg_map_${this._bgMap.length + 1}` as I18nKey) : this._wallPick ? this.t("hint_wall_pick") : this._fixedHint ? this.t("fixed_drag_hint") : this._tool === "outdoor" && this._outdoorFree ? this.t("hint_outdoor_free") : this._tool === "pool" && this._jointPlace ? this.t("hint_joint_place") : this._tool === "pool" && this._pipeMode ? this.t(!this.poolArea ? "hint_pipe_pool" : this._pipeDraft ? "hint_pipe_next" : "hint_pipe_start") : this._tool === "pool" && released("pool") ? this.t("hint_pool_tech") : this.t(`hint_${this._tool}` as I18nKey)}</p>
+            <p class="hs3d-hint ${this._fixedHint ? "hs3d-hint-fixed" : ""}">${!floor ? this.t("hint_empty") : this.heatStudio ? "Anlagen und freie Rohrpunkte auswählen oder verschieben. Mittlere Maustaste / Leertaste: Plan verschieben." : this._bgMap ? this.t(`bg_map_${this._bgMap.length + 1}` as I18nKey) : this._wallPick ? this.t("hint_wall_pick") : this._fixedHint ? this.t("fixed_drag_hint") : this._tool === "outdoor" && this._outdoorFree ? this.t("hint_outdoor_free") : this._tool === "pool" && this._jointPlace ? this.t("hint_joint_place") : this._tool === "pool" && this._pipeMode ? this.t(!this.poolArea ? "hint_pipe_pool" : this._pipeDraft ? "hint_pipe_next" : "hint_pipe_start") : this._tool === "pool" && released("pool") ? this.t("hint_pool_tech") : this.t(`hint_${this._tool}` as I18nKey)}</p>
           </div>
           ${this._split && !this.narrow
-            ? html`<div class="fp3d-split-handle" title=${this.t("split_handle_hint")} @pointerdown=${this.onSplitDown}></div>`
+            ? html`<div class="hs3d-split-handle" title=${this.t("split_handle_hint")} @pointerdown=${this.onSplitDown}></div>`
             : nothing}
           ${this._split ? this.render3d() : nothing}
           </div>
@@ -6372,11 +6472,11 @@ export class Fp3dEditor extends LitElement {
     return svg`<g transform="rotate(${rot} ${x + w / 2} ${y + h / 2})">
       <image href=${img.url} x=${x} y=${y} width=${w} height=${h} opacity=${bg.opacity} preserveAspectRatio="none" pointer-events=${edit ? "auto" : "none"} data-bg="1" style=${edit ? "cursor:move" : ""} />
       ${edit
-        ? svg`<rect class="fp3d-bg-frame" x=${x} y=${y} width=${w} height=${h} />
-          <circle class="fp3d-bg-handle" data-bg-handle="1" cx=${x + w} cy=${y + h} r="9" />
-          <g class="fp3d-rotate" data-bg-rotate="1">
+        ? svg`<rect class="hs3d-bg-frame" x=${x} y=${y} width=${w} height=${h} />
+          <circle class="hs3d-bg-handle" data-bg-handle="1" cx=${x + w} cy=${y + h} r="9" />
+          <g class="hs3d-rotate" data-bg-rotate="1">
             <line x1=${x + w / 2} y1=${y} x2=${x + w / 2} y2=${y - 30} />
-            <circle cx=${x + w / 2} cy=${y - 30} r="16" class="fp3d-hit" />
+            <circle cx=${x + w / 2} cy=${y - 30} r="16" class="hs3d-hit" />
             <circle cx=${x + w / 2} cy=${y - 30} r="8" />
             <path d="M${x + w / 2 - 4} ${y - 31}a4 4 0 1 1 2 3.5" />
           </g>`
@@ -6402,18 +6502,18 @@ export class Fp3dEditor extends LitElement {
     const off = () => {
       this._mapStartOff = true;
       try {
-        localStorage.setItem("neonplan3d.mapStart", "0");
+        localStorage.setItem("homestudio.mapStart", "0");
       } catch {
         // no storage: gone for this visit
       }
     };
-    return html`<div class="fp3d-diag-invite" role="note">
+    return html`<div class="hs3d-diag-invite" role="note">
       <span><b>🗺 ${this.t("map_start_title")}</b> ${this.t(ready ? "map_start_ready" : "map_start_text")}
         ${account ? nothing : html`<br />🎁 ${fitText(this.hass?.language, "start_gift")}`}</span>
-      <span class="fp3d-diag-invite-buttons">
-        ${ready ? nothing : html`<button class="fp3d-btn primary" @click=${() => (this._settingsDialog = "surroundings")}>${this.t("map_start_load")}</button>`}
-        ${account ? nothing : html`<a class="fp3d-btn" style="text-decoration:none" href=${registerUrl(this.hass?.language)} target="_blank" rel="noopener">${fitText(this.hass?.language, "account_button")}</a>`}
-        <button class="fp3d-btn" @click=${off}>${this.t(ready ? "map_start_ok" : "diag_invite_later")}</button>
+      <span class="hs3d-diag-invite-buttons">
+        ${ready ? nothing : html`<button class="hs3d-btn primary" @click=${() => (this._settingsDialog = "surroundings")}>${this.t("map_start_load")}</button>`}
+        ${account ? nothing : html`<a class="hs3d-btn" style="text-decoration:none" href=${registerUrl(this.hass?.language)} target="_blank" rel="noopener">${fitText(this.hass?.language, "account_button")}</a>`}
+        <button class="hs3d-btn" @click=${off}>${this.t(ready ? "map_start_ok" : "diag_invite_later")}</button>
       </span>
     </div>`;
   }
@@ -6423,7 +6523,7 @@ export class Fp3dEditor extends LitElement {
     const pts = this._bgMap?.length ? this._bgMap : this._bgLevel?.length ? this._bgLevel : this._bgRuler;
     if (!pts?.length) return nothing;
     const s = pts.map((p) => this.toScreen(p));
-    return svg`<g class="fp3d-bg-ruler">
+    return svg`<g class="hs3d-bg-ruler">
       ${[0, 2].map((i) => (s[i + 1] ? svg`<line x1=${s[i][0]} y1=${s[i][1]} x2=${s[i + 1][0]} y2=${s[i + 1][1]} />` : nothing))}
       ${s.map(([x, y]) => svg`<circle cx=${x} cy=${y} r="6" />`)}
     </g>`;
@@ -6538,10 +6638,10 @@ export class Fp3dEditor extends LitElement {
         lines.push(svg`<line class=${cls} x1="0" y1=${sy} x2=${w} y2=${sy} />`);
       }
     };
-    if (minor < major) push(minor, "fp3d-grid-minor");
-    push(major, "fp3d-grid-major");
+    if (minor < major) push(minor, "hs3d-grid-minor");
+    push(major, "hs3d-grid-major");
     const [ox, oy] = this.toScreen([0, 0]);
-    lines.push(svg`<circle class="fp3d-origin" cx=${ox} cy=${oy} r="3" />`);
+    lines.push(svg`<circle class="hs3d-origin" cx=${ox} cy=${oy} r="3" />`);
     return svg`<g pointer-events="none">${lines}</g>`;
   }
 
@@ -6551,7 +6651,7 @@ export class Fp3dEditor extends LitElement {
     const below = i > 0 ? this._doc.floors[i - 1] : undefined;
     if (!below) return nothing;
     return svg`<g pointer-events="none">${below.rooms.map(
-      (r) => svg`<polygon class="fp3d-ghost" points=${r.points.map((p) => this.toScreen(p).join(",")).join(" ")} />`,
+      (r) => svg`<polygon class="hs3d-ghost" points=${r.points.map((p) => this.toScreen(p).join(",")).join(" ")} />`,
     )}</g>`;
   }
 
@@ -6559,7 +6659,7 @@ export class Fp3dEditor extends LitElement {
     const H = this.floor?.height ?? 2.5;
     return svg`<g pointer-events="none">${walls.map((w) => {
       const low = w.height !== undefined && w.height < H - 0.01;
-      const cls = `fp3d-wall${w.exterior ? " fp3d-wall-ext" : ""}${low ? " fp3d-wall-low" : ""}`;
+      const cls = `hs3d-wall${w.exterior ? " hs3d-wall-ext" : ""}${low ? " hs3d-wall-low" : ""}`;
       return svg`<polygon class=${cls} points=${w.footprint.map((p) => this.toScreen(p).join(",")).join(" ")} />`;
     })}</g>`;
   }
@@ -6669,21 +6769,21 @@ export class Fp3dEditor extends LitElement {
     const detectClass = (id: string) => id.startsWith("binary_sensor.") && ["motion", "occupancy", "presence"].includes(String(hass.states[id]?.attributes.device_class));
     // the list to tick: the camera's own sensors and every one chosen before
     const listed = [...new Set([...own, ...(chosen ?? [])])];
-    return html`<p class="fp3d-sub fp3d-wide">
+    return html`<p class="hs3d-sub hs3d-wide">
         ${sensors.length
           ? html`${pro ? "" : "🔒 "}${this.t("camera_detect_found", { kinds: kinds.map((k) => this.t(`detect_${k}` as I18nKey)).join(", "), n: sensors.length })}`
           : this.t("camera_detect_none")}
       </p>
-      <label class="fp3d-check fp3d-wide" title=${this.t("camera_detect_choose_hint")}
+      <label class="hs3d-check hs3d-wide" title=${this.t("camera_detect_choose_hint")}
         ><input type="checkbox" .checked=${chosen !== null} ?disabled=${!admin} @change=${(ev: Event) => set((ev.target as HTMLInputElement).checked ? [...own] : null)} />
         ${this.t("camera_detect_choose")}</label
       >
       ${chosen !== null
         ? html`${listed.map(
               (id) =>
-                html`<label class="fp3d-check fp3d-wide fp3d-indent"
+                html`<label class="hs3d-check hs3d-wide hs3d-indent"
                   ><input type="checkbox" .checked=${chosen.includes(id)} ?disabled=${!admin} @change=${(ev: Event) => set((ev.target as HTMLInputElement).checked ? [...chosen, id] : chosen.filter((x) => x !== id))} />
-                  ${entityName(hass, id)} <span class="fp3d-sub">${id}</span></label
+                  ${entityName(hass, id)} <span class="hs3d-sub">${id}</span></label
                 >`,
             )}
             ${this.entitySelect(this.t("camera_detect_add"), null, undefined, this.entityOptions(this.detectFilter(detectClass, listed)), (v) => {
@@ -6771,7 +6871,7 @@ export class Fp3dEditor extends LitElement {
       return list.map((d) => {
         const [x, y] = this.toScreen([a[0] + ux * d, a[1] + uz * d]);
         // a short tick across the wall
-        return svg`<line class="fp3d-split-mark" x1=${x - uz * 7} y1=${y + ux * 7} x2=${x + uz * 7} y2=${y - ux * 7} />`;
+        return svg`<line class="hs3d-split-mark" x1=${x - uz * 7} y1=${y + ux * 7} x2=${x + uz * 7} y2=${y - ux * 7} />`;
       });
     })}`;
   }
@@ -6807,17 +6907,17 @@ export class Fp3dEditor extends LitElement {
       this.updateRoom({ wall_colors: list.some(Boolean) ? list : null });
       if (hex) this.showWallColours();
     };
-    return html`<div class="fp3d-edge-box">
+    return html`<div class="hs3d-edge-box">
       <h4>${this.t("wall_settings")}</h4>
-      <div class="fp3d-wall-all">
+      <div class="hs3d-wall-all">
         <span>🎨 ${this.t("wall_colors_all")}</span>
         <input type="color" title=${this.t("wall_colors")} ?disabled=${!this.isAdmin} .value=${room.wall_color ?? "#f0ede8"} @change=${(e: Event) => setAllColours((e.target as HTMLInputElement).value)} />
-        ${this.isAdmin && room.wall_color ? html`<button class="fp3d-btn" title=${this.t("color_reset")} @click=${() => setAllColours(null)}>↺</button>` : nothing}
+        ${this.isAdmin && room.wall_color ? html`<button class="hs3d-btn" title=${this.t("color_reset")} @click=${() => setAllColours(null)}>↺</button>` : nothing}
       </div>
-      <div class="fp3d-swatches">
-        ${WALL_SWATCHES.map(([name, hex]) => html`<button class="fp3d-swatch" title=${name} style="background:${hex}" ?disabled=${!this.isAdmin} @click=${() => setAllColours(hex)}></button>`)}
+      <div class="hs3d-swatches">
+        ${WALL_SWATCHES.map(([name, hex]) => html`<button class="hs3d-swatch" title=${name} style="background:${hex}" ?disabled=${!this.isAdmin} @click=${() => setAllColours(hex)}></button>`)}
       </div>
-      <p class="fp3d-sub">${this.t("wall_colors_hint")}</p>
+      <p class="hs3d-sub">${this.t("wall_colors_hint")}</p>
       ${room.points.flatMap((a, i) => {
         const b = room.points[(i + 1) % n];
         const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -6835,32 +6935,32 @@ export class Fp3dEditor extends LitElement {
           const partLen = part === undefined ? len : (starts[part + 1] ?? len) - starts[part];
           const set = (v: number | null) => this.setEdgeHeight(room, i, v, part);
           return html`<div
-            class="fp3d-edge-height${i === this._edgeHi ? " fp3d-edge-on" : ""}${h !== null ? " fp3d-edge-low" : ""}"
+            class="hs3d-edge-height${i === this._edgeHi ? " hs3d-edge-on" : ""}${h !== null ? " hs3d-edge-low" : ""}"
             @mouseenter=${on}
             @mouseleave=${off}
             @focusin=${on}
             @focusout=${off}
           >
             <span
-              ><b>${this.t("wall_n", { a: i + 1, b: ((i + 1) % n) + 1 })}${part === undefined ? "" : ` · ${this.t("wall_part", { n: part + 1 })}`}</b><br /><span class="fp3d-muted"
+              ><b>${this.t("wall_n", { a: i + 1, b: ((i + 1) % n) + 1 })}${part === undefined ? "" : ` · ${this.t("wall_part", { n: part + 1 })}`}</b><br /><span class="hs3d-muted"
                 >${this.m(partLen, 2)}</span
               ></span
             >
             ${h === 0
-              ? html`<span class="fp3d-muted">${this.t("wall_none")}</span>`
+              ? html`<span class="hs3d-muted">${this.t("wall_none")}</span>`
               : slope && part === undefined
                 ? html`${this.len(this.t("wall_slope_start", { n: i + 1 }), slope[0], (v) => this.setEdgeSlope(room, i, [v, slope[1]]), 0.05, 0.05)}
                   ${this.len(this.t("wall_slope_end", { n: ((i + 1) % n) + 1 }), slope[1], (v) => this.setEdgeSlope(room, i, [slope[0], v]), 0.05, 0.05)}`
                 : this.len(this.t("wall_height"), h ?? H, (v) => set(Math.min(20, Math.max(0.05, v))), 0.05, 0.05)}
             ${this.isAdmin && part === undefined && h !== 0
-              ? html`<button class="fp3d-btn" aria-pressed=${!!slope} title=${this.t("wall_slope_hint")} @click=${() => this.setEdgeSlope(room, i, slope ? null : [h ?? H, h ?? H])}>◢ ${this.t("wall_slope")}</button>`
+              ? html`<button class="hs3d-btn" aria-pressed=${!!slope} title=${this.t("wall_slope_hint")} @click=${() => this.setEdgeSlope(room, i, slope ? null : [h ?? H, h ?? H])}>◢ ${this.t("wall_slope")}</button>`
               : nothing}
-            ${this.isAdmin && h !== null ? html`<button class="fp3d-btn" title=${this.t("wall_height_full")} @click=${() => set(null)}>↥</button>` : nothing}
-            ${this.isAdmin && h !== 0 ? html`<button class="fp3d-btn" title=${this.t("wall_none_hint")} @click=${() => set(0)}>${this.t("wall_none")}</button>` : nothing}
-            ${this.isAdmin && partLen >= 0.4 ? html`<button class="fp3d-btn" title=${this.t("wall_split_hint")} @click=${() => this.splitEdge(room, i, part)}>✂</button>` : nothing}
-            ${(part === undefined || part === 0) && h !== 0 ? html`<button class="fp3d-btn" title=${this.t("wall_view_open")} @click=${() => this.openWallView(room.id, i)}>▦</button>` : nothing}
+            ${this.isAdmin && h !== null ? html`<button class="hs3d-btn" title=${this.t("wall_height_full")} @click=${() => set(null)}>↥</button>` : nothing}
+            ${this.isAdmin && h !== 0 ? html`<button class="hs3d-btn" title=${this.t("wall_none_hint")} @click=${() => set(0)}>${this.t("wall_none")}</button>` : nothing}
+            ${this.isAdmin && partLen >= 0.4 ? html`<button class="hs3d-btn" title=${this.t("wall_split_hint")} @click=${() => this.splitEdge(room, i, part)}>✂</button>` : nothing}
+            ${(part === undefined || part === 0) && h !== 0 ? html`<button class="hs3d-btn" title=${this.t("wall_view_open")} @click=${() => this.openWallView(room.id, i)}>▦</button>` : nothing}
             ${(part === undefined || part === 0) && h !== 0
-              ? html`<span class="fp3d-wall-colour${room.wall_colors?.[i] ? " fp3d-wall-colour-own" : ""}"
+              ? html`<span class="hs3d-wall-colour${room.wall_colors?.[i] ? " hs3d-wall-colour-own" : ""}"
                   ><input
                     type="color"
                     title=${this.t("wall_color_n", { n: i + 1 })}
@@ -6868,29 +6968,29 @@ export class Fp3dEditor extends LitElement {
                     ?disabled=${!this.isAdmin}
                     .value=${room.wall_colors?.[i] ?? room.wall_color ?? "#f0ede8"}
                     @change=${(e: Event) => setColour(i, (e.target as HTMLInputElement).value)}
-                  />${this.isAdmin && room.wall_colors?.[i] ? html`<button class="fp3d-btn" title=${this.t("color_reset")} @click=${() => setColour(i, null)}>↺</button>` : nothing}</span
+                  />${this.isAdmin && room.wall_colors?.[i] ? html`<button class="hs3d-btn" title=${this.t("color_reset")} @click=${() => setColour(i, null)}>↺</button>` : nothing}</span
                 >`
               : nothing}
             ${(part === undefined || part === 0) && h !== 0
-              ? html`<span class="fp3d-wide fp3d-split-row" title=${this.t("wall_thickness_hint")}
+              ? html`<span class="hs3d-wide hs3d-split-row" title=${this.t("wall_thickness_hint")}
                   >${this.len(this.t("edge_thickness"), room.wall_thickness?.[i] ?? (outer.has(i) ? s.wall_exterior : s.wall_interior), (v) => {
                     const def = outer.has(i) ? s.wall_exterior : s.wall_interior;
                     const t = Math.min(1.5, Math.max(0.02, Math.round(v * 1000) / 1000));
                     setThick(i, Math.abs(t - def) < 0.0005 ? null : t);
                   }, 0.01, 0.02)}
-                  ${this.isAdmin && room.wall_thickness?.[i] != null ? html`<button class="fp3d-btn" title=${this.t("wall_thickness_reset")} @click=${() => setThick(i, null)}>↺</button>` : nothing}</span
+                  ${this.isAdmin && room.wall_thickness?.[i] != null ? html`<button class="hs3d-btn" title=${this.t("wall_thickness_reset")} @click=${() => setThick(i, null)}>↺</button>` : nothing}</span
                 >`
               : nothing}
             ${part !== undefined && part > 0 && (room.wall_splits?.[i] ?? []).some((d) => Math.abs(d - starts[part]) < 1e-3)
-              ? html`<span class="fp3d-wide fp3d-split-row"
+              ? html`<span class="hs3d-wide hs3d-split-row"
                   >${this.len(this.t("wall_split_at"), starts[part], (v) => this.moveSplit(room, i, starts[part], v), 0.05, 0.1)}
-                  ${this.isAdmin ? html`<button class="fp3d-btn" title=${this.t("wall_join_hint")} @click=${() => this.joinSplit(room, i, starts[part], part)}>⨉</button>` : nothing}</span
+                  ${this.isAdmin ? html`<button class="hs3d-btn" title=${this.t("wall_join_hint")} @click=${() => this.joinSplit(room, i, starts[part], part)}>⨉</button>` : nothing}</span
                 >`
               : nothing}
           </div>`;
         });
       })}
-      <p class="fp3d-sub">${this.t("room_wall_hint")}</p>
+      <p class="hs3d-sub">${this.t("room_wall_hint")}</p>
     </div>`;
   }
 
@@ -6905,7 +7005,7 @@ export class Fp3dEditor extends LitElement {
       const corners: Vec2[] = [[b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1]];
       return svg`${corners.map((p, i) => {
         const [x, y] = this.toScreen(p);
-        return svg`<g class="fp3d-vertex fp3d-box-corner" data-out-box=${`${a.id}:${i}`}><circle cx=${x} cy=${y} r="16" class="fp3d-hit" /><rect x=${x - 5} y=${y - 5} width="10" height="10" /></g>`;
+        return svg`<g class="hs3d-vertex hs3d-box-corner" data-out-box=${`${a.id}:${i}`}><circle cx=${x} cy=${y} r="16" class="hs3d-hit" /><rect x=${x - 5} y=${y - 5} width="10" height="10" /></g>`;
       })}`;
     }
     // a "+" in the middle of each edge puts a corner there, as with a room (an open run has no closing edge); each edge
@@ -6932,16 +7032,16 @@ export class Fp3dEditor extends LitElement {
       const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
       return svg`${screenLen > 50
         ? Math.abs(nx) > Math.abs(ny)
-          ? svg`<text class="fp3d-dim" style="text-anchor:${nx > 0 ? "start" : "end"}" x=${mx + nx * 13} y=${my + ny * 13 + 4}>${this.m(len, 2)}</text>`
-          : svg`<text class="fp3d-dim" x=${mx + nx * 16} y=${my + ny * 16 + 4}>${this.m(len, 2)}</text>`
+          ? svg`<text class="hs3d-dim" style="text-anchor:${nx > 0 ? "start" : "end"}" x=${mx + nx * 13} y=${my + ny * 13 + 4}>${this.m(len, 2)}</text>`
+          : svg`<text class="hs3d-dim" x=${mx + nx * 16} y=${my + ny * 16 + 4}>${this.m(len, 2)}</text>`
         : nothing}${screenLen > 36
-        ? svg`<g data-out-mid=${`${a.id}:${i}`} class="fp3d-mid"><circle cx=${mx} cy=${my} r="14" class="fp3d-hit" /><circle cx=${mx} cy=${my} r="6" /><path d="M${mx - 3} ${my}h6M${mx} ${my - 3}v6" /></g>`
+        ? svg`<g data-out-mid=${`${a.id}:${i}`} class="hs3d-mid"><circle cx=${mx} cy=${my} r="14" class="hs3d-hit" /><circle cx=${mx} cy=${my} r="6" /><path d="M${mx - 3} ${my}h6M${mx} ${my - 3}v6" /></g>`
         : nothing}`;
     });
     return svg`${mids}${a.points.map((p, i) => {
       const [x, y] = this.toScreen(p);
-      return svg`<g class="fp3d-vertex" data-out-vertex=${`${a.id}:${i}`}><circle cx=${x} cy=${y} r="16" class="fp3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>
-        <text class="fp3d-vertex-no" x=${x + 9} y=${y - 9}>${i + 1}</text>`;
+      return svg`<g class="hs3d-vertex" data-out-vertex=${`${a.id}:${i}`}><circle cx=${x} cy=${y} r="16" class="hs3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>
+        <text class="hs3d-vertex-no" x=${x + 9} y=${y - 9}>${i + 1}</text>`;
     })}`;
   }
 
@@ -6951,7 +7051,7 @@ export class Fp3dEditor extends LitElement {
       const [cx, cy] = this.toScreen(centroid(a.points));
       const b = bounds(a.points);
       const big = Math.min(b.x1 - b.x0, b.z1 - b.z0) * this._view.scale > 40;
-      return svg`<g data-outdoor=${a.id} class=${`fp3d-out fp3d-out-${a.type}${a.id === this._outdoorId ? " fp3d-out-sel" : ""}`}>
+      return svg`<g data-outdoor=${a.id} class=${`hs3d-out hs3d-out-${a.type}${a.id === this._outdoorId ? " hs3d-out-sel" : ""}`}>
         <polygon points=${pts} />
         ${big ? svg`<text x=${cx} y=${cy + 4}>${this.t(`out_${a.type}` as I18nKey)}</text>` : nothing}
         ${gateSpans(a).map((g) => {
@@ -6960,7 +7060,7 @@ export class Fp3dEditor extends LitElement {
           const at = (s: number) => this.toScreen([g.p[0] + ((g.q[0] - g.p[0]) * s) / len, g.p[1] + ((g.q[1] - g.p[1]) * s) / len]);
           const [x0, y0] = at(g.s0);
           const [x1, y1] = at(g.s1);
-          return svg`<line class="fp3d-gate" x1=${x0} y1=${y0} x2=${x1} y2=${y1} />`;
+          return svg`<line class="hs3d-gate" x1=${x0} y1=${y0} x2=${x1} y2=${y1} />`;
         })}
       </g>`;
     })}</g>`;
@@ -6985,19 +7085,19 @@ export class Fp3dEditor extends LitElement {
     };
     const drivers = this.entityOptions((id) => /^(cover|switch|input_boolean|lock)\./.test(id));
     const contacts = this.entityOptions((id) => id.startsWith("binary_sensor."));
-    return html`<div class="fp3d-wide fp3d-gates">
-      <p class="fp3d-sub">${this.t("gate_hint")}</p>
+    return html`<div class="hs3d-wide hs3d-gates">
+      <p class="hs3d-sub">${this.t("gate_hint")}</p>
       ${gates.map(
-        (g, k) => html`<fieldset class="fp3d-gate-box">
+        (g, k) => html`<fieldset class="hs3d-gate-box">
           <legend>${this.t("gate_n", { n: k + 1 })}</legend>
-          <div class="fp3d-form">
-            <label class="fp3d-field"
+          <div class="hs3d-form">
+            <label class="hs3d-field"
               >${this.t("gate_edge")}
               <select ?disabled=${!admin} @change=${(e: Event) => setGate(g.id, { edge: Number((e.target as HTMLSelectElement).value) })}>
                 ${edges.map((x) => html`<option value=${x.i} ?selected=${x.i === g.edge}>${this.t("gate_edge_n", { n: x.i + 1, len: x.len.toFixed(1) })}</option>`)}
               </select></label
             >
-            <label class="fp3d-field"
+            <label class="hs3d-field"
               >${this.t("gate_kind")}
               <select ?disabled=${!admin} @change=${(e: Event) => {
                 const kind = (e.target as HTMLSelectElement).value as GateKind;
@@ -7009,13 +7109,13 @@ export class Fp3dEditor extends LitElement {
             >
             ${this.len(this.t("gate_at"), g.at, (v) => setGate(g.id, { at: Math.max(0, round(v)) }), 0.05, 0)}
             ${this.len(this.t("width"), g.width, (v) => setGate(g.id, { width: Math.min(20, Math.max(0.3, round(v))) }), 0.05, 0.3)}
-            <label class="fp3d-check fp3d-wide"
+            <label class="hs3d-check hs3d-wide"
               ><input type="checkbox" .checked=${!!g.flip} ?disabled=${!admin} @change=${(ev: Event) => setGate(g.id, { flip: (ev.target as HTMLInputElement).checked || undefined })} />
               ${this.t(g.kind === "slide" ? "gate_flip_slide" : "gate_flip")}</label
             >
             ${g.kind === "slide"
               ? nothing
-              : html`<label class="fp3d-check fp3d-wide"
+              : html`<label class="hs3d-check hs3d-wide"
                   ><input type="checkbox" .checked=${!!g.outward} ?disabled=${!admin} @change=${(ev: Event) => setGate(g.id, { outward: (ev.target as HTMLInputElement).checked || undefined })} />
                   ${this.t("gate_outward")}</label
                 >`}
@@ -7023,10 +7123,10 @@ export class Fp3dEditor extends LitElement {
             ${this.entitySelect(this.t("gate_contact"), g.contact ?? null, undefined, contacts, (v) => setGate(g.id, { contact: v === "none" ? null : v }))}
             ${this.num(this.t("gate_time"), g.time ?? (g.kind === "slide" ? 15 : 4), (v) => setGate(g.id, { time: Math.max(1, Math.min(300, Math.round(v))) }), 1)}
           </div>
-          ${admin ? html`<button class="fp3d-link" @click=${() => this.updateOutdoor({ gates: gates.filter((x) => x.id !== g.id) })}>${this.t("gate_remove")}</button>` : nothing}
+          ${admin ? html`<button class="hs3d-link" @click=${() => this.updateOutdoor({ gates: gates.filter((x) => x.id !== g.id) })}>${this.t("gate_remove")}</button>` : nothing}
         </fieldset>`,
       )}
-      ${admin ? html`<button class="fp3d-btn" @click=${add}>${this.t("gate_add")}</button>` : nothing}
+      ${admin ? html`<button class="hs3d-btn" @click=${add}>${this.t("gate_add")}</button>` : nothing}
     </div>`;
   }
 
@@ -7034,7 +7134,7 @@ export class Fp3dEditor extends LitElement {
   private renderOutdoorZone(a: OutdoorArea) {
     const admin = this.isAdmin;
     const areas = Object.values(this.hass?.areas ?? {}).sort((x, y) => x.name.localeCompare(y.name));
-    return html`<label class="fp3d-field fp3d-wide" title=${this.t("outdoor_area_hint")}
+    return html`<label class="hs3d-field hs3d-wide" title=${this.t("outdoor_area_hint")}
         >${this.t("area")}
         <select
           ?disabled=${!admin}
@@ -7050,12 +7150,12 @@ export class Fp3dEditor extends LitElement {
         </select></label
       >
       ${a.area_id
-        ? html`<label class="fp3d-field fp3d-wide"
+        ? html`<label class="hs3d-field hs3d-wide"
             >${this.t("room_name")}
             <input .value=${a.name ?? ""} ?disabled=${!admin} @change=${(e: Event) => this.updateOutdoor({ name: (e.target as HTMLInputElement).value.trim() || null })}
           /></label>`
         : nothing}
-      <p class="fp3d-sub fp3d-wide">${this.t("outdoor_area_hint")}</p>
+      <p class="hs3d-sub hs3d-wide">${this.t("outdoor_area_hint")}</p>
       ${a.area_id ? this.renderOutdoorDevices(a) : nothing}`;
   }
 
@@ -7077,12 +7177,12 @@ export class Fp3dEditor extends LitElement {
     const hidden = new Set(a.hidden ?? []);
     const noState = new Set(a.no_state ?? []);
     const flip = (list: Set<string>, id: string) => (list.has(id) ? [...list].filter((x) => x !== id) : [...list, id]);
-    if (!groups.length) return html`<p class="fp3d-sub fp3d-wide">${this.t("devices_none")}</p>`;
-    return html`<div class="fp3d-wide">
-      <h4 class="fp3d-lib-head">${this.t("devices")}</h4>
+    if (!groups.length) return html`<p class="hs3d-sub hs3d-wide">${this.t("devices_none")}</p>`;
+    return html`<div class="hs3d-wide">
+      <h4 class="hs3d-lib-head">${this.t("devices")}</h4>
       ${groups.map(
-        (g) => html`<div class="fp3d-row fp3d-dev-row ${hidden.has(g.primary) ? "fp3d-dev-hidden" : ""}">
-          <button class="fp3d-dev-name ${placed.has(g.primary) ? "" : "fp3d-muted"}" ?disabled=${!placed.has(g.primary)} @click=${() => this.selectItem("device", g.primary)}>
+        (g) => html`<div class="hs3d-row hs3d-dev-row ${hidden.has(g.primary) ? "hs3d-dev-hidden" : ""}">
+          <button class="hs3d-dev-name ${placed.has(g.primary) ? "" : "hs3d-muted"}" ?disabled=${!placed.has(g.primary)} @click=${() => this.selectItem("device", g.primary)}>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d=${iconPath(kindOf(g.primary)!)} />
             </svg>
@@ -7090,7 +7190,7 @@ export class Fp3dEditor extends LitElement {
           </button>
           ${this.isAdmin
             ? html`<button
-                  class="fp3d-pin ${hidden.has(g.primary) ? "fp3d-pin-on" : ""}"
+                  class="hs3d-pin ${hidden.has(g.primary) ? "hs3d-pin-on" : ""}"
                   aria-pressed=${hidden.has(g.primary)}
                   title=${this.t(hidden.has(g.primary) ? "panel_unhide" : "panel_hide")}
                   @click=${() => this.updateOutdoor({ hidden: flip(hidden, g.primary) })}
@@ -7100,7 +7200,7 @@ export class Fp3dEditor extends LitElement {
                 ${hidden.has(g.primary)
                   ? nothing
                   : html`<button
-                      class="fp3d-pin ${noState.has(g.primary) ? "fp3d-pin-on" : ""}"
+                      class="hs3d-pin ${noState.has(g.primary) ? "hs3d-pin-on" : ""}"
                       aria-pressed=${noState.has(g.primary)}
                       title=${this.t(noState.has(g.primary) ? "panel_state_show" : "panel_state_hide")}
                       @click=${() => this.updateOutdoor({ no_state: flip(noState, g.primary) })}
@@ -7110,7 +7210,7 @@ export class Fp3dEditor extends LitElement {
                 ${placed.has(g.primary)
                   ? nothing
                   : html`<button
-                      class="fp3d-pin ${pinned.has(g.primary) ? "fp3d-pin-on" : ""}"
+                      class="hs3d-pin ${pinned.has(g.primary) ? "hs3d-pin-on" : ""}"
                       aria-pressed=${pinned.has(g.primary)}
                       title=${this.t(pinned.has(g.primary) ? "panel_unpin" : "panel_pin")}
                       @click=${() => this.updateOutdoor({ panel: flip(pinned, g.primary) })}
@@ -7120,13 +7220,13 @@ export class Fp3dEditor extends LitElement {
             : nothing}
           ${this.isAdmin
             ? placed.has(g.primary)
-              ? html`<button class="fp3d-link" @click=${() => this.removeDevice(g.primary)}>${this.t("devices_remove")}</button>`
-              : html`<button class="fp3d-link" @click=${() => this.placeDevices([g.primary], zone)}>${this.t("devices_place")}</button>`
+              ? html`<button class="hs3d-link" @click=${() => this.removeDevice(g.primary)}>${this.t("devices_remove")}</button>`
+              : html`<button class="hs3d-link" @click=${() => this.placeDevices([g.primary], zone)}>${this.t("devices_place")}</button>`
             : nothing}
         </div>`,
       )}
       ${this.isAdmin && open.length > 1
-        ? html`<button class="fp3d-link fp3d-place-all" @click=${() => this.placeDevices(open, zone)}>${this.t("devices_place_all_n", { n: open.length })}</button>`
+        ? html`<button class="hs3d-link hs3d-place-all" @click=${() => this.placeDevices(open, zone)}>${this.t("devices_place_all_n", { n: open.length })}</button>`
         : nothing}
     </div>`;
   }
@@ -7144,9 +7244,9 @@ export class Fp3dEditor extends LitElement {
       this.updateOutdoor({ points: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => [round(x), round(z)] as Vec2) });
     };
     return html`<section>
-      <div class="fp3d-h3row"><h3>${this.t("outdoor")}</h3>${this.fixButton("outdoor", a.id)}</div>
-      <div class="fp3d-form">
-        <label class="fp3d-field fp3d-wide"
+      <div class="hs3d-h3row"><h3>${this.t("outdoor")}</h3>${this.fixButton("outdoor", a.id)}</div>
+      <div class="hs3d-form">
+        <label class="hs3d-field hs3d-wide"
           >${this.t("outdoor_type")}
           <select ?disabled=${!admin} @change=${(e: Event) => this.updateOutdoor({ type: (e.target as HTMLSelectElement).value as OutdoorType })}>
             ${OUTDOOR_TYPES.map((t) => html`<option value=${t} ?selected=${t === a.type}>${this.t(`out_${t}` as I18nKey)}</option>`)}
@@ -7165,7 +7265,7 @@ export class Fp3dEditor extends LitElement {
         ${this.len(this.t("outdoor_offset"), a.offset ?? 0, (v) => this.updateOutdoor({ offset: Math.min(10, Math.max(-10, round(v))) || null }), 0.05)}
         ${a.type !== "pool"
           ? html`${this.len(this.t("outdoor_slope"), a.slope ?? 0, (v) => this.updateOutdoor({ slope: Math.min(20, Math.max(0, round(v))) || null }), 0.05, 0)}
-              <label class="fp3d-field"
+              <label class="hs3d-field"
                 >${this.t("outdoor_slope_dir")}
                 <select ?disabled=${!admin} @change=${(e: Event) => this.updateOutdoor({ slope_dir: (e.target as HTMLSelectElement).value as SlopeDir })}>
                   ${SLOPE_DIRS.map((d) => html`<option value=${d} ?selected=${d === (a.slope_dir ?? "x")}>${this.t(`slope_${d.replace("-", "n")}` as I18nKey)}</option>`)}
@@ -7173,36 +7273,36 @@ export class Fp3dEditor extends LitElement {
               >`
           : nothing}
         ${a.type === "pool" ? this.renderPoolShape(a) : nothing}
-        <label class="fp3d-check fp3d-wide" title=${this.t("outdoor_outline_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("outdoor_outline_hint")}
           ><input type="checkbox" .checked=${a.outline !== false} ?disabled=${!admin} @change=${(ev: Event) => this.updateOutdoor({ outline: (ev.target as HTMLInputElement).checked ? undefined : false })} />
           ${this.t("outdoor_outline")}</label
         >
         ${a.type === "fence" || a.type === "pergola"
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("outdoor_open_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("outdoor_open_hint")}
               ><input type="checkbox" .checked=${!!a.open} ?disabled=${!admin} @change=${(ev: Event) => this.updateOutdoor({ open: (ev.target as HTMLInputElement).checked || undefined })} />
               ${this.t("outdoor_open")}</label
             >`
           : nothing}
         ${a.type === "fence" ? this.renderFenceGates(a) : nothing}
         ${a.type === "pergola"
-          ? html`<label class="fp3d-check fp3d-wide"
+          ? html`<label class="hs3d-check hs3d-wide"
               ><input type="checkbox" .checked=${!!a.bracing} ?disabled=${!admin} @change=${(ev: Event) => this.updateOutdoor({ bracing: (ev.target as HTMLInputElement).checked || undefined })} />
               ${this.t("outdoor_bracing")}</label
             >`
           : nothing}
-        <label class="fp3d-check fp3d-wide" title=${this.t("outdoor_cut_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("outdoor_cut_hint")}
           ><input type="checkbox" .checked=${!!a.cut} ?disabled=${!admin} @change=${(ev: Event) => this.updateOutdoor({ cut: (ev.target as HTMLInputElement).checked || undefined })} />
           ${this.t("outdoor_cut")}</label
         >
       </div>
-      ${a.slope ? html`<p class="fp3d-sub">${this.t("outdoor_slope_hint")}</p>` : nothing}
-      <p class="fp3d-sub">${this.t("outdoor_hint")}</p>
+      ${a.slope ? html`<p class="hs3d-sub">${this.t("outdoor_slope_hint")}</p>` : nothing}
+      <p class="hs3d-sub">${this.t("outdoor_hint")}</p>
       ${this.renderOutdoorPoints(a, rect)}
       ${this.renderModuleFields(a)}
       ${admin
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn" @click=${() => this.duplicateOutdoor()}>${this.t("duplicate")}</button>
-            <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteOutdoor()}>${this.t("delete")}</button>
+        ? html`<div class="hs3d-actions">
+            <button class="hs3d-btn" @click=${() => this.duplicateOutdoor()}>${this.t("duplicate")}</button>
+            <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteOutdoor()}>${this.t("delete")}</button>
           </div>`
         : nothing}
     </section>`;
@@ -7324,7 +7424,7 @@ export class Fp3dEditor extends LitElement {
     this._wallView3d = on;
     this.wall3dKey = "";
     try {
-      localStorage.setItem("neonplan3d.wall3d", on ? "1" : "0");
+      localStorage.setItem("homestudio.wall3d", on ? "1" : "0");
     } catch {
       // not remembered
     }
@@ -7373,7 +7473,7 @@ export class Fp3dEditor extends LitElement {
         v.labels.style.display = "none";
         // no search in this small view
         const sheet = new CSSStyleSheet();
-        sheet.replaceSync(".fp3d-find-btn, .fp3d-find { display: none !important; }");
+        sheet.replaceSync(".hs3d-find-btn, .hs3d-find { display: none !important; }");
         if (el.shadowRoot) el.shadowRoot.adoptedStyleSheets = [...el.shadowRoot.adoptedStyleSheets, sheet];
         v.camera.fov = 58;
         v.camera.updateProjectionMatrix();
@@ -7400,7 +7500,7 @@ export class Fp3dEditor extends LitElement {
     const step = () => {
       this.liftRaf = 0;
       const el = this.wall3dEl;
-      const handle = this.renderRoot.querySelector<HTMLElement>(".fp3d-wv-lift");
+      const handle = this.renderRoot.querySelector<HTMLElement>(".hs3d-wv-lift");
       if (!el?.isConnected || !this._wallView || !this._wallView3d) return;
       this.liftRaf = requestAnimationFrame(step);
       if (!handle) return;
@@ -7467,7 +7567,7 @@ export class Fp3dEditor extends LitElement {
 
   /** The toolbar's wall view button: on, with a bubble right under it saying what to tap. */
   private toggleWallPick(btn: HTMLElement): void {
-    const bar = btn.closest(".fp3d-toolbar")?.getBoundingClientRect();
+    const bar = btn.closest(".hs3d-toolbar")?.getBoundingClientRect();
     const r = btn.getBoundingClientRect();
     this.wallPickTip = bar ? [r.left - bar.left + r.width / 2, r.bottom - bar.top + 8] : [0, 0];
     this._wallPick = !this._wallPick;
@@ -7846,10 +7946,10 @@ export class Fp3dEditor extends LitElement {
           const [x, w] = span(sel.s0, sel.s1);
           const yb = Y(sel.y0);
           const dimY = Math.min(H + 0.25, Y(0) + 0.25);
-          return svg`<g class="fp3d-wv-dims">
+          return svg`<g class="hs3d-wv-dims">
             ${x > 0.03 ? svg`<line x1="0" y1=${dimY} x2=${x} y2=${dimY} /><text x=${x / 2} y=${dimY - 0.05}>${text(x)}</text>` : nothing}
             ${L - x - w > 0.03 ? svg`<line x1=${x + w} y1=${dimY} x2=${L} y2=${dimY} /><text x=${x + w + (L - x - w) / 2} y=${dimY - 0.05}>${text(L - x - w)}</text>` : nothing}
-            ${sel.y0 > 0.03 ? svg`<line x1=${x + w / 2} y1=${yb} x2=${x + w / 2} y2=${H} /><text x=${x + w / 2 + 0.05} y=${(yb + H) / 2} class="fp3d-wv-up">${text(sel.y0)}</text>` : nothing}
+            ${sel.y0 > 0.03 ? svg`<line x1=${x + w / 2} y1=${yb} x2=${x + w / 2} y2=${H} /><text x=${x + w / 2 + 0.05} y=${(yb + H) / 2} class="hs3d-wv-up">${text(sel.y0)}</text>` : nothing}
           </g>`;
         })()
       : nothing;
@@ -7925,15 +8025,15 @@ export class Fp3dEditor extends LitElement {
           },
         }
       : null);
-    return html`<div class="fp3d-wv-veil" @click=${(e: Event) => onVeil(e) && (this._wallView = null)}>
-      <div class="fp3d-wv" role="dialog" aria-label=${this.t("wall_view")} tabindex="0" @keydown=${key}>
-        <div class="fp3d-wv-head">
-          <button class="fp3d-btn" title=${`${this.t("wall_prev")}: ${wallName(leftEdge)}`} @click=${() => go(leftEdge)}>‹</button>
+    return html`<div class="hs3d-wv-veil" @click=${(e: Event) => onVeil(e) && (this._wallView = null)}>
+      <div class="hs3d-wv" role="dialog" aria-label=${this.t("wall_view")} tabindex="0" @keydown=${key}>
+        <div class="hs3d-wv-head">
+          <button class="hs3d-btn" title=${`${this.t("wall_prev")}: ${wallName(leftEdge)}`} @click=${() => go(leftEdge)}>‹</button>
           <b>${this.t("wall_view")} · ${room.name} · ${this.t("wall_n", { a: v.edge + 1, b: ((v.edge + 1) % n) + 1 })} · ${this.m(L, 2)}</b>
-          <button class="fp3d-btn" title=${`${this.t("wall_next")}: ${wallName(rightEdge)}`} @click=${() => go(rightEdge)}>›</button>
-          <span class="fp3d-wv-grow"></span>
+          <button class="hs3d-btn" title=${`${this.t("wall_next")}: ${wallName(rightEdge)}`} @click=${() => go(rightEdge)}>›</button>
+          <span class="hs3d-wv-grow"></span>
           ${admin && this.pipeRules && this.runPool
-            ? html`<button class="fp3d-btn ${this._techMode ? "fp3d-primary" : ""}" title=${this.t("tech_mode_hint")} @click=${() => {
+            ? html`<button class="hs3d-btn ${this._techMode ? "hs3d-primary" : ""}" title=${this.t("tech_mode_hint")} @click=${() => {
                 if (this._techMode) {
                   this._techMode = false;
                   this._runDraft = null;
@@ -7943,41 +8043,41 @@ export class Fp3dEditor extends LitElement {
               }}>🛠 ${this.t("tech_mode")}</button>`
             : nothing}
           ${rc && admin && !this._techMode
-            ? html`<button class="fp3d-btn ${this._runMode === "draw" ? "fp3d-primary" : ""}" @click=${() => {
+            ? html`<button class="hs3d-btn ${this._runMode === "draw" ? "hs3d-primary" : ""}" @click=${() => {
                 this._wallSel = null;
                 this._runSel = null;
                 this._runDraft = null;
                 this._runMode = this._runMode === "draw" ? null : "draw";
               }}>${this.t("wall_run_add")}</button>`
             : nothing}
-          <div class="fp3d-seg" role="group">
+          <div class="hs3d-seg" role="group">
             <button aria-pressed=${this._wallView3d} @click=${() => this.setWallView3d(true)}>${this.t("wall_view_3d")}</button>
             <button aria-pressed=${!this._wallView3d} @click=${() => this.setWallView3d(false)}>${this.t("wall_view_front")}</button>
           </div>
-          <button class="fp3d-btn" title=${this.t("close")} @click=${() => (this._wallView = null)}>✕</button>
+          <button class="hs3d-btn" title=${this.t("close")} @click=${() => (this._wallView = null)}>✕</button>
         </div>
-        <div class="fp3d-wv-body">
+        <div class="hs3d-wv-body">
         ${this.renderWallKit(frame, room, rc)}
-        <div class="fp3d-wv-stage">
-          <button class="fp3d-wv-side fp3d-wv-left" title=${`${this.t("wall_prev")}: ${wallName(leftEdge)}`} @click=${() => go(leftEdge)}>‹<small>${wallName(leftEdge)}</small></button>
-          <button class="fp3d-wv-side fp3d-wv-right" title=${`${this.t("wall_next")}: ${wallName(rightEdge)}`} @click=${() => go(rightEdge)}>›<small>${wallName(rightEdge)}</small></button>
+        <div class="hs3d-wv-stage">
+          <button class="hs3d-wv-side hs3d-wv-left" title=${`${this.t("wall_prev")}: ${wallName(leftEdge)}`} @click=${() => go(leftEdge)}>‹<small>${wallName(leftEdge)}</small></button>
+          <button class="hs3d-wv-side hs3d-wv-right" title=${`${this.t("wall_next")}: ${wallName(rightEdge)}`} @click=${() => go(rightEdge)}>›<small>${wallName(rightEdge)}</small></button>
           ${this._wallView3d
             ? nothing
-            : html`<div class="fp3d-wv-zoom" title=${this.t("wall_zoom_hint")}>
-                <button class="fp3d-btn" aria-label="+" @click=${() => zoomAt(vb.x0 + vb.w / 2, vb.y0 + vb.h / 2, vb.k * 1.6)}>＋</button>
-                <button class="fp3d-btn" aria-label="−" ?disabled=${vb.k <= 1.001} @click=${() => zoomAt(vb.x0 + vb.w / 2, vb.y0 + vb.h / 2, vb.k / 1.6)}>−</button>
-                <button class="fp3d-btn" title=${this.t("wall_zoom_all")} ?disabled=${vb.k <= 1.001} @click=${() => setZoom(1, -0.5, -0.35)}>⤢</button>
+            : html`<div class="hs3d-wv-zoom" title=${this.t("wall_zoom_hint")}>
+                <button class="hs3d-btn" aria-label="+" @click=${() => zoomAt(vb.x0 + vb.w / 2, vb.y0 + vb.h / 2, vb.k * 1.6)}>＋</button>
+                <button class="hs3d-btn" aria-label="−" ?disabled=${vb.k <= 1.001} @click=${() => zoomAt(vb.x0 + vb.w / 2, vb.y0 + vb.h / 2, vb.k / 1.6)}>−</button>
+                <button class="hs3d-btn" title=${this.t("wall_zoom_all")} ?disabled=${vb.k <= 1.001} @click=${() => setZoom(1, -0.5, -0.35)}>⤢</button>
                 ${vb.k > 1.001
-                  ? html`<button class="fp3d-btn" aria-label="←" @click=${() => setZoom(vb.k, vb.x0 - vb.w * 0.3, vb.y0)}>←</button>
-                      <button class="fp3d-btn" aria-label="→" @click=${() => setZoom(vb.k, vb.x0 + vb.w * 0.3, vb.y0)}>→</button>
-                      <button class="fp3d-btn" aria-label="↑" @click=${() => setZoom(vb.k, vb.x0, vb.y0 - vb.h * 0.3)}>↑</button>
-                      <button class="fp3d-btn" aria-label="↓" @click=${() => setZoom(vb.k, vb.x0, vb.y0 + vb.h * 0.3)}>↓</button>`
+                  ? html`<button class="hs3d-btn" aria-label="←" @click=${() => setZoom(vb.k, vb.x0 - vb.w * 0.3, vb.y0)}>←</button>
+                      <button class="hs3d-btn" aria-label="→" @click=${() => setZoom(vb.k, vb.x0 + vb.w * 0.3, vb.y0)}>→</button>
+                      <button class="hs3d-btn" aria-label="↑" @click=${() => setZoom(vb.k, vb.x0, vb.y0 - vb.h * 0.3)}>↑</button>
+                      <button class="hs3d-btn" aria-label="↓" @click=${() => setZoom(vb.k, vb.x0, vb.y0 + vb.h * 0.3)}>↓</button>`
                   : nothing}
               </div>`}
         ${this._wallView3d
-          ? html`<fp3d-view3d
+          ? html`<hs3d-view3d
               .walkable=${false}
-              class="fp3d-wv-3d"
+              class="hs3d-wv-3d"
               ${ref((el) => el && this.setupWall3d(el as HTMLElement, room, v.edge))}
               .hass=${this.hass}
               .building=${this._techMode ? this.techDoc3d() : this._doc3d}
@@ -8013,12 +8113,12 @@ export class Fp3dEditor extends LitElement {
                 else this._wallSel = id;
               }}
               @furniture-move=${this.onFurnitureMoved3d}
-            ></fp3d-view3d>
-            <div class="fp3d-wv-lift" hidden title=${this.t("wall_view_lift")} @pointerdown=${(e: PointerEvent) => this.liftDown(e)} @pointermove=${(e: PointerEvent) => this.liftMove(e)} @pointerup=${() => this.liftUp()} @pointercancel=${() => this.liftUp()}>
+            ></hs3d-view3d>
+            <div class="hs3d-wv-lift" hidden title=${this.t("wall_view_lift")} @pointerdown=${(e: PointerEvent) => this.liftDown(e)} @pointermove=${(e: PointerEvent) => this.liftMove(e)} @pointerup=${() => this.liftUp()} @pointercancel=${() => this.liftUp()}>
               <span>↕</span><b></b>
             </div>`
           : html`<svg
-          class="fp3d-wv-svg ${this._runMode ? "fp3d-wv-drawing" : ""} ${this._runMode === "valve" || this._runMode === "sight" ? "fp3d-wv-fitmode" : ""} ${this._runMode === "erase" ? "fp3d-wv-fitmode fp3d-wv-erase" : ""}"
+          class="hs3d-wv-svg ${this._runMode ? "hs3d-wv-drawing" : ""} ${this._runMode === "valve" || this._runMode === "sight" ? "hs3d-wv-fitmode" : ""} ${this._runMode === "erase" ? "hs3d-wv-fitmode hs3d-wv-erase" : ""}"
           viewBox="${vb.x0} ${vb.y0} ${vb.w} ${vb.h}"
           preserveAspectRatio="xMidYMid meet"
           @wheel=${(e: WheelEvent) => {
@@ -8141,14 +8241,14 @@ export class Fp3dEditor extends LitElement {
           }}
           style="--fs:${fs}px"
         >
-          <rect class="fp3d-wv-wall" x="0" y="0" width=${L} height=${H} />
-          ${Array.from({ length: Math.floor(H / 0.5) }, (_, k) => svg`<line class="fp3d-wv-grid" x1="0" x2=${L} y1=${Y((k + 1) * 0.5)} y2=${Y((k + 1) * 0.5)} /><text class="fp3d-wv-scale" x="-0.06" y=${Y((k + 1) * 0.5) + 0.03}>${((k + 1) * 0.5).toFixed(1)}</text>`)}
+          <rect class="hs3d-wv-wall" x="0" y="0" width=${L} height=${H} />
+          ${Array.from({ length: Math.floor(H / 0.5) }, (_, k) => svg`<line class="hs3d-wv-grid" x1="0" x2=${L} y1=${Y((k + 1) * 0.5)} y2=${Y((k + 1) * 0.5)} /><text class="hs3d-wv-scale" x="-0.06" y=${Y((k + 1) * 0.5) + 0.03}>${((k + 1) * 0.5).toFixed(1)}</text>`)}
           ${holes.map((o) => {
             const [x, w] = span(o.s0, o.s1);
             const op = floor.openings.find((q) => q.id === o.id);
             const label = op?.type === "window" ? this.t("opening_window") : op?.type === "garage" ? this.t("opening_garage") : this.t("opening_door");
-            return svg`<rect class="fp3d-wv-hole ${op?.type === "window" ? "fp3d-wv-window" : ""}" x=${x} y=${Y(o.y1)} width=${w} height=${o.y1 - o.y0} />
-              ${w > fs * 3.5 ? svg`<text class="fp3d-wv-hole-label" x=${x + w / 2} y=${Y(o.y1) + fs * 1.3} style="font-size:${fs * 0.85}px">${label}</text>` : nothing}`;
+            return svg`<rect class="hs3d-wv-hole ${op?.type === "window" ? "hs3d-wv-window" : ""}" x=${x} y=${Y(o.y1)} width=${w} height=${o.y1 - o.y0} />
+              ${w > fs * 3.5 ? svg`<text class="hs3d-wv-hole-label" x=${x + w / 2} y=${Y(o.y1) + fs * 1.3} style="font-size:${fs * 0.85}px">${label}</text>` : nothing}`;
           })}
           ${items.map((it) => {
             const [x, w] = span(it.s0, it.s1);
@@ -8157,7 +8257,7 @@ export class Fp3dEditor extends LitElement {
             const h = it.y1 - it.y0;
             const pic = this.wallPics.get(this.wallPicKey(frame, m));
             const xc = X(toWall(frame, [m.x, m.z]).s);
-            return svg`<g class="fp3d-wv-item ${pic ? "fp3d-wv-pic" : ""} ${it.id === this._wallSel || wset.includes(it.id) ? "fp3d-wv-sel" : ""}" @pointerdown=${(e: PointerEvent) => down(e, it.id)} @dblclick=${() => {
+            return svg`<g class="hs3d-wv-item ${pic ? "hs3d-wv-pic" : ""} ${it.id === this._wallSel || wset.includes(it.id) ? "hs3d-wv-sel" : ""}" @pointerdown=${(e: PointerEvent) => down(e, it.id)} @dblclick=${() => {
               // a part of a block: this part alone; a single piece: open it in the plan
               const m2 = floor.furniture.find((q) => q.id === it.id);
               if (m2?.group && !this._wallSingle) {
@@ -8186,14 +8286,14 @@ export class Fp3dEditor extends LitElement {
                   (e.currentTarget as Element).closest("svg")!.setPointerCapture(e.pointerId);
                   this.wallResize = { id: sel.id, side, x0: x, x1: x + w, y0: sel.y0, y1: sel.y1, base: this._doc, moved: false };
                 };
-                return svg`<g class="fp3d-wv-handles">
+                return svg`<g class="hs3d-wv-handles">
                   ${along
-                    ? svg`<rect class="fp3d-wv-handle fp3d-wv-ew" x=${x - hs / 2} y=${(yt + yb) / 2 - hs} width=${hs} height=${hs * 2} rx=${hs / 3} @pointerdown=${grab("l")} />
-                        <rect class="fp3d-wv-handle fp3d-wv-ew" x=${x + w - hs / 2} y=${(yt + yb) / 2 - hs} width=${hs} height=${hs * 2} rx=${hs / 3} @pointerdown=${grab("r")} />`
+                    ? svg`<rect class="hs3d-wv-handle hs3d-wv-ew" x=${x - hs / 2} y=${(yt + yb) / 2 - hs} width=${hs} height=${hs * 2} rx=${hs / 3} @pointerdown=${grab("l")} />
+                        <rect class="hs3d-wv-handle hs3d-wv-ew" x=${x + w - hs / 2} y=${(yt + yb) / 2 - hs} width=${hs} height=${hs * 2} rx=${hs / 3} @pointerdown=${grab("r")} />`
                     : nothing}
-                  <rect class="fp3d-wv-handle fp3d-wv-ns" x=${x + w / 2 - hs} y=${yt - hs / 2} width=${hs * 2} height=${hs} rx=${hs / 3} @pointerdown=${grab("t")} />
-                  ${sel.y0 > 0.05 && canLift(selF) ? svg`<rect class="fp3d-wv-handle fp3d-wv-ns" x=${x + w / 2 - hs} y=${yb - hs / 2} width=${hs * 2} height=${hs} rx=${hs / 3} @pointerdown=${grab("b")} />` : nothing}
-                  <text class="fp3d-wv-size" x=${x + w / 2} y=${yt - hs * 0.9} style="font-size:${fs * 0.85}px">${text(sel.s1 - sel.s0)} × ${text(sel.y1 - sel.y0)}</text>
+                  <rect class="hs3d-wv-handle hs3d-wv-ns" x=${x + w / 2 - hs} y=${yt - hs / 2} width=${hs * 2} height=${hs} rx=${hs / 3} @pointerdown=${grab("t")} />
+                  ${sel.y0 > 0.05 && canLift(selF) ? svg`<rect class="hs3d-wv-handle hs3d-wv-ns" x=${x + w / 2 - hs} y=${yb - hs / 2} width=${hs * 2} height=${hs} rx=${hs / 3} @pointerdown=${grab("b")} />` : nothing}
+                  <text class="hs3d-wv-size" x=${x + w / 2} y=${yt - hs * 0.9} style="font-size:${fs * 0.85}px">${text(sel.s1 - sel.s0)} × ${text(sel.y1 - sel.y0)}</text>
                 </g>`;
               })()
             : nothing}
@@ -8201,7 +8301,7 @@ export class Fp3dEditor extends LitElement {
             ? (() => {
                 const [x, w] = span(setSpan.s0, setSpan.s1);
                 const block = !this._wallMulti.length;
-                return svg`<g class=${`fp3d-wv-setframe${block ? " fp3d-wv-setblock" : ""}`}><rect x=${x - 0.03} y=${Y(setSpan.y1) - 0.03} width=${w + 0.06} height=${setSpan.y1 - setSpan.y0 + 0.06} /><text x=${x} y=${Y(setSpan.y1) - 0.07} style="font-size:${fs * 0.85}px">${block ? `▣ ${this.t("block_title")} · ${wset.length}` : this.t("multi_title", { n: wset.length })}</text></g>`;
+                return svg`<g class=${`hs3d-wv-setframe${block ? " hs3d-wv-setblock" : ""}`}><rect x=${x - 0.03} y=${Y(setSpan.y1) - 0.03} width=${w + 0.06} height=${setSpan.y1 - setSpan.y0 + 0.06} /><text x=${x} y=${Y(setSpan.y1) - 0.07} style="font-size:${fs * 0.85}px">${block ? `▣ ${this.t("block_title")} · ${wset.length}` : this.t("multi_title", { n: wset.length })}</text></g>`;
               })()
             : nothing}
           ${this._wallGap
@@ -8210,18 +8310,18 @@ export class Fp3dEditor extends LitElement {
                 const [x, w] = span(g.s0, g.s1);
                 const top = g.low ? Math.min(H, 0.9) : Math.min(H, 2.2);
                 const bottom = g.low ? 0 : 1.3;
-                return svg`<g class="fp3d-wv-gap"><rect x=${x} y=${Y(top)} width=${w} height=${top - bottom} /><text x=${x + w / 2} y=${Y((top + bottom) / 2)} style="font-size:${fs}px">${text(w)}</text></g>`;
+                return svg`<g class="hs3d-wv-gap"><rect x=${x} y=${Y(top)} width=${w} height=${top - bottom} /><text x=${x + w / 2} y=${Y((top + bottom) / 2)} style="font-size:${fs}px">${text(w)}</text></g>`;
               })()
             : nothing}
-          ${this._wallFrame ? svg`<rect class="fp3d-wv-marquee" x=${Math.min(this._wallFrame.x0, this._wallFrame.x1)} y=${Math.min(this._wallFrame.y0, this._wallFrame.y1)} width=${Math.abs(this._wallFrame.x1 - this._wallFrame.x0)} height=${Math.abs(this._wallFrame.y1 - this._wallFrame.y0)} />` : nothing}
-          <line class="fp3d-wv-floor" x1="-0.3" x2=${L + 0.3} y1=${H} y2=${H} />
+          ${this._wallFrame ? svg`<rect class="hs3d-wv-marquee" x=${Math.min(this._wallFrame.x0, this._wallFrame.x1)} y=${Math.min(this._wallFrame.y0, this._wallFrame.y1)} width=${Math.abs(this._wallFrame.x1 - this._wallFrame.x0)} height=${Math.abs(this._wallFrame.y1 - this._wallFrame.y0)} />` : nothing}
+          <line class="hs3d-wv-floor" x1="-0.3" x2=${L + 0.3} y1=${H} y2=${H} />
           ${rc ? this.renderRuns(rc, X, Y) : nothing}
         </svg>`}
         </div>
         </div>
-        <div class="fp3d-wv-foot">
+        <div class="hs3d-wv-foot">
           ${rc && this._techMode && !this._runDraft && !this._runSel && !sel && (this._runMode === "draw" || this._runMode === "feed")
-            ? html`<span class="fp3d-muted">${this.t(this._runMode === "feed" ? "tech_feed_place" : "tech_start")}</span> ${this.renderTechIssues(rc)}`
+            ? html`<span class="hs3d-muted">${this.t(this._runMode === "feed" ? "tech_feed_place" : "tech_start")}</span> ${this.renderTechIssues(rc)}`
             : rc && (this._runMode || (this._runSel && !sel))
             ? this.renderRunFoot(rc)
             : many && admin
@@ -8230,15 +8330,15 @@ export class Fp3dEditor extends LitElement {
             ? html`<b>${selF.name || furnitureName(this.hass, selF.type)}</b>
                 ${this.fixButton("furniture", sel.id)}
                 ${selF.group && admin
-                  ? html`<button class="fp3d-btn" title=${this.t("block_select")} @click=${() => {
+                  ? html`<button class="hs3d-btn" title=${this.t("block_select")} @click=${() => {
                       this._wallSingle = false;
                       this.requestUpdate();
                     }}>▣ ${this.t("wv_block_all")}</button>`
                   : nothing}
                 ${rc && (POOL_DEVICES as readonly string[]).includes(selF.type)
-                  ? html`<button class="fp3d-btn fp3d-primary" @click=${() => this.openCard(rc.pool.id, `dev:${selF.id}`)}>${this.t("card_open")}</button>`
+                  ? html`<button class="hs3d-btn hs3d-primary" @click=${() => this.openCard(rc.pool.id, `dev:${selF.id}`)}>${this.t("card_open")}</button>`
                   : nothing}
-                ${selF.locked && admin ? html`<span class="fp3d-muted">${this.t("wall_view_fixed")}</span>` : nothing}
+                ${selF.locked && admin ? html`<span class="hs3d-muted">${this.t("wall_view_fixed")}</span>` : nothing}
                 ${this.len(this.t("wall_view_left"), Math.round(span(sel.s0, sel.s1)[0] * 1000) / 1000, (val) => {
                   const ds = val - span(sel.s0, sel.s1)[0];
                   this.moveOnWall(frame, sel.id, frame.rightward ? ds : -ds, null);
@@ -8253,20 +8353,20 @@ export class Fp3dEditor extends LitElement {
                     }, 0.01, 0.05)
                   : nothing}
                 ${admin && !selF.locked ? this.len(this.t("height_m"), Math.round((sel.y1 - sel.y0) * 1000) / 1000, (val) => this.resizeOnWall(frame, sel.id, null, null, null, sel.y0 + Math.max(0.03, val)), 0.01, 0.03) : nothing}
-                ${lift ? this.len(this.t("mount_height"), Math.round(sel.y0 * 1000) / 1000, (val) => this.moveOnWall(frame, sel.id, 0, val), 0.01, 0) : html`<span class="fp3d-muted">${this.t("wall_view_floor")}</span>`}
+                ${lift ? this.len(this.t("mount_height"), Math.round(sel.y0 * 1000) / 1000, (val) => this.moveOnWall(frame, sel.id, 0, val), 0.01, 0) : html`<span class="hs3d-muted">${this.t("wall_view_floor")}</span>`}
                 ${admin && !selF.locked
-                  ? html`<span class="fp3d-wv-turn">
-                      <button class="fp3d-btn" title=${this.t("wall_view_turn")} @click=${() => this.turnOnWall(selF.id, selF.rotation - 45)}>↺ 45°</button>
+                  ? html`<span class="hs3d-wv-turn">
+                      <button class="hs3d-btn" title=${this.t("wall_view_turn")} @click=${() => this.turnOnWall(selF.id, selF.rotation - 45)}>↺ 45°</button>
                       ${this.num(this.t("rotation"), selF.rotation, (val) => this.turnOnWall(selF.id, val), 1)}
-                      <button class="fp3d-btn" title=${this.t("wall_view_turn")} @click=${() => this.turnOnWall(selF.id, selF.rotation + 45)}>↻ 45°</button>
+                      <button class="hs3d-btn" title=${this.t("wall_view_turn")} @click=${() => this.turnOnWall(selF.id, selF.rotation + 45)}>↻ 45°</button>
                     </span>`
                   : nothing}
-                <button class="fp3d-btn" @click=${() => {
+                <button class="hs3d-btn" @click=${() => {
                   this._wallView = null;
                   this.selectItem("furniture", sel.id);
                 }}>${this.t("wall_view_form")}</button>
-                ${admin ? html`<button class="fp3d-btn fp3d-danger" @click=${() => this.deleteOnWall([sel.id])}>${this.t("delete")}</button>` : nothing}`
-            : html`<span class="fp3d-muted">${this._wallView3d ? this.t("wall_view_hint_3d") : items.length ? this.t("wall_view_hint") : this.t("wall_view_empty")}</span>`}
+                ${admin ? html`<button class="hs3d-btn hs3d-danger" @click=${() => this.deleteOnWall([sel.id])}>${this.t("delete")}</button>` : nothing}`
+            : html`<span class="hs3d-muted">${this._wallView3d ? this.t("wall_view_hint_3d") : items.length ? this.t("wall_view_hint") : this.t("wall_view_empty")}</span>`}
           ${admin && !this._techMode ? this.renderMultiToggle() : nothing}
         </div>
       </div>
@@ -8279,19 +8379,19 @@ export class Fp3dEditor extends LitElement {
     const fixed = ids.every((id) => this.isFixedItem("furniture", id));
     const some = !fixed && ids.some((id) => this.isFixedItem("furniture", id));
     return html`<b>${block ? `▣ ${this.t("block_title")}` : this.t("multi_title", { n: ids.length })}</b>
-      ${some ? html`<span class="fp3d-wv-fixnote">${this.t("block_some_fixed")}</span>` : nothing}
+      ${some ? html`<span class="hs3d-wv-fixnote">${this.t("block_some_fixed")}</span>` : nothing}
       ${block
-        ? html`<div class="fp3d-seg" role="group">
+        ? html`<div class="hs3d-seg" role="group">
               <button aria-pressed="true">${this.t("wv_block_all")}</button>
               <button aria-pressed="false" @click=${() => (this._wallSingle = true)}>${this.t("wv_block_one")}</button>
             </div>
-            <button class="fp3d-btn" @click=${() => {
+            <button class="hs3d-btn" @click=${() => {
               const sel = this._wallSel;
               this._wallMulti = ids;
               this.ungroupSelectionOf(ids);
               this._wallSel = sel;
             }}>${this.t("block_break")}</button>`
-        : html`<button class="fp3d-btn fp3d-primary" @click=${() => {
+        : html`<button class="hs3d-btn hs3d-primary" @click=${() => {
             this.groupIds(ids);
             this._wallMulti = [];
           }}>▣ ${this.t("block_make")}</button>`}
@@ -8301,7 +8401,7 @@ export class Fp3dEditor extends LitElement {
             this.moveSetOnWall(frame, ids, frame.rightward ? ds : -ds, null);
           }, 0.01, 0)
         : nothing}
-      <button class="fp3d-btn ${some ? "fp3d-primary" : ""}" @click=${() => {
+      <button class="hs3d-btn ${some ? "hs3d-primary" : ""}" @click=${() => {
         const set = new Set(ids);
         // partly fixed: everything loose; else all fixed or all loose
         const lock = !fixed && !some;
@@ -8309,7 +8409,7 @@ export class Fp3dEditor extends LitElement {
           for (const m of floor.furniture) if (set.has(m.id)) m.locked = lock || null;
         });
       }}>${fixed ? `🔓 ${this.t("unfix")}` : some ? `🔓 ${this.t("unfix_all")}` : `🔒 ${this.t("fix")}`}</button>
-      <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteOnWall(ids)}>${this.t("delete")}</button>`;
+      <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteOnWall(ids)}>${this.t("delete")}</button>`;
   }
 
   /** Deletes the chosen pieces of the wall view (several or a fixed one only after asking). */
@@ -8395,8 +8495,8 @@ export class Fp3dEditor extends LitElement {
 
   private rememberWallType(type: string): void {
     try {
-      const list = JSON.parse(localStorage.getItem("neonplan3d.wallRecent") ?? "[]") as string[];
-      localStorage.setItem("neonplan3d.wallRecent", JSON.stringify([type, ...list.filter((t) => t !== type)].slice(0, 6)));
+      const list = JSON.parse(localStorage.getItem("homestudio.wallRecent") ?? "[]") as string[];
+      localStorage.setItem("homestudio.wallRecent", JSON.stringify([type, ...list.filter((t) => t !== type)].slice(0, 6)));
     } catch {
       // no storage
     }
@@ -8404,7 +8504,7 @@ export class Fp3dEditor extends LitElement {
 
   private wallRecent(): string[] {
     try {
-      const list = JSON.parse(localStorage.getItem("neonplan3d.wallRecent") ?? "[]");
+      const list = JSON.parse(localStorage.getItem("homestudio.wallRecent") ?? "[]");
       return Array.isArray(list) ? list.filter((t): t is string => typeof t === "string" && (FURNITURE_TYPES.includes(t as never) || !!packItem(t))) : [];
     } catch {
       return [];
@@ -8463,27 +8563,27 @@ export class Fp3dEditor extends LitElement {
       const w = furnitureSize(t)[0];
       const fitted = gap && WALL_FIT.has(t) && (w > gw + 0.005 || gw - w < 0.1);
       const pic = this.kitPics.get(t);
-      return html`<button class="fp3d-wv-tile" title=${name} @click=${() => this.addOnWall(t, frame, room)}>
-        <span class="fp3d-wv-tile-pic">${pic ? html`<img src=${pic} alt="" />` : html`<i></i>`}</span>
-        <span class="fp3d-wv-tile-name">${name}</span>
-        <small class=${fitted ? "fp3d-wv-fit" : ""}>${fitted ? `↔ ${this.m(gw, 2)}` : this.m(w, 2)}</small>
+      return html`<button class="hs3d-wv-tile" title=${name} @click=${() => this.addOnWall(t, frame, room)}>
+        <span class="hs3d-wv-tile-pic">${pic ? html`<img src=${pic} alt="" />` : html`<i></i>`}</span>
+        <span class="hs3d-wv-tile-name">${name}</span>
+        <small class=${fitted ? "hs3d-wv-fit" : ""}>${fitted ? `↔ ${this.m(gw, 2)}` : this.m(w, 2)}</small>
       </button>`;
     };
-    return html`<aside class="fp3d-wv-kit">
+    return html`<aside class="hs3d-wv-kit">
       <h4>${this.t("wv_kit_title")}</h4>
-      <div class="fp3d-wv-cats">
-        ${cats.map(([k, icon]) => html`<button class="fp3d-wv-cat ${cat === k ? "fp3d-on" : ""}" title=${this.t(`wv_cat_${k}` as I18nKey)} @click=${() => (this._wallCat = cat === k ? null : k)}><span>${icon}</span>${this.t(`wv_cat_${k}` as I18nKey)}</button>`)}
+      <div class="hs3d-wv-cats">
+        ${cats.map(([k, icon]) => html`<button class="hs3d-wv-cat ${cat === k ? "hs3d-on" : ""}" title=${this.t(`wv_cat_${k}` as I18nKey)} @click=${() => (this._wallCat = cat === k ? null : k)}><span>${icon}</span>${this.t(`wv_cat_${k}` as I18nKey)}</button>`)}
       </div>
-      <input class="fp3d-search" type="search" placeholder=${this.t("furniture_search")} .value=${this._wallQuery} @input=${(e: Event) => (this._wallQuery = (e.target as HTMLInputElement).value)} />
+      <input class="hs3d-search" type="search" placeholder=${this.t("furniture_search")} .value=${this._wallQuery} @input=${(e: Event) => (this._wallQuery = (e.target as HTMLInputElement).value)} />
       ${gap
-        ? html`<p class="fp3d-sub fp3d-wv-gapnote">${this.t("wv_gap", { w: this.m(gw, 2) })} <button class="fp3d-link" @click=${() => (this._wallGap = null)}>✕</button></p>`
+        ? html`<p class="hs3d-sub hs3d-wv-gapnote">${this.t("wv_gap", { w: this.m(gw, 2) })} <button class="hs3d-link" @click=${() => (this._wallGap = null)}>✕</button></p>`
         : !cat && !q
-          ? html`<p class="fp3d-sub">${this.t("wv_gap_hint")}</p>`
+          ? html`<p class="hs3d-sub">${this.t("wv_gap_hint")}</p>`
           : nothing}
       ${cat ? html`<h4>${this.t(`wv_cat_${cat}` as I18nKey)}</h4>` : nothing}
-      ${recent.length ? html`<h4>${this.t("wv_recent")}</h4><div class="fp3d-wv-tiles">${recent.map((t) => item(t, packItem(t) ? packItemName(packItem(t)!, lang) : label(t)))}</div>` : nothing}
-      ${(cat || q || gap) && !hits.length ? html`<p class="fp3d-sub">${this.t(gap ? "wv_none_fits" : "furniture_search_none")}</p>` : nothing}
-      <div class="fp3d-wv-tiles">${hits.slice(0, 40).map((it) => item(it.type, it.label))}</div>
+      ${recent.length ? html`<h4>${this.t("wv_recent")}</h4><div class="hs3d-wv-tiles">${recent.map((t) => item(t, packItem(t) ? packItemName(packItem(t)!, lang) : label(t)))}</div>` : nothing}
+      ${(cat || q || gap) && !hits.length ? html`<p class="hs3d-sub">${this.t(gap ? "wv_none_fits" : "furniture_search_none")}</p>` : nothing}
+      <div class="hs3d-wv-tiles">${hits.slice(0, 40).map((it) => item(it.type, it.label))}</div>
     </aside>`;
   }
 
@@ -8511,15 +8611,15 @@ export class Fp3dEditor extends LitElement {
     if (!pool) return this.isAdmin ? this.renderWallFurniture(frame, room) : nothing;
     if (this._techMode && rc) return this.renderTechKit(frame, room, rc);
     if (!this.isAdmin || (!pool && !energy)) return nothing;
-    const add = (t: string) => html`<button class="fp3d-btn" @click=${() => this.addOnWall(t, frame, room)}>+ ${this.t(`furn_${t}` as I18nKey)}</button>`;
+    const add = (t: string) => html`<button class="hs3d-btn" @click=${() => this.addOnWall(t, frame, room)}>+ ${this.t(`furn_${t}` as I18nKey)}</button>`;
     const fit = (mode: "valve" | "sight", label: I18nKey) =>
-      html`<button class="fp3d-btn ${this._runMode === mode ? "fp3d-primary" : ""}" title=${this.t("wall_run_fit")} @click=${() => this.kitFitting(rc, mode)}>+ ${this.t(label)}</button>`;
-    return html`<aside class="fp3d-wv-kit">
+      html`<button class="hs3d-btn ${this._runMode === mode ? "hs3d-primary" : ""}" title=${this.t("wall_run_fit")} @click=${() => this.kitFitting(rc, mode)}>+ ${this.t(label)}</button>`;
+    return html`<aside class="hs3d-wv-kit">
       ${pool
         ? html`<h4>${this.t("wall_kit_pool")}</h4>
             ${(["pool_pump", "pool_filter", "pool_heat_pump", "pool_dosing"] as const).map(add)} ${fit("valve", "wall_run_valve")} ${fit("sight", "wall_run_sight")}
             ${(["hole_wall", "hole_floor", "tee", "y"] as const).map(
-              (m) => html`<button class="fp3d-btn ${this._runMode === m ? "fp3d-primary" : ""}" title=${this.t("wall_run_place")} @click=${() => {
+              (m) => html`<button class="hs3d-btn ${this._runMode === m ? "hs3d-primary" : ""}" title=${this.t("wall_run_place")} @click=${() => {
                 this._runDraft = null;
                 this._runMode = this._runMode === m ? null : m;
               }}>+ ${this.t(`wall_kit_${m}` as I18nKey)}</button>`,
@@ -9038,28 +9138,28 @@ export class Fp3dEditor extends LitElement {
     const area = c.pool;
     const rules = this.pipeRules;
     if (!rules) return nothing;
-    const add = (t: string) => html`<button class="fp3d-wv-tile" @click=${() => this.addOnWall(t, frame, room)}>
-      <span class="fp3d-wv-tile-pic">${this.kitPics.get(t) ? html`<img src=${this.kitPics.get(t)} alt="" />` : html`<i></i>`}</span>
-      <span class="fp3d-wv-tile-name">${this.t(`furn_${t}` as I18nKey)}</span>
+    const add = (t: string) => html`<button class="hs3d-wv-tile" @click=${() => this.addOnWall(t, frame, room)}>
+      <span class="hs3d-wv-tile-pic">${this.kitPics.get(t) ? html`<img src=${this.kitPics.get(t)} alt="" />` : html`<i></i>`}</span>
+      <span class="hs3d-wv-tile-name">${this.t(`furn_${t}` as I18nKey)}</span>
     </button>`;
     void this.askKitPics(["pool_pump", "pool_filter", "pool_heat_pump", "pool_dosing"]);
     const kinds = ["skimmer", "drain", "inlet", "waste"].filter((k) => k === "waste" || (area.pool?.ports ?? []).some((q) => q.kind === k));
     const fit = (mode: "valve" | "sight", label: I18nKey) =>
-      html`<button class="fp3d-btn ${this._runMode === mode ? "fp3d-primary" : ""}" title=${this.t("wall_run_fit")} @click=${() => {
+      html`<button class="hs3d-btn ${this._runMode === mode ? "hs3d-primary" : ""}" title=${this.t("wall_run_fit")} @click=${() => {
         this._runDraft = null;
         this._runMode = this._runMode === mode ? "draw" : mode;
       }}>+ ${this.t(label)}</button>`;
     const ask = this._techAsk;
-    return html`<aside class="fp3d-wv-kit fp3d-tech-kit">
+    return html`<aside class="hs3d-wv-kit hs3d-tech-kit">
       ${ask
-        ? html`<div class="fp3d-tech-ask">
+        ? html`<div class="hs3d-tech-ask">
             <b>${this.t("tech_ask")}</b>
-            ${(["skimmer", "drain", "inlet", "waste"] as const).map((k) => html`<button class="fp3d-btn fp3d-tech-feed" @click=${() => this.answerAsk(c, k)}><i>${k === "waste" ? "🟤" : "〰"}</i>${this.t(`feed_${k}` as I18nKey)}</button>`)}
-            <button class="fp3d-btn" @click=${() => this.answerAsk(c, null)}>${this.t("tech_ask_loose")}</button>
-            <button class="fp3d-btn fp3d-danger" @click=${() => this.answerAsk(c, "cancel")}>${this.t("delete")}</button>
+            ${(["skimmer", "drain", "inlet", "waste"] as const).map((k) => html`<button class="hs3d-btn hs3d-tech-feed" @click=${() => this.answerAsk(c, k)}><i>${k === "waste" ? "🟤" : "〰"}</i>${this.t(`feed_${k}` as I18nKey)}</button>`)}
+            <button class="hs3d-btn" @click=${() => this.answerAsk(c, null)}>${this.t("tech_ask_loose")}</button>
+            <button class="hs3d-btn hs3d-danger" @click=${() => this.answerAsk(c, "cancel")}>${this.t("delete")}</button>
           </div>`
         : this.renderTechStep(c)}
-      <div class="fp3d-seg fp3d-tech-pen" role="group">
+      <div class="hs3d-seg hs3d-tech-pen" role="group">
         <button aria-pressed=${this._runMode === "draw"} @click=${() => {
           this._runMode = "draw";
           this._runSel = null;
@@ -9075,29 +9175,29 @@ export class Fp3dEditor extends LitElement {
           this._runMode = this._runMode === "erase" ? "draw" : "erase";
         }}><span>🧽</span>${this.t("tech_erase")}</button>
       </div>
-      <button class="fp3d-btn fp3d-tech-undo" ?disabled=${!this._canUndo} title="Ctrl+Z" @click=${() => {
+      <button class="hs3d-btn hs3d-tech-undo" ?disabled=${!this._canUndo} title="Ctrl+Z" @click=${() => {
         this._runDraft = null;
         this.undo();
       }}>↶ ${this.t("undo")}</button>
       <h4>${this.t("tech_feeds")}</h4>
       ${kinds.map((k) => {
         const done = rules.feedDone(area, k);
-        return html`<button class="fp3d-btn fp3d-tech-feed ${this._feedKind === k ? "fp3d-primary" : ""} ${done ? "fp3d-on" : ""}" ?disabled=${done} @click=${() => {
+        return html`<button class="hs3d-btn hs3d-tech-feed ${this._feedKind === k ? "hs3d-primary" : ""} ${done ? "hs3d-on" : ""}" ?disabled=${done} @click=${() => {
           this._runDraft = null;
           this._feedKind = this._feedKind === k ? null : k;
           this._runMode = this._feedKind ? "feed" : "draw";
         }}><i>${k === "waste" ? "🟤" : "〰"}</i>${this.t(`feed_${k}` as I18nKey)}${done ? html`<small>✓</small>` : nothing}</button>`;
       })}
-      ${!(area.pool?.ports ?? []).some((q) => q.kind !== "waste") ? html`<p class="fp3d-sub">${this.t("tech_no_ports")}</p>` : nothing}
+      ${!(area.pool?.ports ?? []).some((q) => q.kind !== "waste") ? html`<p class="hs3d-sub">${this.t("tech_no_ports")}</p>` : nothing}
       <h4>${this.t("tech_devices")}</h4>
-      <div class="fp3d-wv-tiles">${(["pool_pump", "pool_filter", "pool_heat_pump", "pool_dosing"] as const).map(add)}</div>
+      <div class="hs3d-wv-tiles">${(["pool_pump", "pool_filter", "pool_heat_pump", "pool_dosing"] as const).map(add)}</div>
       <h4>${this.t("tech_fittings")}</h4>
       ${fit("valve", "wall_run_valve")} ${fit("sight", "wall_run_sight")}
-      <button class="fp3d-btn ${this._runMode === "tee" ? "fp3d-primary" : ""}" title=${this.t("tech_step_tee")} @click=${() => {
+      <button class="hs3d-btn ${this._runMode === "tee" ? "hs3d-primary" : ""}" title=${this.t("tech_step_tee")} @click=${() => {
         this._runDraft = null;
         this._runMode = this._runMode === "tee" ? "draw" : "tee";
       }}>+ ${this.t("joint_add_tee")}</button>
-      <p class="fp3d-sub">${this.t("tech_hint")}</p>
+      <p class="hs3d-sub">${this.t("tech_hint")}</p>
     </aside>`;
   }
 
@@ -9111,9 +9211,9 @@ export class Fp3dEditor extends LitElement {
     if (!rules) return nothing;
     const ports = area.pool?.ports ?? [];
     const devs = c.floor.furniture.filter((f) => (POOL_DEVICES as readonly string[]).includes(f.type));
-    const box = (n: number | null, text: string) => html`<div class="fp3d-tech-step ${n === null ? "fp3d-done" : ""}"><b>${n === null ? "✓" : this.t("tech_step", { n })}</b>${text}</div>`;
+    const box = (n: number | null, text: string) => html`<div class="hs3d-tech-step ${n === null ? "hs3d-done" : ""}"><b>${n === null ? "✓" : this.t("tech_step", { n })}</b>${text}</div>`;
     if (this._runMode === "feed") return box(1, this.t("tech_feed_place"));
-    if (this._runMode === "erase") return html`<div class="fp3d-tech-step fp3d-tech-erasing"><b>🧽 ${this.t("tech_erase")}</b>${this.t("tech_erase_hint")}</div>`;
+    if (this._runMode === "erase") return html`<div class="hs3d-tech-step hs3d-tech-erasing"><b>🧽 ${this.t("tech_erase")}</b>${this.t("tech_erase_hint")}</div>`;
     if (this._runMode === "valve" || this._runMode === "sight") return box(4, this.t("tech_step_fit"));
     if (this._runMode === "tee") return box(4, this.t("tech_step_tee"));
     if (this._runDraft) return box(3, this.t("tech_step_drawing"));
@@ -9150,14 +9250,14 @@ export class Fp3dEditor extends LitElement {
     const rules = this.pipeRules;
     if (!rules) return nothing;
     const issues = rules.issues(c.pool, devs);
-    if (!issues.length) return html`<span class="fp3d-tech-ok">✓ ${this.t("tech_ok")}</span>`;
+    if (!issues.length) return html`<span class="hs3d-tech-ok">✓ ${this.t("tech_ok")}</span>`;
     const loose = issues.filter((i) => i.kind === "loose").length;
     const text = [
       ...(loose ? [this.t("tech_issue_loose", { n: loose })] : []),
       ...issues.filter((i) => i.kind === "port").map((i) => this.t("tech_issue_port", { name: this.poolNodeLabel(c.pool, i.node) })),
       ...issues.filter((i) => i.kind === "feed").map((i) => this.t("tech_issue_feed", { name: this.t(`feed_${i.node}` as I18nKey) })),
     ];
-    return html`<span class="fp3d-tech-issues">⚠ ${text.slice(0, 4).join(" · ")}${text.length > 4 ? " …" : ""}</span>`;
+    return html`<span class="hs3d-tech-issues">⚠ ${text.slice(0, 4).join(" · ")}${text.length > 4 ? " …" : ""}</span>`;
   }
 
   /** A hole through the wall (or the floor in front of it), a T- or Y-piece where the wall was tapped. */
@@ -9433,7 +9533,7 @@ export class Fp3dEditor extends LitElement {
       placed.push({ s: w.s, y: q.y });
       const label = near && this.wvScale > 0.5 ? "" : text;
       return [
-        svg`<g class="fp3d-wv-node ${cls} ${joint ? "fp3d-wv-joint" : ""}" transform="translate(${X(w.s)} ${Y(q.y)}) scale(${this.wvScale})" @pointerdown=${(e: PointerEvent) => joint && this.jointDown(e, joint, w.d)}>
+        svg`<g class="hs3d-wv-node ${cls} ${joint ? "hs3d-wv-joint" : ""}" transform="translate(${X(w.s)} ${Y(q.y)}) scale(${this.wvScale})" @pointerdown=${(e: PointerEvent) => joint && this.jointDown(e, joint, w.d)}>
             <circle r="0.05" /><text y=${0.11 + near * 0.07}>${label}</text><title>${this.poolNodeLabel(c.pool, node)}</title>
           </g>`,
       ];
@@ -9445,7 +9545,7 @@ export class Fp3dEditor extends LitElement {
         return ports.length ? ports.flatMap((q) => marker(`dev:${f.id}:${q}`, this.t(`port_${q}` as I18nKey))) : marker(`dev:${f.id}`, letter[f.type]);
       }),
       ...(c.pool.pool?.joints ?? []).flatMap((j) =>
-        j.kind === "wall" || j.kind === "floor" ? marker(`joint:${j.id}:inside`, this.jointLabel(c.pool, j.id), "fp3d-wv-hole-mark", j.id) : marker(`joint:${j.id}`, this.jointLabel(c.pool, j.id), "", j.id),
+        j.kind === "wall" || j.kind === "floor" ? marker(`joint:${j.id}:inside`, this.jointLabel(c.pool, j.id), "hs3d-wv-hole-mark", j.id) : marker(`joint:${j.id}`, this.jointLabel(c.pool, j.id), "", j.id),
       ),
     ];
     // drawing the technical room: the water flows in the drawing as if the pump ran (blue, warm after a heating heat
@@ -9468,25 +9568,25 @@ export class Fp3dEditor extends LitElement {
       const [r, g, b] = rules.waterColor(f).map((v) => Math.round(v * 255));
       return `stroke: rgb(${r}, ${g}, ${b}); stroke-opacity: 0.95`;
     };
-    return svg`<g class="fp3d-wv-runs">
+    return svg`<g class="hs3d-wv-runs">
       ${nodes}
       ${c.runs.map(
-        (r) => svg`<g class="fp3d-wv-run ${r.id === sel ? "fp3d-wv-run-sel" : ""} ${wet && !wet.get(r.id)?.active ? "fp3d-wv-dry" : ""}">
-          ${r.pieces.map((pc) => svg`<line class=${pc.y0 < -0.01 && pc.y1 < -0.01 ? "fp3d-wv-under" : ""} style=${wetStyle(r.id)} x1=${X(pc.s0)} y1=${Y(pc.y0)} x2=${X(pc.s1)} y2=${Y(pc.y1)} @pointerdown=${(e: PointerEvent) => this.runPieceDown(e, c, r, pc.k)} />`)}
-          ${r.ends.map((e) => svg`<circle class="fp3d-wv-end" cx=${X(e.s)} cy=${Y(e.y)} r="0.035" />`)}
+        (r) => svg`<g class="hs3d-wv-run ${r.id === sel ? "hs3d-wv-run-sel" : ""} ${wet && !wet.get(r.id)?.active ? "hs3d-wv-dry" : ""}">
+          ${r.pieces.map((pc) => svg`<line class=${pc.y0 < -0.01 && pc.y1 < -0.01 ? "hs3d-wv-under" : ""} style=${wetStyle(r.id)} x1=${X(pc.s0)} y1=${Y(pc.y0)} x2=${X(pc.s1)} y2=${Y(pc.y1)} @pointerdown=${(e: PointerEvent) => this.runPieceDown(e, c, r, pc.k)} />`)}
+          ${r.ends.map((e) => svg`<circle class="hs3d-wv-end" cx=${X(e.s)} cy=${Y(e.y)} r="0.035" />`)}
           ${r.fittings.map((f) =>
             f.kind === "valve"
-              ? svg`<g class="fp3d-wv-valve ${f.open ? "" : "fp3d-wv-shut"}" transform="translate(${X(f.s)} ${Y(f.y)}) scale(${this.wvScale})" @pointerdown=${(e: PointerEvent) => this.fittingDown(e, c, r.id, f.id)}>
+              ? svg`<g class="hs3d-wv-valve ${f.open ? "" : "hs3d-wv-shut"}" transform="translate(${X(f.s)} ${Y(f.y)}) scale(${this.wvScale})" @pointerdown=${(e: PointerEvent) => this.fittingDown(e, c, r.id, f.id)}>
                   <circle r="0.05" /><line x1="0" y1="0" x2=${f.open ? 0.11 : 0} y2=${f.open ? 0 : -0.11} />
                 </g>`
-              : svg`<rect class="fp3d-wv-sight" x=${X(f.s) - 0.06} y=${Y(f.y) - 0.035} width="0.12" height="0.07" rx="0.02" @pointerdown=${(e: PointerEvent) => this.fittingDown(e, c, r.id, f.id)} />`,
+              : svg`<rect class="hs3d-wv-sight" x=${X(f.s) - 0.06} y=${Y(f.y) - 0.035} width="0.12" height="0.07" rx="0.02" @pointerdown=${(e: PointerEvent) => this.fittingDown(e, c, r.id, f.id)} />`,
           )}
-          ${r.id === sel ? r.points.map((q) => svg`<circle class="fp3d-wv-runpt ${this._runSel?.pt === q.i ? "fp3d-on" : ""}" cx=${X(q.s)} cy=${Y(q.y)} r="0.04" @pointerdown=${(e: PointerEvent) => this.runPointDown(e, c, r.id, q.i)} />`) : nothing}
+          ${r.id === sel ? r.points.map((q) => svg`<circle class="hs3d-wv-runpt ${this._runSel?.pt === q.i ? "hs3d-on" : ""}" cx=${X(q.s)} cy=${Y(q.y)} r="0.04" @pointerdown=${(e: PointerEvent) => this.runPointDown(e, c, r.id, q.i)} />`) : nothing}
         </g>`,
       )}
-      ${draft.length ? svg`<polyline class="fp3d-wv-draft" points=${draft.map(toView).join(" ")} />` : nothing}
-      ${this.techStroke && this.techStroke.length > 1 ? svg`<polyline class="fp3d-wv-draft fp3d-wv-stroke" points=${this.techStroke.map((p) => `${X(p.s)},${Y(p.y)}`).join(" ")} />` : nothing}
-      ${last && hover ? svg`<line class="fp3d-wv-draft fp3d-wv-rubber" x1=${toView(last).split(",")[0]} y1=${toView(last).split(",")[1]} x2=${X(hover[0])} y2=${Y(hover[1])} />` : nothing}
+      ${draft.length ? svg`<polyline class="hs3d-wv-draft" points=${draft.map(toView).join(" ")} />` : nothing}
+      ${this.techStroke && this.techStroke.length > 1 ? svg`<polyline class="hs3d-wv-draft hs3d-wv-stroke" points=${this.techStroke.map((p) => `${X(p.s)},${Y(p.y)}`).join(" ")} />` : nothing}
+      ${last && hover ? svg`<line class="hs3d-wv-draft hs3d-wv-rubber" x1=${toView(last).split(",")[0]} y1=${toView(last).split(",")[1]} x2=${X(hover[0])} y2=${Y(hover[1])} />` : nothing}
     </g>`;
   }
 
@@ -9495,19 +9595,19 @@ export class Fp3dEditor extends LitElement {
     const mode = this._runMode;
     const d = this._runDraft;
     if (mode === "hole_wall" || mode === "hole_floor" || mode === "tee" || mode === "y")
-      return html`<span class="fp3d-muted">${this.t("wall_run_place")}</span>
-        <button class="fp3d-btn" @click=${() => (this._runMode = null)}>${this.t("cancel")}</button>`;
+      return html`<span class="hs3d-muted">${this.t("wall_run_place")}</span>
+        <button class="hs3d-btn" @click=${() => (this._runMode = null)}>${this.t("cancel")}</button>`;
     if (mode === "valve" || mode === "sight")
-      return html`<span class="fp3d-muted">${this.t("wall_run_fit")}</span>
-        <button class="fp3d-btn" @click=${() => (this._runMode = null)}>${this.t("cancel")}</button>`;
+      return html`<span class="hs3d-muted">${this.t("wall_run_fit")}</span>
+        <button class="hs3d-btn" @click=${() => (this._runMode = null)}>${this.t("cancel")}</button>`;
     if (mode === "draw")
-      return html`<span class="fp3d-muted">${this.t(d ? "wall_run_next" : "wall_run_start")}</span>
+      return html`<span class="hs3d-muted">${this.t(d ? "wall_run_next" : "wall_run_start")}</span>
         ${d
-          ? html`<button class="fp3d-btn" @click=${() => this.runOut(c, "down")}>${this.t("wall_run_down")}</button>
-              <button class="fp3d-btn" @click=${() => this.runOut(c, "through")}>${this.t("wall_run_through")}</button>
-              <button class="fp3d-btn fp3d-primary" @click=${() => this.finishRun("", null)}>${this.t("wall_run_done")}</button>`
+          ? html`<button class="hs3d-btn" @click=${() => this.runOut(c, "down")}>${this.t("wall_run_down")}</button>
+              <button class="hs3d-btn" @click=${() => this.runOut(c, "through")}>${this.t("wall_run_through")}</button>
+              <button class="hs3d-btn hs3d-primary" @click=${() => this.finishRun("", null)}>${this.t("wall_run_done")}</button>`
           : nothing}
-        <button class="fp3d-btn" @click=${() => {
+        <button class="hs3d-btn" @click=${() => {
           this._runDraft = null;
           this._runMode = null;
         }}>${this.t("cancel")}</button>`;
@@ -9532,16 +9632,16 @@ export class Fp3dEditor extends LitElement {
         )
         : nothing}
       ${admin
-        ? html`<button class="fp3d-btn" @click=${() => this.kitFitting(c, "valve")}>${this.t("wall_run_valve")}</button>
-            <button class="fp3d-btn" @click=${() => this.kitFitting(c, "sight")}>${this.t("wall_run_sight")}</button>
+        ? html`<button class="hs3d-btn" @click=${() => this.kitFitting(c, "valve")}>${this.t("wall_run_valve")}</button>
+            <button class="hs3d-btn" @click=${() => this.kitFitting(c, "sight")}>${this.t("wall_run_sight")}</button>
             ${loose
-              ? html`<button class="fp3d-btn" @click=${() => {
+              ? html`<button class="hs3d-btn" @click=${() => {
                   this._runMode = "draw";
                   const draft: RunDraft = { pool: c.pool.id, from: "", fromT: null, extend: { pipe: q.id, end: loose }, pts: [], anchor: null, wall: c.key, d: c.gap };
                   this._runDraft = { ...draft, anchor: this.runLast(draft, c) };
                 }}>${this.t("wall_run_more")}</button>`
               : nothing}
-            <button class="fp3d-btn" title=${this.t("pool_pipe_reverse")} @click=${() =>
+            <button class="hs3d-btn" title=${this.t("pool_pipe_reverse")} @click=${() =>
               this.changePool(c.pool.id, (l) => {
                 const x = l.pipes?.find((y) => y.id === q.id);
                 if (!x) return;
@@ -9549,12 +9649,12 @@ export class Fp3dEditor extends LitElement {
                 [x.from, x.to, x.points, x.heights] = [x.to, x.from, [...x.points].reverse(), [...(x.heights ?? [])].reverse()];
                 x.fittings = x.fittings?.map((f) => ({ ...f, at: round(Math.max(0, pathLengthOf(x, nodeAt) - f.at)) }));
               })}>⇄</button>
-            <button class="fp3d-btn fp3d-danger" @click=${() => {
+            <button class="hs3d-btn hs3d-danger" @click=${() => {
               this.changePool(c.pool.id, (l) => (l.pipes = (l.pipes ?? []).filter((y) => y.id !== q.id)));
               this._runSel = null;
             }}>${this.t("delete")}</button>`
         : nothing}
-      <span class="fp3d-muted">${this.t("wall_run_tip")}</span>`;
+      <span class="hs3d-muted">${this.t("wall_run_tip")}</span>`;
   }
 
   // ------------------------------------------------------------------ the pool tool
@@ -9947,22 +10047,22 @@ export class Fp3dEditor extends LitElement {
     const rows = ports.map((n) => {
       const conns = connectionsAt(pipes, joints, n);
       const join = this._cardJoin?.port === n ? this._cardJoin : null;
-      return html`<div class="fp3d-pc-row ${conns.length ? "fp3d-on" : ""}">
+      return html`<div class="hs3d-pc-row ${conns.length ? "hs3d-on" : ""}">
         <b>${portName(n)}</b>
-        <div class="fp3d-pc-conns">
+        <div class="hs3d-pc-conns">
           ${conns.map(
-            (c) => html`<div class="fp3d-pc-conn">
-              <div class="fp3d-pc-chain">
-                ${[...c.holes.map((h) => viaText({ kind: "hole", joint: h.joint, dir: h.dir })), ...c.fittings.map((k) => viaText({ kind: k }))].map((t) => html`<span class="fp3d-pc-arrow">→</span><span class="fp3d-pc-tile">${t}</span>`)}
-                <span class="fp3d-pc-arrow">→</span>
+            (c) => html`<div class="hs3d-pc-conn">
+              <div class="hs3d-pc-chain">
+                ${[...c.holes.map((h) => viaText({ kind: "hole", joint: h.joint, dir: h.dir })), ...c.fittings.map((k) => viaText({ kind: k }))].map((t) => html`<span class="hs3d-pc-arrow">→</span><span class="hs3d-pc-tile">${t}</span>`)}
+                <span class="hs3d-pc-arrow">→</span>
                 ${c.other
-                  ? html`<button class="fp3d-pc-tile fp3d-pc-end" title=${this.t("card_open_other")} @click=${() => this.openCard(a.id, nodePart(c.other))}>${label(c.other)}</button>`
-                  : html`<span class="fp3d-pc-tile fp3d-muted">${this.t("pool_loose_end")}</span>`}
+                  ? html`<button class="hs3d-pc-tile hs3d-pc-end" title=${this.t("card_open_other")} @click=${() => this.openCard(a.id, nodePart(c.other))}>${label(c.other)}</button>`
+                  : html`<span class="hs3d-pc-tile hs3d-muted">${this.t("pool_loose_end")}</span>`}
               </div>
               ${admin
-                ? html`<span class="fp3d-pc-tools">
-                    ${c.other ? html`<button class="fp3d-btn" @click=${() => this.cardReroute(a, c)}>${this.t("card_reroute")}</button>` : nothing}
-                    <button class="fp3d-btn fp3d-danger" @click=${() => this.cardDisconnect(a, c)}>${this.t("card_disconnect")}</button>
+                ? html`<span class="hs3d-pc-tools">
+                    ${c.other ? html`<button class="hs3d-btn" @click=${() => this.cardReroute(a, c)}>${this.t("card_reroute")}</button>` : nothing}
+                    <button class="hs3d-btn hs3d-danger" @click=${() => this.cardDisconnect(a, c)}>${this.t("card_disconnect")}</button>
                   </span>`
                 : nothing}
             </div>`,
@@ -9970,19 +10070,19 @@ export class Fp3dEditor extends LitElement {
           ${admin && (!conns.length || ports.length === 1)
             ? join
               ? this.renderJoinPicker(a, n, join, ends, holes, viaText)
-              : html`<button class="fp3d-btn ${conns.length ? "" : "fp3d-pc-open"}" @click=${() => (this._cardJoin = { port: n, to: "", vias: [] })}>+ ${this.t("card_connect_with")}</button>`
+              : html`<button class="hs3d-btn ${conns.length ? "" : "hs3d-pc-open"}" @click=${() => (this._cardJoin = { port: n, to: "", vias: [] })}>+ ${this.t("card_connect_with")}</button>`
             : nothing}
         </div>
       </div>`;
     });
     const [done, all] = this.partStatus(a, card.part);
     const at = where();
-    return html`<div class="fp3d-wv-veil fp3d-pc-veil" @click=${(e: Event) => onVeil(e) && close()}>
-      <div class="fp3d-pc" role="dialog" tabindex="0" @keydown=${(e: KeyboardEvent) => e.key === "Escape" && close()}>
-        <div class="fp3d-wv-head">
+    return html`<div class="hs3d-wv-veil hs3d-pc-veil" @click=${(e: Event) => onVeil(e) && close()}>
+      <div class="hs3d-pc" role="dialog" tabindex="0" @keydown=${(e: KeyboardEvent) => e.key === "Escape" && close()}>
+        <div class="hs3d-wv-head">
           ${joint && admin
             ? html`<input
-                class="fp3d-pc-name"
+                class="hs3d-pc-name"
                 .value=${joint.name ?? ""}
                 placeholder=${this.jointLabel(a, joint.id)}
                 title=${this.t("joint_name")}
@@ -9994,18 +10094,18 @@ export class Fp3dEditor extends LitElement {
                   });
                 }}
               />`
-            : html`<b class="fp3d-pc-title">${label(card.part)}</b>`}
-          <span class="fp3d-muted">${this.t("card_status", { a: done, b: all })}</span>
-          <span class="fp3d-wv-grow"></span>
-          <button class="fp3d-btn" title=${this.t("close")} @click=${close}>✕</button>
+            : html`<b class="hs3d-pc-title">${label(card.part)}</b>`}
+          <span class="hs3d-muted">${this.t("card_status", { a: done, b: all })}</span>
+          <span class="hs3d-wv-grow"></span>
+          <button class="hs3d-btn" title=${this.t("close")} @click=${close}>✕</button>
         </div>
-        <div class="fp3d-pc-body">
+        <div class="hs3d-pc-body">
           ${this.renderPartDrawing(a, card.part, ports)}
-          <div class="fp3d-pc-rows">${rows}</div>
+          <div class="hs3d-pc-rows">${rows}</div>
         </div>
-        <div class="fp3d-wv-foot">
+        <div class="hs3d-wv-foot">
           ${at
-            ? html`<button class="fp3d-btn" @click=${() => {
+            ? html`<button class="hs3d-btn" @click=${() => {
                 close();
                 this._wallView = null;
                 this._tool = "pool";
@@ -10013,14 +10113,14 @@ export class Fp3dEditor extends LitElement {
               }}>${this.t("card_show_plan")}</button>`
             : nothing}
           ${at && !port
-            ? html`<button class="fp3d-btn" @click=${() => {
+            ? html`<button class="hs3d-btn" @click=${() => {
                 close();
                 this.pickWall(at);
               }}>▦ ${this.t("card_show_wall")}</button>`
             : nothing}
-          <span class="fp3d-wv-grow"></span>
+          <span class="hs3d-wv-grow"></span>
           ${admin
-            ? html`<button class="fp3d-btn fp3d-danger" @click=${() => {
+            ? html`<button class="hs3d-btn hs3d-danger" @click=${() => {
                 close();
                 if (dev) this.deletePoolDevice(dev.id);
                 else if (port) this.deletePoolPort(a.id, port.id);
@@ -10063,49 +10163,49 @@ export class Fp3dEditor extends LitElement {
     const addVia = (v: ConnectVia) => set({ vias: [...join.vias, v] });
     // a hole already passed is not offered again
     const passed = new Set(join.vias.flatMap((v) => (v.kind === "hole" ? [v.joint] : [])));
-    return html`<div class="fp3d-pc-join">
-      <div class="fp3d-pc-chain">
-        <span class="fp3d-pc-tile fp3d-pc-start">${this.poolNodeLabel(a, port)}</span>
+    return html`<div class="hs3d-pc-join">
+      <div class="hs3d-pc-chain">
+        <span class="hs3d-pc-tile hs3d-pc-start">${this.poolNodeLabel(a, port)}</span>
         ${join.vias.map(
-          (v, i) => html`<span class="fp3d-pc-arrow">→</span
-            ><button class="fp3d-pc-tile fp3d-pc-stop" title=${this.t("delete")} @click=${() => set({ vias: join.vias.filter((_, k) => k !== i) })}>${viaText(v)} <i>✕</i></button>`,
+          (v, i) => html`<span class="hs3d-pc-arrow">→</span
+            ><button class="hs3d-pc-tile hs3d-pc-stop" title=${this.t("delete")} @click=${() => set({ vias: join.vias.filter((_, k) => k !== i) })}>${viaText(v)} <i>✕</i></button>`,
         )}
-        <span class="fp3d-pc-arrow">→</span>
+        <span class="hs3d-pc-arrow">→</span>
         ${join.to
-          ? html`<button class="fp3d-pc-tile fp3d-pc-end" title=${this.t("delete")} @click=${() => set({ to: "" })}>${this.poolNodeLabel(a, join.to)} <i>✕</i></button>`
-          : html`<span class="fp3d-pc-tile fp3d-pc-next">${this.t("card_next")}</span>`}
+          ? html`<button class="hs3d-pc-tile hs3d-pc-end" title=${this.t("delete")} @click=${() => set({ to: "" })}>${this.poolNodeLabel(a, join.to)} <i>✕</i></button>`
+          : html`<span class="hs3d-pc-tile hs3d-pc-next">${this.t("card_next")}</span>`}
       </div>
       ${join.to
         ? nothing
-        : html`<div class="fp3d-pc-steps">
+        : html`<div class="hs3d-pc-steps">
             ${holes.some((j) => !passed.has(j.id))
-              ? html`<div class="fp3d-pc-step">${this.t("card_step_hole")}</div>
+              ? html`<div class="hs3d-pc-step">${this.t("card_step_hole")}</div>
                   ${holes
                     .filter((j) => !passed.has(j.id))
                     .map(
-                      (j) => html`<div class="fp3d-pc-hole">
+                      (j) => html`<div class="hs3d-pc-hole">
                         <span>${this.jointLabel(a, j.id)}</span>
-                        <button class="fp3d-pc-pick" @click=${() => addVia({ kind: "hole", joint: j.id, dir: "in" })}>${this.t("card_hole_in")}</button>
-                        <button class="fp3d-pc-pick" @click=${() => addVia({ kind: "hole", joint: j.id, dir: "out" })}>${this.t("card_hole_out")}</button>
+                        <button class="hs3d-pc-pick" @click=${() => addVia({ kind: "hole", joint: j.id, dir: "in" })}>${this.t("card_hole_in")}</button>
+                        <button class="hs3d-pc-pick" @click=${() => addVia({ kind: "hole", joint: j.id, dir: "out" })}>${this.t("card_hole_out")}</button>
                       </div>`,
                     )}`
               : nothing}
-            <div class="fp3d-pc-step">${this.t("card_step_fit")}</div>
-            <div class="fp3d-pc-picks">
-              <button class="fp3d-pc-pick" @click=${() => addVia({ kind: "valve" })}>${this.t("wall_run_valve")}</button>
-              <button class="fp3d-pc-pick" @click=${() => addVia({ kind: "sight" })}>${this.t("wall_run_sight")}</button>
+            <div class="hs3d-pc-step">${this.t("card_step_fit")}</div>
+            <div class="hs3d-pc-picks">
+              <button class="hs3d-pc-pick" @click=${() => addVia({ kind: "valve" })}>${this.t("wall_run_valve")}</button>
+              <button class="hs3d-pc-pick" @click=${() => addVia({ kind: "sight" })}>${this.t("wall_run_sight")}</button>
             </div>
-            <div class="fp3d-pc-step">${this.t("card_step_end")}</div>
+            <div class="hs3d-pc-step">${this.t("card_step_end")}</div>
             ${groups.map(
-              ({ g, items }) => html`<div class="fp3d-pc-group">
-                <span class="fp3d-pc-glabel">${this.t(`card_group_${g}` as I18nKey)}</span>
-                <div class="fp3d-pc-picks">${items.map((e) => html`<button class="fp3d-pc-pick fp3d-pc-target" @click=${() => set({ to: e.node })}>${e.label}</button>`)}</div>
+              ({ g, items }) => html`<div class="hs3d-pc-group">
+                <span class="hs3d-pc-glabel">${this.t(`card_group_${g}` as I18nKey)}</span>
+                <div class="hs3d-pc-picks">${items.map((e) => html`<button class="hs3d-pc-pick hs3d-pc-target" @click=${() => set({ to: e.node })}>${e.label}</button>`)}</div>
               </div>`,
             )}
           </div>`}
-      <span class="fp3d-pc-tools">
-        <button class="fp3d-btn fp3d-primary" ?disabled=${!join.to} @click=${() => this.cardConnect(a, port, join.to, join.vias)}>✓ ${this.t("card_lay")}</button>
-        <button class="fp3d-btn" @click=${() => (this._cardJoin = null)}>${this.t("cancel")}</button>
+      <span class="hs3d-pc-tools">
+        <button class="hs3d-btn hs3d-primary" ?disabled=${!join.to} @click=${() => this.cardConnect(a, port, join.to, join.vias)}>✓ ${this.t("card_lay")}</button>
+        <button class="hs3d-btn" @click=${() => (this._cardJoin = null)}>${this.t("cancel")}</button>
       </span>
     </div>`;
   }
@@ -10127,34 +10227,34 @@ export class Fp3dEditor extends LitElement {
     const t = joint?.kind ?? (dev ? dev.type : "port");
     if (t === "tee") {
       Object.assign(at, { in: [20, 60], out1: [180, 60], out2: [100, 130] });
-      body = svg`<path class="fp3d-pc-body-shape" d="M 55 48 H 145 V 72 H 112 V 100 H 88 V 72 H 55 Z" />`;
+      body = svg`<path class="hs3d-pc-body-shape" d="M 55 48 H 145 V 72 H 112 V 100 H 88 V 72 H 55 Z" />`;
     } else if (t === "y") {
       Object.assign(at, { in: [20, 70], out1: [180, 25], out2: [180, 115] });
-      body = svg`<path class="fp3d-pc-body-shape" d="M 55 58 H 95 L 140 30 L 152 50 L 112 70 L 152 90 L 140 110 L 95 82 H 55 Z" />`;
+      body = svg`<path class="hs3d-pc-body-shape" d="M 55 58 H 95 L 140 30 L 152 50 L 112 70 L 152 90 L 140 110 L 95 82 H 55 Z" />`;
     } else if (t === "wall" || t === "floor") {
       Object.assign(at, { outside: [20, 70], inside: [180, 70] });
-      body = svg`<rect class="fp3d-pc-wall" x="85" y="10" width="30" height="120" /><rect class="fp3d-pc-body-shape" x="70" y="58" width="60" height="24" rx="4" />
-        <text class="fp3d-pc-side" x="40" y="22">${this.t("port_outside")}</text><text class="fp3d-pc-side" x="160" y="22">${this.t("port_inside")}</text>`;
+      body = svg`<rect class="hs3d-pc-wall" x="85" y="10" width="30" height="120" /><rect class="hs3d-pc-body-shape" x="70" y="58" width="60" height="24" rx="4" />
+        <text class="hs3d-pc-side" x="40" y="22">${this.t("port_outside")}</text><text class="hs3d-pc-side" x="160" y="22">${this.t("port_inside")}</text>`;
     } else if (t === "pool_pump") {
       Object.assign(at, { suction: [20, 95], pressure: [110, 10] });
-      body = svg`<rect class="fp3d-pc-body-shape" x="50" y="70" width="70" height="50" rx="8" /><circle class="fp3d-pc-body-shape" cx="140" cy="85" r="30" /><rect class="fp3d-pc-body-shape" x="98" y="40" width="24" height="32" />`;
+      body = svg`<rect class="hs3d-pc-body-shape" x="50" y="70" width="70" height="50" rx="8" /><circle class="hs3d-pc-body-shape" cx="140" cy="85" r="30" /><rect class="hs3d-pc-body-shape" x="98" y="40" width="24" height="32" />`;
     } else if (t === "pool_filter") {
       Object.assign(at, { pump: [20, 40], return: [180, 40], waste: [100, 4] });
-      body = svg`<ellipse class="fp3d-pc-body-shape" cx="100" cy="95" rx="45" ry="40" /><rect class="fp3d-pc-body-shape" x="70" y="28" width="60" height="26" rx="10" />`;
+      body = svg`<ellipse class="hs3d-pc-body-shape" cx="100" cy="95" rx="45" ry="40" /><rect class="hs3d-pc-body-shape" x="70" y="28" width="60" height="26" rx="10" />`;
     } else if (t === "pool_heat_pump") {
       Object.assign(at, { in: [180, 95], out: [180, 45] });
-      body = svg`<rect class="fp3d-pc-body-shape" x="30" y="20" width="120" height="100" rx="8" /><circle class="fp3d-pc-fan" cx="80" cy="70" r="32" />`;
+      body = svg`<rect class="hs3d-pc-body-shape" x="30" y="20" width="120" height="100" rx="8" /><circle class="hs3d-pc-fan" cx="80" cy="70" r="32" />`;
     } else {
       at[""] = [180, 70];
-      body = svg`<circle class="fp3d-pc-body-shape" cx="80" cy="70" r="40" />`;
+      body = svg`<circle class="hs3d-pc-body-shape" cx="80" cy="70" r="40" />`;
     }
     const centre: [number, number] = t === "pool_filter" ? [100, 41] : t === "pool_pump" ? [100, 85] : [100, 70];
-    return html`<svg class="fp3d-pc-draw" viewBox="0 0 200 140">
+    return html`<svg class="hs3d-pc-draw" viewBox="0 0 200 140">
       ${ports.map((n) => {
         const q = splitNode(n).port ?? "";
         const end = at[q] ?? at[""] ?? [180, 70];
         const lit = on(n);
-        return svg`<g class="fp3d-pc-stub ${lit ? "fp3d-on" : ""}" @click=${() => this.isAdmin && !lit && (this._cardJoin = { port: n, to: "", vias: [] })}>
+        return svg`<g class="hs3d-pc-stub ${lit ? "hs3d-on" : ""}" @click=${() => this.isAdmin && !lit && (this._cardJoin = { port: n, to: "", vias: [] })}>
           <line x1=${centre[0]} y1=${centre[1]} x2=${end[0]} y2=${end[1]} />
           <circle cx=${end[0]} cy=${end[1]} r="7" />
           <title>${q ? this.portText(n) : ""}</title>
@@ -10165,7 +10265,7 @@ export class Fp3dEditor extends LitElement {
         const q = splitNode(n).port;
         const end = at[q ?? ""] ?? [180, 70];
         // labels kept inside the drawing (a stub at the edge gets its name pulled in)
-        return q ? svg`<text class="fp3d-pc-label" x=${Math.min(162, Math.max(38, end[0]))} y=${end[1] < 70 ? end[1] + 20 : end[1] - 12}>${this.portText(n)}</text>` : nothing;
+        return q ? svg`<text class="hs3d-pc-label" x=${Math.min(162, Math.max(38, end[0]))} y=${end[1] < 70 ? end[1] + 20 : end[1] - 12}>${this.portText(n)}</text>` : nothing;
       })}
     </svg>`;
   }
@@ -10298,34 +10398,34 @@ export class Fp3dEditor extends LitElement {
       const ang = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
       const line = pts.map((q) => q.join(",")).join(" ");
       return svg`<g data-pipe=${p.id}>
-        <polyline class="fp3d-pipe-hit" points=${line} />
-        <polyline class="fp3d-pipe ${sel ? "fp3d-pipe-sel" : ""}" points=${line} />
-        <path class="fp3d-pipe-arrow" d="M -6 -5 L 5 0 L -6 5 Z" transform=${`translate(${(x0 + x1) / 2} ${(y0 + y1) / 2}) rotate(${ang})`} />
+        <polyline class="hs3d-pipe-hit" points=${line} />
+        <polyline class="hs3d-pipe ${sel ? "hs3d-pipe-sel" : ""}" points=${line} />
+        <path class="hs3d-pipe-arrow" d="M -6 -5 L 5 0 L -6 5 Z" transform=${`translate(${(x0 + x1) / 2} ${(y0 + y1) / 2}) rotate(${ang})`} />
         ${sel && this.isAdmin
-          ? svg`${pts.slice(0, -1).map((q, i) => svg`<line class="fp3d-pipe-seg" data-pipe-seg=${`${p.id}:${i + 1 - lead}`} x1=${q[0]} y1=${q[1]} x2=${pts[i + 1][0]} y2=${pts[i + 1][1]} />`)}
+          ? svg`${pts.slice(0, -1).map((q, i) => svg`<line class="hs3d-pipe-seg" data-pipe-seg=${`${p.id}:${i + 1 - lead}`} x1=${q[0]} y1=${q[1]} x2=${pts[i + 1][0]} y2=${pts[i + 1][1]} />`)}
               ${p.points.map((q, i) => {
                 const [x, y] = this.toScreen(q);
-                return svg`<g class="fp3d-vertex" data-pipe-pt=${`${p.id}:${i}`}><circle cx=${x} cy=${y} r="14" class="fp3d-hit" /><circle cx=${x} cy=${y} r="5" /></g>`;
+                return svg`<g class="hs3d-vertex" data-pipe-pt=${`${p.id}:${i}`}><circle cx=${x} cy=${y} r="14" class="hs3d-hit" /><circle cx=${x} cy=${y} r="5" /></g>`;
               })}`
           : nothing}
       </g>`;
     });
     const node = (id: string, at: Vec2, label: string, cls: string, title: string) => {
       const [x, y] = this.toScreen(at);
-      return svg`<g class="fp3d-pool-node ${cls}" data-pool-node=${id}><title>${title}</title><circle cx=${x} cy=${y} r="16" class="fp3d-hit" /><circle cx=${x} cy=${y} r="10" /><text x=${x} y=${y}>${label}</text></g>`;
+      return svg`<g class="hs3d-pool-node ${cls}" data-pool-node=${id}><title>${title}</title><circle cx=${x} cy=${y} r="16" class="hs3d-hit" /><circle cx=${x} cy=${y} r="10" /><text x=${x} y=${y}>${label}</text></g>`;
     };
-    const ports = a ? (a.pool?.ports ?? []).map((p) => node(`port:${p.id}`, [p.x, p.z], { skimmer: "S", drain: "B", inlet: "E", waste: "A" }[p.kind], `fp3d-pool-port-${p.kind}`, this.poolNodeLabel(a, `port:${p.id}`))) : [];
-    const devices = devs.map((f) => node(`dev:${f.id}`, [f.x, f.z], f.type === "pool_valve" ? (f.valve_open === false ? "✕" : "") : letter[f.type], `fp3d-pool-dev ${f.type === "pool_valve" && f.valve_open === false ? "fp3d-pool-closed" : ""}`, a ? this.poolNodeLabel(a, `dev:${f.id}`) : f.type));
+    const ports = a ? (a.pool?.ports ?? []).map((p) => node(`port:${p.id}`, [p.x, p.z], { skimmer: "S", drain: "B", inlet: "E", waste: "A" }[p.kind], `hs3d-pool-port-${p.kind}`, this.poolNodeLabel(a, `port:${p.id}`))) : [];
+    const devices = devs.map((f) => node(`dev:${f.id}`, [f.x, f.z], f.type === "pool_valve" ? (f.valve_open === false ? "✕" : "") : letter[f.type], `hs3d-pool-dev ${f.type === "pool_valve" && f.valve_open === false ? "hs3d-pool-closed" : ""}`, a ? this.poolNodeLabel(a, `dev:${f.id}`) : f.type));
     let draft: unknown = nothing;
     if (a && this._pipeDraft) {
       const from = this._pipeDraft.extend?.at ?? this.poolNodePos(a, this._pipeDraft.from);
       if (from) {
         const pts = [from, ...this._pipeDraft.points, ...(this._cursor ? [this._cursor] : [])].map((q) => this.toScreen(q).join(",")).join(" ");
-        draft = svg`<polyline class="fp3d-pipe fp3d-pipe-draft" points=${pts} />`;
+        draft = svg`<polyline class="hs3d-pipe hs3d-pipe-draft" points=${pts} />`;
       }
     }
     // T- and Y-pieces and holes: dragged in the plan, pipes drawn from and to them
-    const joints = a ? (a.pool?.joints ?? []).map((j) => node(`joint:${j.id}`, [j.x, j.z], j.kind === "wall" || j.kind === "floor" ? "◎" : j.kind === "y" ? "Y" : "T", "fp3d-pool-jointnode", this.jointLabel(a, j.id))) : [];
+    const joints = a ? (a.pool?.joints ?? []).map((j) => node(`joint:${j.id}`, [j.x, j.z], j.kind === "wall" || j.kind === "floor" ? "◎" : j.kind === "y" ? "Y" : "T", "hs3d-pool-jointnode", this.jointLabel(a, j.id))) : [];
     // loose ends of pipes laid on walls: in the pipe drawing a tap goes on from there
     const ends = pipes.flatMap((p) =>
       p.heights && p.points.length
@@ -10333,11 +10433,11 @@ export class Fp3dEditor extends LitElement {
             .filter((k) => !p[k])
             .map((k) => {
               const [x, y] = this.toScreen(k === "to" ? p.points[p.points.length - 1] : p.points[0]);
-              return svg`<g class="fp3d-pipe-end" data-pipe-end=${`${p.id}|${k}`}><circle cx=${x} cy=${y} r="14" class="fp3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>`;
+              return svg`<g class="hs3d-pipe-end" data-pipe-end=${`${p.id}|${k}`}><circle cx=${x} cy=${y} r="14" class="hs3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>`;
             })
         : [],
     );
-    return svg`<g class="fp3d-pool-plan">${lines}${draft}${joints}${ends}${ports}${devices}</g>`;
+    return svg`<g class="hs3d-pool-plan">${lines}${draft}${joints}${ends}${ports}${devices}</g>`;
   }
 
   /** The pool tool's sidebar: the pool's form, its ports, the technical room's devices and the pipes. */
@@ -10347,14 +10447,14 @@ export class Fp3dEditor extends LitElement {
     if (!a)
       return html`<section>
         <h3>🏊 ${this.t("tool_pool")}</h3>
-        <p class="fp3d-sub">${this.t(pools.length ? "pool_choose" : "pool_tool_empty")}</p>
+        <p class="hs3d-sub">${this.t(pools.length ? "pool_choose" : "pool_tool_empty")}</p>
         ${pools.length
-          ? html`<div class="fp3d-actions">${pools.map((p, i) => html`<button class="fp3d-btn" @click=${() => this.selectItem("outdoor", p.id)}>🏊 ${this.t("out_pool")} ${pools.length > 1 ? i + 1 : ""}</button>`)}</div>`
+          ? html`<div class="hs3d-actions">${pools.map((p, i) => html`<button class="hs3d-btn" @click=${() => this.selectItem("outdoor", p.id)}>🏊 ${this.t("out_pool")} ${pools.length > 1 ? i + 1 : ""}</button>`)}</div>`
           : nothing}
       </section>`;
     return html`${pools.length > 1
         ? html`<section>
-            <div class="fp3d-seg">${pools.map((p, i) => html`<button aria-pressed=${p.id === a.id} @click=${() => this.selectItem("outdoor", p.id)}>🏊 ${i + 1}</button>`)}</div>
+            <div class="hs3d-seg">${pools.map((p, i) => html`<button aria-pressed=${p.id === a.id} @click=${() => this.selectItem("outdoor", p.id)}>🏊 ${i + 1}</button>`)}</div>
           </section>`
         : nothing}
       ${this.renderPoolTech(a)} ${this.renderOutdoorForm(a)}`;
@@ -10369,23 +10469,23 @@ export class Fp3dEditor extends LitElement {
     const devs = this._doc.floors.flatMap((f) => f.furniture).filter((m) => (POOL_DEVICES as readonly string[]).includes(m.type));
     const pipe = pipes.find((p) => p.id === this._pipeId);
     return html`<section>
-        <button class="fp3d-btn fp3d-primary fp3d-wide" ?disabled=${!admin} title=${this.t("tech_open_hint")} @click=${() => {
+        <button class="hs3d-btn hs3d-primary hs3d-wide" ?disabled=${!admin} title=${this.t("tech_open_hint")} @click=${() => {
           this.techPick = true;
           this._wallPick = true;
         }}>🛠 ${this.t("tech_open")}</button>
-        <p class="fp3d-sub">${this.t("tech_open_hint")}</p>
+        <p class="hs3d-sub">${this.t("tech_open_hint")}</p>
       </section>
       <section>
         <h3>${this.t("pool_ports")}</h3>
-        <div class="fp3d-actions">
-          ${(["skimmer", "drain", "inlet", "waste"] as const).map((k) => html`<button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.addPoolPort(k)}>+ ${this.t(`pool_port_${k}` as I18nKey)}</button>`)}
+        <div class="hs3d-actions">
+          ${(["skimmer", "drain", "inlet", "waste"] as const).map((k) => html`<button class="hs3d-btn" ?disabled=${!admin} @click=${() => this.addPoolPort(k)}>+ ${this.t(`pool_port_${k}` as I18nKey)}</button>`)}
         </div>
         ${ports.map(
-          (p) => html`<div class="fp3d-pool-row">
-            <button class="fp3d-link" title=${this.t("card_open")} @click=${() => this.openCard(a.id, `port:${p.id}`)}>${this.poolNodeLabel(a, `port:${p.id}`)}</button>
-            <span class="fp3d-muted">${this.partStatus(a, `port:${p.id}`)[0] ? "✓" : "○"}</span>
+          (p) => html`<div class="hs3d-pool-row">
+            <button class="hs3d-link" title=${this.t("card_open")} @click=${() => this.openCard(a.id, `port:${p.id}`)}>${this.poolNodeLabel(a, `port:${p.id}`)}</button>
+            <span class="hs3d-muted">${this.partStatus(a, `port:${p.id}`)[0] ? "✓" : "○"}</span>
             ${p.kind === "inlet" || p.kind === "skimmer"
-              ? html`<label class="fp3d-pool-depth" title=${this.t("pool_port_depth_hint")}
+              ? html`<label class="hs3d-pool-depth" title=${this.t("pool_port_depth_hint")}
                   >${this.t("pool_port_depth")}
                   <input type="number" step="0.05" min="0" max="3" .value=${String(p.depth ?? (p.kind === "inlet" ? 0.3 : 0))} ?disabled=${!admin} @change=${(e: Event) => {
                     const v = Number((e.target as HTMLInputElement).value.replace(",", "."));
@@ -10397,22 +10497,22 @@ export class Fp3dEditor extends LitElement {
                   }} />m</label
                 >`
               : nothing}
-            <button class="fp3d-btn fp3d-danger" ?disabled=${!admin} title=${this.t("delete")} @click=${() => this.deletePoolPort(a.id, p.id)}>✕</button>
+            <button class="hs3d-btn hs3d-danger" ?disabled=${!admin} title=${this.t("delete")} @click=${() => this.deletePoolPort(a.id, p.id)}>✕</button>
           </div>`,
         )}
-        <p class="fp3d-sub">${this.t("pool_ports_hint")}</p>
+        <p class="hs3d-sub">${this.t("pool_ports_hint")}</p>
       </section>
       <section>
         <h3>${this.t("pool_devices")}</h3>
-        <div class="fp3d-actions">
-          ${POOL_DEVICES.filter((t) => t !== "pool_valve").map((t) => html`<button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.addPoolDevice(t)}>+ ${this.t(`furn_${t}` as I18nKey)}</button>`)}
-          <button class="fp3d-btn ${this._jointPlace === "tee" ? "fp3d-primary" : ""}" ?disabled=${!admin} title=${this.t("hint_joint_place")} @click=${() => (this._jointPlace = this._jointPlace === "tee" ? null : "tee")}>+ ${this.t("joint_add_tee")}</button>
-          <button class="fp3d-btn ${this._jointPlace === "y" ? "fp3d-primary" : ""}" ?disabled=${!admin} title=${this.t("hint_joint_place")} @click=${() => (this._jointPlace = this._jointPlace === "y" ? null : "y")}>+ ${this.t("joint_add_y")}</button>
+        <div class="hs3d-actions">
+          ${POOL_DEVICES.filter((t) => t !== "pool_valve").map((t) => html`<button class="hs3d-btn" ?disabled=${!admin} @click=${() => this.addPoolDevice(t)}>+ ${this.t(`furn_${t}` as I18nKey)}</button>`)}
+          <button class="hs3d-btn ${this._jointPlace === "tee" ? "hs3d-primary" : ""}" ?disabled=${!admin} title=${this.t("hint_joint_place")} @click=${() => (this._jointPlace = this._jointPlace === "tee" ? null : "tee")}>+ ${this.t("joint_add_tee")}</button>
+          <button class="hs3d-btn ${this._jointPlace === "y" ? "hs3d-primary" : ""}" ?disabled=${!admin} title=${this.t("hint_joint_place")} @click=${() => (this._jointPlace = this._jointPlace === "y" ? null : "y")}>+ ${this.t("joint_add_y")}</button>
         </div>
         ${devs.map(
-          (f) => html`<div class="fp3d-pool-row">
-            <button class="fp3d-link" title=${this.t("card_open")} @click=${() => this.openCard(a.id, `dev:${f.id}`)}>${this.poolNodeLabel(a, `dev:${f.id}`)}</button>
-            <span class="fp3d-ports">${devicePorts(f.type).map((q) => html`<i class=${pipes.some((p) => p.from === `dev:${f.id}:${q}` || p.to === `dev:${f.id}:${q}`) ? "fp3d-on" : ""}>${this.t(`port_${q}` as I18nKey)}</i>`)}</span>
+          (f) => html`<div class="hs3d-pool-row">
+            <button class="hs3d-link" title=${this.t("card_open")} @click=${() => this.openCard(a.id, `dev:${f.id}`)}>${this.poolNodeLabel(a, `dev:${f.id}`)}</button>
+            <span class="hs3d-ports">${devicePorts(f.type).map((q) => html`<i class=${pipes.some((p) => p.from === `dev:${f.id}:${q}` || p.to === `dev:${f.id}:${q}`) ? "hs3d-on" : ""}>${this.t(`port_${q}` as I18nKey)}</i>`)}</span>
             ${f.type === "pool_filter"
               ? html`<select ?disabled=${!admin} title=${this.t("pool_valve_type")} @change=${(e: Event) => this.setPoolDevice(f.id, { variant: (e.target as HTMLSelectElement).value === "top6" ? null : (e.target as HTMLSelectElement).value })}>
                     ${FILTER_VALVES.map((v) => html`<option value=${v} ?selected=${(f.variant ?? "top6") === v}>${this.t(`valve_${v}` as I18nKey)}</option>`)}
@@ -10425,47 +10525,47 @@ export class Fp3dEditor extends LitElement {
                     ${(["right", "left", "back"] as const).map((v) => html`<option value=${v} ?selected=${(f.variant ?? "right") === v}>${this.t("hp_ports")}: ${this.t(`hp_side_${v}` as I18nKey)}</option>`)}
                   </select>`
               : f.type === "pool_valve"
-                ? html`<label class="fp3d-check"
+                ? html`<label class="hs3d-check"
                     ><input type="checkbox" .checked=${f.valve_open !== false} ?disabled=${!admin} @change=${(e: Event) => this.setPoolDevice(f.id, { valve_open: (e.target as HTMLInputElement).checked ? null : false })} />
                     ${this.t("pool_valve_open")}</label
                   >`
                 : nothing}
-            <button class="fp3d-btn fp3d-danger" ?disabled=${!admin} title=${this.t("delete")} @click=${() => this.deletePoolDevice(f.id)}>✕</button>
+            <button class="hs3d-btn hs3d-danger" ?disabled=${!admin} title=${this.t("delete")} @click=${() => this.deletePoolDevice(f.id)}>✕</button>
           </div>`,
         )}
         ${(a.pool?.joints ?? []).map(
-          (j) => html`<div class="fp3d-pool-row">
-            <button class="fp3d-link" title=${this.t("card_open")} @click=${() => this.openCard(a.id, `joint:${j.id}`)}>${this.jointLabel(a, j.id)}</button>
-            <span class="fp3d-ports">${jointPorts(j.kind).map((q) => {
+          (j) => html`<div class="hs3d-pool-row">
+            <button class="hs3d-link" title=${this.t("card_open")} @click=${() => this.openCard(a.id, `joint:${j.id}`)}>${this.jointLabel(a, j.id)}</button>
+            <span class="hs3d-ports">${jointPorts(j.kind).map((q) => {
               const n = `joint:${j.id}:${q}`;
               const on = pipes.some((p) => p.from === n || p.to === n || ((j.kind ?? "tee") !== "wall" && (j.kind ?? "tee") !== "floor" && nodePart(p.from) === `joint:${j.id}` && !splitNode(p.from).port && q === "in"));
-              return html`<i class=${on ? "fp3d-on" : ""} title=${this.portText(n)}>${this.portText(n)}</i>`;
+              return html`<i class=${on ? "hs3d-on" : ""} title=${this.portText(n)}>${this.portText(n)}</i>`;
             })}</span>
-            <button class="fp3d-btn fp3d-danger" ?disabled=${!admin} title=${this.t("delete")} @click=${() =>
+            <button class="hs3d-btn hs3d-danger" ?disabled=${!admin} title=${this.t("delete")} @click=${() =>
               this.changePool(a.id, (l) => {
                 l.joints = (l.joints ?? []).filter((x) => x.id !== j.id);
                 l.pipes = (l.pipes ?? []).filter((p) => nodePart(p.from) !== `joint:${j.id}` && nodePart(p.to) !== `joint:${j.id}`);
               })}>✕</button>
           </div>`,
         )}
-        <p class="fp3d-sub">${this.t("pool_holes_hint")}</p>
+        <p class="hs3d-sub">${this.t("pool_holes_hint")}</p>
       </section>
 
       <section>
         <h3>${this.t("pool_pipes")}</h3>
-        <div class="fp3d-actions">
-          <button class="fp3d-btn ${this._pipeMode ? "fp3d-primary" : ""}" ?disabled=${!admin} @click=${() => ((this._pipeMode = !this._pipeMode), (this._pipeDraft = null))}>〰 ${this.t("pool_pipe_draw")}</button>
+        <div class="hs3d-actions">
+          <button class="hs3d-btn ${this._pipeMode ? "hs3d-primary" : ""}" ?disabled=${!admin} @click=${() => ((this._pipeMode = !this._pipeMode), (this._pipeDraft = null))}>〰 ${this.t("pool_pipe_draw")}</button>
         </div>
-        <p class="fp3d-sub">${this.t("pool_pipe_draw_hint")}</p>
+        <p class="hs3d-sub">${this.t("pool_pipe_draw_hint")}</p>
         ${pipes.map(
-          (p) => html`<div class="fp3d-pool-row ${p.id === this._pipeId ? "fp3d-pool-row-sel" : ""}">
-            <button class="fp3d-link" @click=${() => (this._pipeId = p.id)}>${this.poolNodeLabel(a, p.from)} → ${this.poolNodeLabel(a, p.to)}</button>
-            <button class="fp3d-btn" ?disabled=${!admin} title=${this.t("pool_pipe_reverse")} @click=${() => this.changePool(a.id, (l) => { const q = l.pipes?.find((x) => x.id === p.id); if (q) [q.from, q.to, q.points] = [q.to, q.from, [...q.points].reverse()]; })}>⇄</button>
-            <button class="fp3d-btn fp3d-danger" ?disabled=${!admin} title=${this.t("delete")} @click=${() => this.changePool(a.id, (l) => (l.pipes = (l.pipes ?? []).filter((x) => x.id !== p.id)))}>✕</button>
+          (p) => html`<div class="hs3d-pool-row ${p.id === this._pipeId ? "hs3d-pool-row-sel" : ""}">
+            <button class="hs3d-link" @click=${() => (this._pipeId = p.id)}>${this.poolNodeLabel(a, p.from)} → ${this.poolNodeLabel(a, p.to)}</button>
+            <button class="hs3d-btn" ?disabled=${!admin} title=${this.t("pool_pipe_reverse")} @click=${() => this.changePool(a.id, (l) => { const q = l.pipes?.find((x) => x.id === p.id); if (q) [q.from, q.to, q.points] = [q.to, q.from, [...q.points].reverse()]; })}>⇄</button>
+            <button class="hs3d-btn hs3d-danger" ?disabled=${!admin} title=${this.t("delete")} @click=${() => this.changePool(a.id, (l) => (l.pipes = (l.pipes ?? []).filter((x) => x.id !== p.id)))}>✕</button>
           </div>`,
         )}
         ${pipe
-          ? html`<div class="fp3d-form">
+          ? html`<div class="hs3d-form">
               ${this.len(this.t("pool_pipe_height"), pipe.height ?? 0.3, (v) => this.changePool(a.id, (l) => { const q = l.pipes?.find((x) => x.id === pipe.id); if (q) q.height = Math.min(10, Math.max(-5, round(v))); }), 0.05)}
             </div>`
           : nothing}
@@ -10489,15 +10589,15 @@ export class Fp3dEditor extends LitElement {
           ? html`${this.len(this.t("width"), b.x1 - b.x0, (v) => resize(cx - Math.max(1, v) / 2, b.z0, cx + Math.max(1, v) / 2, b.z1), 0.01, 1)}
             ${this.len(this.t("depth"), b.z1 - b.z0, (v) => resize(b.x0, cz - Math.max(1, v) / 2, b.x1, cz + Math.max(1, v) / 2), 0.01, 1)}`
           : nothing}
-      <label class="fp3d-check fp3d-wide" title=${this.t("pool_above_hint")}
+      <label class="hs3d-check hs3d-wide" title=${this.t("pool_above_hint")}
         ><input type="checkbox" .checked=${!!a.above} ?disabled=${!admin} @change=${(ev: Event) => this.updateOutdoor({ above: (ev.target as HTMLInputElement).checked || undefined })} />
         ${this.t("pool_above")}</label
       >
       ${a.above ? this.len(this.t("pool_height"), poolHeight(a), (v) => this.updateOutdoor({ height: Math.min(2.5, Math.max(0.4, round(v))) }), 0.05, 0.4) : nothing}
       ${this.len(this.t("pool_depth"), poolDepth(a), (v) => this.updateOutdoor({ depth: Math.min(5, Math.max(0.3, round(v))) }), 0.05, 0.3)}
       ${a.above ? nothing : this.len(this.t("pool_rim"), a.rim ?? 0.06, (v) => this.updateOutdoor({ rim: Math.min(2, Math.max(-0.3, round(v))) }), 0.01, -0.3)}
-      <p class="fp3d-sub fp3d-wide">${this.t("pool_depth_hint")}</p>
-      ${!a.above && this.floor && !poolSunken(this.floor, a) ? html`<p class="fp3d-sub fp3d-wide fp3d-warn">${this.t("pool_depth_ground")}</p>` : nothing}`;
+      <p class="hs3d-sub hs3d-wide">${this.t("pool_depth_hint")}</p>
+      ${!a.above && this.floor && !poolSunken(this.floor, a) ? html`<p class="hs3d-sub hs3d-wide hs3d-warn">${this.t("pool_depth_ground")}</p>` : nothing}`;
   }
 
   /** The pipe rules of a loaded module (Pool Pro); without them the pipe tools stay hidden. */
@@ -10575,21 +10675,21 @@ export class Fp3dEditor extends LitElement {
         case "heading":
           return html`<h3>${f.text}</h3>`;
         case "text":
-          return html`<p class="fp3d-sub fp3d-wide">${f.text}</p>`;
+          return html`<p class="hs3d-sub hs3d-wide">${f.text}</p>`;
         case "entity":
           return this.entitySelect(f.label, f.value, f.auto, this.entityOptions(f.filter), (v) => f.set(v));
         case "select":
-          return html`<label class="fp3d-field fp3d-wide"
+          return html`<label class="hs3d-field hs3d-wide"
             >${f.label}
             <select ?disabled=${!admin} @change=${(e: Event) => f.set((e.target as HTMLSelectElement).value)}>
               ${f.options.map((o) => html`<option value=${o.id} ?selected=${o.id === f.value}>${o.label}</option>`)}
             </select></label
           >`;
         case "check":
-          return html`<label class="fp3d-check fp3d-wide"><input type="checkbox" .checked=${f.value} ?disabled=${!admin} @change=${(e: Event) => f.set((e.target as HTMLInputElement).checked)} /> ${f.label}</label>`;
+          return html`<label class="hs3d-check hs3d-wide"><input type="checkbox" .checked=${f.value} ?disabled=${!admin} @change=${(e: Event) => f.set((e.target as HTMLInputElement).checked)} /> ${f.label}</label>`;
         case "number":
           // a plain number next to the entity pickers (a fixed flow rate, #987); cleared = none
-          return html`<label class="fp3d-field fp3d-wide"
+          return html`<label class="hs3d-field hs3d-wide"
               >${f.label}
               <input
                 type="number"
@@ -10606,32 +10706,32 @@ export class Fp3dEditor extends LitElement {
                   if (v === null || Number.isFinite(v)) f.set(v);
                 }}
               /></label>
-            ${f.hint ? html`<p class="fp3d-sub fp3d-wide">${f.hint}</p>` : nothing}`;
+            ${f.hint ? html`<p class="hs3d-sub hs3d-wide">${f.hint}</p>` : nothing}`;
         case "button":
-          return html`<button class="fp3d-btn ${f.primary ? "fp3d-primary" : ""} fp3d-wide" ?disabled=${!admin} title=${f.title ?? ""} @click=${() => f.onTap()}>${f.label}</button>`;
+          return html`<button class="hs3d-btn ${f.primary ? "hs3d-primary" : ""} hs3d-wide" ?disabled=${!admin} title=${f.title ?? ""} @click=${() => f.onTap()}>${f.label}</button>`;
         case "lines":
           return linesField(f.value, !admin, { label: f.label, placeholder: f.placeholder ?? this.t("lines_new"), add: this.t("lines_add"), remove: this.t("delete") }, (v) => f.set(v), true);
         case "images":
           for (const id of f.value) this.wantImage(id);
-          return html`<div class="fp3d-field fp3d-wide">
+          return html`<div class="hs3d-field hs3d-wide">
             <span>${f.label}</span>
             ${f.value.length
-              ? html`<div class="fp3d-thumbs">
+              ? html`<div class="hs3d-thumbs">
                   ${f.value.map(
-                    (id) => html`<span class="fp3d-thumbwrap"
-                      >${this._images[id] ? html`<img class="fp3d-thumb" src=${this._images[id].url} alt="" />` : html`<span class="fp3d-thumb fp3d-thumb-empty"></span>`}
-                      ${admin ? html`<button class="fp3d-chip" title=${this.t("delete")} @click=${() => f.set(f.value.filter((x) => x !== id))}>✕</button>` : nothing}</span
+                    (id) => html`<span class="hs3d-thumbwrap"
+                      >${this._images[id] ? html`<img class="hs3d-thumb" src=${this._images[id].url} alt="" />` : html`<span class="hs3d-thumb hs3d-thumb-empty"></span>`}
+                      ${admin ? html`<button class="hs3d-chip" title=${this.t("delete")} @click=${() => f.set(f.value.filter((x) => x !== id))}>✕</button>` : nothing}</span
                     >`,
                   )}
                 </div>`
               : nothing}
-            ${admin ? html`<label class="fp3d-btn fp3d-upload">${f.add}<input type="file" accept="image/*" multiple hidden @change=${(e: Event) => void this.uploadImages(e, (ids) => f.set([...f.value, ...ids]))} /></label>` : nothing}
+            ${admin ? html`<label class="hs3d-btn hs3d-upload">${f.add}<input type="file" accept="image/*" multiple hidden @change=${(e: Event) => void this.uploadImages(e, (ids) => f.set([...f.value, ...ids]))} /></label>` : nothing}
           </div>`;
       }
     };
     if (!wrap) return fields.map(field);
     return html`<section>
-      <div class="fp3d-form fp3d-links">${fields.map(field)}</div>
+      <div class="hs3d-form hs3d-links">${fields.map(field)}</div>
     </section>`;
   }
 
@@ -10639,7 +10739,7 @@ export class Fp3dEditor extends LitElement {
     return svg`
       <g>${floor.rooms.map((r) => {
         const pts = r.points.map((p) => this.toScreen(p).join(",")).join(" ");
-        return svg`<polygon data-room=${r.id} class=${r.id === this._roomId ? "fp3d-room fp3d-room-sel" : "fp3d-room"} points=${pts} />`;
+        return svg`<polygon data-room=${r.id} class=${r.id === this._roomId ? "hs3d-room hs3d-room-sel" : "hs3d-room"} points=${pts} />`;
       })}</g>
       ${this.renderEdgeHighlight()}
       <g pointer-events="none">${floor.rooms.map((r) => {
@@ -10647,10 +10747,10 @@ export class Fp3dEditor extends LitElement {
         // the selected room's name gets a handle to move it (idea: Banhammer1919)
         const g = r.id === this._roomId && this.isAdmin && this._tool === "select" ? this.labelGrip(r) : null;
         const grip = g
-          ? svg`<g class="fp3d-label-grip" data-room-label=${r.id} pointer-events="all"><title>${this.t("room_label_move")}</title><circle class="fp3d-hit" cx=${g[0]} cy=${g[1]} r="14" /><circle cx=${g[0]} cy=${g[1]} r="7" /><path d=${`M${g[0] - 4} ${g[1]}h8M${g[0]} ${g[1] - 4}v8`} /></g>`
+          ? svg`<g class="hs3d-label-grip" data-room-label=${r.id} pointer-events="all"><title>${this.t("room_label_move")}</title><circle class="hs3d-hit" cx=${g[0]} cy=${g[1]} r="14" /><circle cx=${g[0]} cy=${g[1]} r="7" /><path d=${`M${g[0] - 4} ${g[1]}h8M${g[0]} ${g[1] - 4}v8`} /></g>`
           : nothing;
-        return svg`<text class="fp3d-room-name" x=${cx} y=${cy - 2}>${r.name}</text>
-          <text class="fp3d-room-area" x=${cx} y=${cy + 14}>${this.area(polygonArea(r.points))}</text>${grip}`;
+        return svg`<text class="hs3d-room-name" x=${cx} y=${cy - 2}>${r.name}</text>
+          <text class="hs3d-room-area" x=${cx} y=${cy + 14}>${this.area(polygonArea(r.points))}</text>${grip}`;
       })}</g>
     `;
   }
@@ -10677,14 +10777,14 @@ export class Fp3dEditor extends LitElement {
     if (!r || i === null || i >= r.points.length) return nothing;
     const [x1, y1] = this.toScreen(r.points[i]);
     const [x2, y2] = this.toScreen(r.points[(i + 1) % r.points.length]);
-    return svg`<line class="fp3d-edge-hi" pointer-events="none" x1=${x1} y1=${y1} x2=${x2} y2=${y2} />`;
+    return svg`<line class="hs3d-edge-hi" pointer-events="none" x1=${x1} y1=${y1} x2=${x2} y2=${y2} />`;
   }
 
   private renderMeter(floor: Floor) {
     const m = this._doc.energy?.meter;
     if (!m || m.floor_id !== floor.id) return nothing;
     const [x, y] = this.toScreen([m.x, m.z]);
-    return svg`<g class="fp3d-meter" transform="translate(${x} ${y})" pointer-events="none">
+    return svg`<g class="hs3d-meter" transform="translate(${x} ${y})" pointer-events="none">
       <rect x="-11" y="-11" width="22" height="22" rx="5" />
       <path d="M1.5 -7 L-4 1 H0 L-1.5 7 L4 -1 H0 Z" />
     </g>`;
@@ -10705,11 +10805,11 @@ export class Fp3dEditor extends LitElement {
       const [hx, hy] = this.toScreen([f.x - Math.sin(a) * reach, f.z + Math.cos(a) * reach]);
       const [fx, fy] = this.toScreen([f.x - Math.sin(a) * (f.d / 2), f.z + Math.cos(a) * (f.d / 2)]);
       const lit = isLamp(f.type) && !!f.entity && f.entity !== "none" && this.hass?.states[f.entity]?.state === "on";
-      return svg`<g data-furniture=${f.id} class=${`fp3d-furn${sel || member ? " fp3d-furn-sel" : ""}${lit ? " fp3d-furn-lit" : ""}${f.show_if?.entity && !furnitureShown(this.hass, f) ? " fp3d-furn-away" : ""}${(ENERGY_DEVICES as readonly string[]).includes(f.type) ? " fp3d-energy-item" : ""}`}>
+      return svg`<g data-furniture=${f.id} class=${`hs3d-furn${sel || member ? " hs3d-furn-sel" : ""}${lit ? " hs3d-furn-lit" : ""}${f.show_if?.entity && !furnitureShown(this.hass, f) ? " hs3d-furn-away" : ""}${(ENERGY_DEVICES as readonly string[]).includes(f.type) ? " hs3d-energy-item" : ""}`}>
         <g transform="translate(${cx} ${cy}) rotate(${f.rotation}) scale(${f.mirror ? -k : k} ${k})">
-          <rect class="fp3d-furn-body" x=${-f.w / 2} y=${-f.d / 2} width=${f.w} height=${f.d} />
-          <g class="fp3d-furn-sym">${furnitureSymbol(f.type, f.w, f.d, f.h, f.variant)}</g>
-          <line class="fp3d-furn-front" x1=${-f.w / 2} y1=${f.d / 2} x2=${f.w / 2} y2=${f.d / 2} />
+          <rect class="hs3d-furn-body" x=${-f.w / 2} y=${-f.d / 2} width=${f.w} height=${f.d} />
+          <g class="hs3d-furn-sym">${furnitureSymbol(f.type, f.w, f.d, f.h, f.variant)}</g>
+          <line class="hs3d-furn-front" x1=${-f.w / 2} y1=${f.d / 2} x2=${f.w / 2} y2=${f.d / 2} />
         </g>
         ${big ? svg`<text x=${cx} y=${cy + 4}>${furnitureName(this.hass, f.type)}</text>` : nothing}
       </g>
@@ -10719,8 +10819,8 @@ export class Fp3dEditor extends LitElement {
             // item itself can still be grabbed and moved
             const out = Math.min(f.w, f.d) * k < 48 ? 14 / k : 0;
             const [x, y] = this.toScreen(furnitureCorner(f, [sx, sz], out));
-            return svg`<g class="fp3d-resize" data-resize=${`${f.id}:${sx}:${sz}`}>
-              <circle cx=${x} cy=${y} r="14" class="fp3d-hit" />
+            return svg`<g class="hs3d-resize" data-resize=${`${f.id}:${sx}:${sz}`}>
+              <circle cx=${x} cy=${y} r="14" class="hs3d-hit" />
               <rect x=${x - 5} y=${y - 5} width="10" height="10" rx="2" />
             </g>`;
           })
@@ -10729,14 +10829,14 @@ export class Fp3dEditor extends LitElement {
         ? (() => {
             // behind the item, away from the turn handle in front
             const [lx, ly] = this.toScreen([f.x + Math.sin(a) * (f.d / 2 + 18 / k), f.z - Math.cos(a) * (f.d / 2 + 18 / k)]);
-            return svg`<text class="fp3d-dim" x=${lx} y=${ly + 4}>${this.m(f.w, 2)} × ${this.m(f.d, 2)}</text>`;
+            return svg`<text class="hs3d-dim" x=${lx} y=${ly + 4}>${this.m(f.w, 2)} × ${this.m(f.d, 2)}</text>`;
           })()
         : nothing}
-      ${sel && f.locked ? svg`<text class="fp3d-lock" x=${hx} y=${hy + 5}>🔒</text>` : nothing}
+      ${sel && f.locked ? svg`<text class="hs3d-lock" x=${hx} y=${hy + 5}>🔒</text>` : nothing}
       ${sel && this.isAdmin && !f.locked
-        ? svg`<g class="fp3d-rotate" data-rotate=${f.id}>
+        ? svg`<g class="hs3d-rotate" data-rotate=${f.id}>
             <line x1=${fx} y1=${fy} x2=${hx} y2=${hy} />
-            <circle cx=${hx} cy=${hy} r="16" class="fp3d-hit" />
+            <circle cx=${hx} cy=${hy} r="16" class="hs3d-hit" />
             <circle cx=${hx} cy=${hy} r="8" />
             <path d="M${hx - 4} ${hy - 1}a4 4 0 1 1 2 3.5" />
           </g>`
@@ -10747,14 +10847,14 @@ export class Fp3dEditor extends LitElement {
   /** A dashed frame around several selected items (a block or a multi selection), and the frame being drawn. */
   private renderSelectionFrame(floor: Floor, set: string[]) {
     const d = this.drag;
-    const drawing = d?.kind === "marquee" ? svg`<rect class="fp3d-marquee" x=${Math.min(...[d.start, d.end].map((p) => this.toScreen(p)[0]))} y=${Math.min(...[d.start, d.end].map((p) => this.toScreen(p)[1]))} width=${Math.abs(this.toScreen(d.end)[0] - this.toScreen(d.start)[0])} height=${Math.abs(this.toScreen(d.end)[1] - this.toScreen(d.start)[1])} />` : nothing;
+    const drawing = d?.kind === "marquee" ? svg`<rect class="hs3d-marquee" x=${Math.min(...[d.start, d.end].map((p) => this.toScreen(p)[0]))} y=${Math.min(...[d.start, d.end].map((p) => this.toScreen(p)[1]))} width=${Math.abs(this.toScreen(d.end)[0] - this.toScreen(d.start)[0])} height=${Math.abs(this.toScreen(d.end)[1] - this.toScreen(d.start)[1])} />` : nothing;
     if (set.length < 2) return drawing;
     const pts = floor.furniture.filter((m) => set.includes(m.id)).flatMap((m) => furnitureFootprint(m));
     if (!pts.length) return drawing;
     const [x0, y0] = this.toScreen([Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1]))]);
     const [x1, y1] = this.toScreen([Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))]);
     const block = !this._multi.length;
-    return svg`${drawing}<g class=${`fp3d-selframe${block ? " fp3d-selframe-block" : ""}`}>
+    return svg`${drawing}<g class=${`hs3d-selframe${block ? " hs3d-selframe-block" : ""}`}>
       <rect x=${x0 - 6} y=${y0 - 6} width=${x1 - x0 + 12} height=${y1 - y0 + 12} rx="6" />
       <text x=${x0 - 4} y=${y0 - 12}>${block ? `▣ ${this.t("block_title")} · ${set.length}` : this.t("multi_title", { n: set.length })}</text>
     </g>`;
@@ -10768,26 +10868,26 @@ export class Fp3dEditor extends LitElement {
     const fixed = items.every((m) => this.isFixedItem("furniture", m.id));
     const some = !fixed && items.some((m) => this.isFixedItem("furniture", m.id));
     return html`<section>
-      <div class="fp3d-h3row"><h3>${block ? `▣ ${this.t("block_title")}` : this.t("multi_title", { n: items.length })}</h3></div>
-      <p class="fp3d-sub">${this.t(block ? "block_hint" : "multi_hint")}</p>
-      ${some ? html`<p class="fp3d-sub fp3d-wv-fixnote">${this.t("block_some_fixed")}</p>` : nothing}
-      <div class="fp3d-block-parts">
+      <div class="hs3d-h3row"><h3>${block ? `▣ ${this.t("block_title")}` : this.t("multi_title", { n: items.length })}</h3></div>
+      <p class="hs3d-sub">${this.t(block ? "block_hint" : "multi_hint")}</p>
+      ${some ? html`<p class="hs3d-sub hs3d-wv-fixnote">${this.t("block_some_fixed")}</p>` : nothing}
+      <div class="hs3d-block-parts">
         ${items.map(
-          (m) => html`<button class="fp3d-chip" title=${this.t("block_part_edit")} @click=${() => {
+          (m) => html`<button class="hs3d-chip" title=${this.t("block_part_edit")} @click=${() => {
             this.selectItem("furniture", m.id);
             this._single = !!m.group;
           }}>${m.name || furnitureName(this.hass, m.type)}</button>`,
         )}
       </div>
-      <div class="fp3d-actions">
+      <div class="hs3d-actions">
         ${block
-          ? html`<button class="fp3d-btn" @click=${() => this.ungroupSelection()}>${this.t("block_break")}</button>`
-          : html`<button class="fp3d-btn fp3d-primary" @click=${() => this.groupSelection()}>▣ ${this.t("block_make")}</button>`}
-        <button class="fp3d-btn" @click=${() => this.rotateSelection(-90)}>${this.t("rotate_left")}</button>
-        <button class="fp3d-btn" @click=${() => this.rotateSelection(90)}>${this.t("rotate_right")}</button>
-        <button class="fp3d-btn" @click=${() => this.duplicateFurniture()}>${this.t("duplicate")}</button>
-        <button class="fp3d-btn ${some ? "fp3d-primary" : ""}" @click=${() => this.lockSelection(!fixed && !some)}>${fixed ? `🔓 ${this.t("unfix")}` : some ? `🔓 ${this.t("unfix_all")}` : `🔒 ${this.t("fix")}`}</button>
-        <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteFurniture()}>${this.t("delete")}</button>
+          ? html`<button class="hs3d-btn" @click=${() => this.ungroupSelection()}>${this.t("block_break")}</button>`
+          : html`<button class="hs3d-btn hs3d-primary" @click=${() => this.groupSelection()}>▣ ${this.t("block_make")}</button>`}
+        <button class="hs3d-btn" @click=${() => this.rotateSelection(-90)}>${this.t("rotate_left")}</button>
+        <button class="hs3d-btn" @click=${() => this.rotateSelection(90)}>${this.t("rotate_right")}</button>
+        <button class="hs3d-btn" @click=${() => this.duplicateFurniture()}>${this.t("duplicate")}</button>
+        <button class="hs3d-btn ${some ? "hs3d-primary" : ""}" @click=${() => this.lockSelection(!fixed && !some)}>${fixed ? `🔓 ${this.t("unfix")}` : some ? `🔓 ${this.t("unfix_all")}` : `🔒 ${this.t("fix")}`}</button>
+        <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteFurniture()}>${this.t("delete")}</button>
       </div>
       ${this.renderMultiToggle()}
     </section>`;
@@ -10795,7 +10895,7 @@ export class Fp3dEditor extends LitElement {
 
   /** Touch has no shift key: this switch makes taps add items and a drag on empty ground draw a frame. */
   private renderMultiToggle() {
-    return html`<label class="fp3d-check fp3d-multi-toggle"><input type="checkbox" .checked=${this._multiMode} @change=${(e: Event) => (this._multiMode = (e.target as HTMLInputElement).checked)} /> ${this.t("multi_mode")}</label>`;
+    return html`<label class="hs3d-check hs3d-multi-toggle"><input type="checkbox" .checked=${this._multiMode} @change=${(e: Event) => (this._multiMode = (e.target as HTMLInputElement).checked)} /> ${this.t("multi_mode")}</label>`;
   }
 
   private renderOpenings(floor: Floor, walls: Wall[]) {
@@ -10820,7 +10920,7 @@ export class Fp3dEditor extends LitElement {
       const sel = o.id === this._openingId;
       const style = openingStyle(o, hit?.wall.exterior ?? false);
       const front = o.type === "door" && isFrontDoor(style);
-      const cls = `fp3d-open fp3d-open-${o.type}${front ? " fp3d-open-front" : ""}${sel ? " fp3d-open-sel" : ""}`;
+      const cls = `hs3d-open hs3d-open-${o.type}${front ? " hs3d-open-front" : ""}${sel ? " hs3d-open-sel" : ""}`;
       let symbol;
       if (o.type === "garage") {
         // door panel just inside the room, with its track under the ceiling drawn dashed
@@ -10829,7 +10929,7 @@ export class Fp3dEditor extends LitElement {
         const b0 = q(p0, across[0] + Math.min(2, o.height));
         const b1 = q(p1, across[0] + Math.min(2, o.height));
         symbol = svg`<line x1=${a0[0]} y1=${a0[1]} x2=${a1[0]} y2=${a1[1]} />
-          <path class="fp3d-open-track" d="M${a0[0]} ${a0[1]}L${b0[0]} ${b0[1]}M${a1[0]} ${a1[1]}L${b1[0]} ${b1[1]}" />`;
+          <path class="hs3d-open-track" d="M${a0[0]} ${a0[1]}L${b0[0]} ${b0[1]}M${a1[0]} ${a1[1]}L${b1[0]} ${b1[1]}" />`;
       } else if (o.type === "door") {
         // leaves swinging into the room (or out of it) from the hinge side; "left" is seen from the
         // room, so it depends on which way round the outline runs
@@ -10856,7 +10956,7 @@ export class Fp3dEditor extends LitElement {
           const b0 = q(b, mid + 0.035);
           const a1 = q(a, mid - 0.035);
           const b1 = q(b, mid - 0.035);
-          return svg`<line class="fp3d-open-pane" x1=${a0[0]} y1=${a0[1]} x2=${b0[0]} y2=${b0[1]} /><line class="fp3d-open-pane" x1=${a1[0]} y1=${a1[1]} x2=${b1[0]} y2=${b1[1]} />`;
+          return svg`<line class="hs3d-open-pane" x1=${a0[0]} y1=${a0[1]} x2=${b0[0]} y2=${b0[1]} /><line class="hs3d-open-pane" x1=${a1[0]} y1=${a1[1]} x2=${b1[0]} y2=${b1[1]} />`;
         });
         const arc = (hinge: Vec2, free: Vec2) => {
           const [hx, hy] = q(hinge, face);
@@ -10868,7 +10968,7 @@ export class Fp3dEditor extends LitElement {
         };
         symbol = svg`${paneLines}${
           style === "passage"
-            ? svg`<line class="fp3d-open-passage" x1=${q(p0, mid)[0]} y1=${q(p0, mid)[1]} x2=${q(p1, mid)[0]} y2=${q(p1, mid)[1]} />`
+            ? svg`<line class="hs3d-open-passage" x1=${q(p0, mid)[0]} y1=${q(p0, mid)[1]} x2=${q(p1, mid)[0]} y2=${q(p1, mid)[1]} />`
             : style === "sliding"
             ? svg`<line x1=${q(l0, face)[0]} y1=${q(l0, face)[1]} x2=${q(l1, face)[0]} y2=${q(l1, face)[1]} />`
             : two
@@ -10904,8 +11004,8 @@ export class Fp3dEditor extends LitElement {
       const h0 = q(p0, (across[0] - across[1]) / 2);
       const h1 = q(p1, (across[0] - across[1]) / 2);
       return svg`<g data-opening=${o.id} class=${cls}>
-        <line class="fp3d-open-hit" x1=${h0[0]} y1=${h0[1]} x2=${h1[0]} y2=${h1[1]} />
-        <polygon class="fp3d-open-gap" points=${gap.map((p) => p.join(",")).join(" ")} />
+        <line class="hs3d-open-hit" x1=${h0[0]} y1=${h0[1]} x2=${h1[0]} y2=${h1[1]} />
+        <polygon class="hs3d-open-gap" points=${gap.map((p) => p.join(",")).join(" ")} />
         ${symbol}
       </g>`;
     })}</g>`;
@@ -10918,13 +11018,13 @@ export class Fp3dEditor extends LitElement {
       const [x, y] = this.toScreen([pl.x, pl.z]);
       const on = this.hass?.states[pl.entity_id]?.state === "on";
       const sel = pl.entity_id === this._deviceId;
-      const cls = `fp3d-device${on ? " fp3d-device-on" : ""}${sel ? " fp3d-device-sel" : ""}`;
+      const cls = `hs3d-device${on ? " hs3d-device-on" : ""}${sel ? " hs3d-device-sel" : ""}`;
       return svg`${kind === "camera" ? this.renderCameraWedge(pl, sel) : nothing}<g data-device=${pl.entity_id} class=${cls} transform="translate(${x} ${y})">
         <title>${entityName(this.hass, pl.entity_id)}</title>
-        <circle r="18" class="fp3d-hit" /><circle r="12" />
+        <circle r="18" class="hs3d-hit" /><circle r="12" />
         <path d=${iconPath(kind)} transform="translate(-7.2 -7.2) scale(0.6)" />
       </g>
-      ${sel && pl.locked ? svg`<text class="fp3d-lock" x=${x + 16} y=${y - 12}>🔒</text>` : nothing}`;
+      ${sel && pl.locked ? svg`<text class="hs3d-lock" x=${x + 16} y=${y - 12}>🔒</text>` : nothing}`;
     })}</g>`;
   }
 
@@ -10942,12 +11042,12 @@ export class Fp3dEditor extends LitElement {
     const rp = reach * this._view.scale;
     const path = fov >= 360 ? "" : `M${cx} ${cy}L${x0} ${y0}A${rp} ${rp} 0 ${half > Math.PI / 2 ? 1 : 0} 1 ${x1} ${y1}Z`;
     const [hx, hy] = at(0, reach);
-    return svg`<g class="fp3d-wedge ${sel ? "fp3d-wedge-sel" : ""}">
+    return svg`<g class="hs3d-wedge ${sel ? "hs3d-wedge-sel" : ""}">
       ${fov >= 360 ? svg`<circle cx=${cx} cy=${cy} r=${rp} />` : svg`<path d=${path} />`}
       ${sel && this.isAdmin && !pl.locked
-        ? svg`<g class="fp3d-rotate" data-aim=${pl.entity_id}>
+        ? svg`<g class="hs3d-rotate" data-aim=${pl.entity_id}>
             <line x1=${cx} y1=${cy} x2=${hx} y2=${hy} />
-            <circle cx=${hx} cy=${hy} r="16" class="fp3d-hit" />
+            <circle cx=${hx} cy=${hy} r="16" class="hs3d-hit" />
             <circle cx=${hx} cy=${hy} r="8" />
             <path d="M${hx - 4} ${hy - 1}a4 4 0 1 1 2 3.5" />
           </g>`
@@ -10981,16 +11081,16 @@ export class Fp3dEditor extends LitElement {
         ${screenLen > 50
           ? // on an upright edge the text starts beside the "+" instead of centred over it (#431)
             Math.abs(nx) > Math.abs(ny)
-            ? svg`<text class="fp3d-dim" style="text-anchor:${nx > 0 ? "start" : "end"}" x=${mx + nx * 13} y=${my + ny * 13 + 4}>${this.m(len, 2)}</text>`
-            : svg`<text class="fp3d-dim" x=${mx + nx * 16} y=${my + ny * 16 + 4}>${this.m(len, 2)}</text>`
+            ? svg`<text class="hs3d-dim" style="text-anchor:${nx > 0 ? "start" : "end"}" x=${mx + nx * 13} y=${my + ny * 13 + 4}>${this.m(len, 2)}</text>`
+            : svg`<text class="hs3d-dim" x=${mx + nx * 16} y=${my + ny * 16 + 4}>${this.m(len, 2)}</text>`
           : nothing}
-        ${screenLen > 36 ? svg`<g data-mid=${i} class="fp3d-mid"><circle cx=${mx} cy=${my} r="14" class="fp3d-hit" /><circle cx=${mx} cy=${my} r="6" /><path d="M${mx - 3} ${my}h6M${mx} ${my - 3}v6" /></g>` : nothing}
+        ${screenLen > 36 ? svg`<g data-mid=${i} class="hs3d-mid"><circle cx=${mx} cy=${my} r="14" class="hs3d-hit" /><circle cx=${mx} cy=${my} r="6" /><path d="M${mx - 3} ${my}h6M${mx} ${my - 3}v6" /></g>` : nothing}
       `;
     });
     const vertices = pts.map((p, i) => {
       const [x, y] = this.toScreen(p);
-      return svg`<g data-vertex=${i} class=${i === this._vertex ? "fp3d-vertex fp3d-vertex-sel" : "fp3d-vertex"}><circle cx=${x} cy=${y} r="16" class="fp3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>
-        <text class="fp3d-vertex-no" x=${x + 9} y=${y - 9}>${i + 1}</text>`;
+      return svg`<g data-vertex=${i} class=${i === this._vertex ? "hs3d-vertex hs3d-vertex-sel" : "hs3d-vertex"}><circle cx=${x} cy=${y} r="16" class="hs3d-hit" /><circle cx=${x} cy=${y} r="6" /></g>
+        <text class="hs3d-vertex-no" x=${x + 9} y=${y - 9}>${i + 1}</text>`;
     });
     return svg`<g>${edges}${vertices}</g>`;
   }
@@ -11002,8 +11102,8 @@ export class Fp3dEditor extends LitElement {
       const [x1, y1] = this.toScreen(drag.end);
       const l = Math.hypot(drag.end[0] - drag.start[0], drag.end[1] - drag.start[1]);
       return svg`<g pointer-events="none">
-        <line class="fp3d-draft fp3d-draft-wall" x1=${x0} y1=${y0} x2=${x1} y2=${y1} />
-        <text class="fp3d-dim" x=${(x0 + x1) / 2} y=${(y0 + y1) / 2 - 10}>${this.m(l, 2)}</text>
+        <line class="hs3d-draft hs3d-draft-wall" x1=${x0} y1=${y0} x2=${x1} y2=${y1} />
+        <text class="hs3d-dim" x=${(x0 + x1) / 2} y=${(y0 + y1) / 2 - 10}>${this.m(l, 2)}</text>
       </g>`;
     }
     if (drag?.kind === "rect") {
@@ -11012,26 +11112,26 @@ export class Fp3dEditor extends LitElement {
       const w = Math.abs(drag.end[0] - drag.start[0]);
       const d = Math.abs(drag.end[1] - drag.start[1]);
       return svg`<g pointer-events="none">
-        <rect class="fp3d-draft" x=${Math.min(x0, x1)} y=${Math.min(y0, y1)} width=${Math.abs(x1 - x0)} height=${Math.abs(y1 - y0)} />
-        <text class="fp3d-dim" x=${(x0 + x1) / 2} y=${Math.min(y0, y1) - 8}>${this.m(w, 2)} × ${this.m(d, 2)}</text>
+        <rect class="hs3d-draft" x=${Math.min(x0, x1)} y=${Math.min(y0, y1)} width=${Math.abs(x1 - x0)} height=${Math.abs(y1 - y0)} />
+        <text class="hs3d-dim" x=${(x0 + x1) / 2} y=${Math.min(y0, y1) - 8}>${this.m(w, 2)} × ${this.m(d, 2)}</text>
       </g>`;
     }
     if (this._tool !== "polygon" && this._tool !== "measure" && !this.drawingPoints) return nothing;
     const world = [...this._draft, ...(this._cursor && this._draft.length ? [this._cursor] : [])];
     const pts = world.map((p) => this.toScreen(p));
     return svg`<g pointer-events="none">
-      ${pts.length > 1 ? svg`<polyline class="fp3d-draft" points=${pts.map((p) => p.join(",")).join(" ")} />` : nothing}
+      ${pts.length > 1 ? svg`<polyline class="hs3d-draft" points=${pts.map((p) => p.join(",")).join(" ")} />` : nothing}
       ${pts.slice(1).map((b, i) => {
         // every segment's length, the one to the pointer too (free form as with the other tools, #351)
         const a = pts[i];
         if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 30) return nothing;
-        return svg`<text class="fp3d-dim" x=${(a[0] + b[0]) / 2} y=${(a[1] + b[1]) / 2 - 6}>${this.m(Math.hypot(world[i + 1][0] - world[i][0], world[i + 1][1] - world[i][1]), 2)}</text>`;
+        return svg`<text class="hs3d-dim" x=${(a[0] + b[0]) / 2} y=${(a[1] + b[1]) / 2 - 6}>${this.m(Math.hypot(world[i + 1][0] - world[i][0], world[i + 1][1] - world[i][1]), 2)}</text>`;
       })}
       ${this._draft.map((p, i) => {
         const [x, y] = this.toScreen(p);
-        return svg`<circle class=${i === 0 && this._draft.length >= 3 ? "fp3d-draft-pt fp3d-draft-first" : "fp3d-draft-pt"} cx=${x} cy=${y} r=${i === 0 && this._draft.length >= 3 ? 9 : 5} />`;
+        return svg`<circle class=${i === 0 && this._draft.length >= 3 ? "hs3d-draft-pt hs3d-draft-first" : "hs3d-draft-pt"} cx=${x} cy=${y} r=${i === 0 && this._draft.length >= 3 ? 9 : 5} />`;
       })}
-      ${this._cursor ? svg`<circle class="fp3d-cursor" cx=${this.toScreen(this._cursor)[0]} cy=${this.toScreen(this._cursor)[1]} r="4" />` : nothing}
+      ${this._cursor ? svg`<circle class="hs3d-cursor" cx=${this.toScreen(this._cursor)[0]} cy=${this.toScreen(this._cursor)[1]} r="4" />` : nothing}
     </g>`;
   }
 
@@ -11039,9 +11139,9 @@ export class Fp3dEditor extends LitElement {
     const g = this._guides;
     const { w, h } = this._size;
     return svg`<g pointer-events="none">
-      ${g.x !== undefined ? svg`<line class="fp3d-guide" x1=${this.toScreen([g.x, 0])[0]} y1="0" x2=${this.toScreen([g.x, 0])[0]} y2=${h} />` : nothing}
-      ${g.z !== undefined ? svg`<line class="fp3d-guide" x1="0" y1=${this.toScreen([0, g.z])[1]} x2=${w} y2=${this.toScreen([0, g.z])[1]} />` : nothing}
-      ${g.point ? svg`<circle class="fp3d-snap" cx=${this.toScreen(g.point)[0]} cy=${this.toScreen(g.point)[1]} r="9" />` : nothing}
+      ${g.x !== undefined ? svg`<line class="hs3d-guide" x1=${this.toScreen([g.x, 0])[0]} y1="0" x2=${this.toScreen([g.x, 0])[0]} y2=${h} />` : nothing}
+      ${g.z !== undefined ? svg`<line class="hs3d-guide" x1="0" y1=${this.toScreen([0, g.z])[1]} x2=${w} y2=${this.toScreen([0, g.z])[1]} />` : nothing}
+      ${g.point ? svg`<circle class="hs3d-snap" cx=${this.toScreen(g.point)[0]} cy=${this.toScreen(g.point)[1]} r="9" />` : nothing}
     </g>`;
   }
 
@@ -11082,7 +11182,7 @@ export class Fp3dEditor extends LitElement {
 
   private len(label: string, value: number, onChange: (v: number) => void, step = 0.01, min?: number) {
     if (this.unit !== "imperial") return this.num(label, value, onChange, step, min);
-    return html`<label class="fp3d-field"
+    return html`<label class="hs3d-field"
       >${unitLabel(label, "imperial")}
       <input
         type="text"
@@ -11100,7 +11200,7 @@ export class Fp3dEditor extends LitElement {
   }
 
   private num(label: string, value: number, onChange: (v: number) => void, step = 0.01, min?: number) {
-    return html`<label class="fp3d-field"
+    return html`<label class="hs3d-field"
       >${label}
       <input
         type="number"
@@ -11142,7 +11242,7 @@ export class Fp3dEditor extends LitElement {
     this._sidePinned = pinned;
     this._sideOpen = false;
     try {
-      localStorage.setItem("neonplan3d.sidePinned", pinned ? "1" : "0");
+      localStorage.setItem("homestudio.sidePinned", pinned ? "1" : "0");
     } catch {
       // no storage
     }
@@ -11156,7 +11256,7 @@ export class Fp3dEditor extends LitElement {
     }
     this._sideMin = folded;
     try {
-      localStorage.setItem("neonplan3d.sideMin", folded ? "1" : "0");
+      localStorage.setItem("homestudio.sideMin", folded ? "1" : "0");
     } catch {
       // no storage
     }
@@ -11178,13 +11278,13 @@ export class Fp3dEditor extends LitElement {
       this.sideDrag = null;
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
       try {
-        localStorage.setItem("neonplan3d.sideWidth", String(this._sideWidth));
+        localStorage.setItem("homestudio.sideWidth", String(this._sideWidth));
       } catch {
         // no storage: the width lasts for this visit
       }
     };
     return html`<div
-      class="fp3d-side-grip"
+      class="hs3d-side-grip"
       title=${this.t("side_resize")}
       @pointerdown=${(e: PointerEvent) => {
         this.sideDrag = { x: e.clientX, width: this._sideWidth };
@@ -11201,17 +11301,17 @@ export class Fp3dEditor extends LitElement {
     const folding = this._split && !this._sidePinned && !this.narrow;
     const folded = !this.narrow && (folding ? !this._sideOpen : this._sideMin);
     if (folded) {
-      return html`<aside class="fp3d-side fp3d-side-strip">
-        <button class="fp3d-strip-btn" title=${this.t("side_open")} @click=${() => this.setSideFolded(false)}>‹</button>
+      return html`<aside class="hs3d-side hs3d-side-strip">
+        <button class="hs3d-strip-btn" title=${this.t("side_open")} @click=${() => this.setSideFolded(false)}>‹</button>
         ${this._furnitureId || this._deviceId || this._openingId || this._roomId
-          ? html`<button class="fp3d-strip-btn fp3d-strip-hot" title=${this.t("side_details")} @click=${() => this.setSideFolded(false)}>⚙</button>`
+          ? html`<button class="hs3d-strip-btn hs3d-strip-hot" title=${this.t("side_details")} @click=${() => this.setSideFolded(false)}>⚙</button>`
           : nothing}
       </aside>`;
     }
-    if (!folding) return html`<aside class="fp3d-side">${this.renderSideGrip()}${this.renderPinRow()}${this.renderSide(floor)}</aside>`;
+    if (!folding) return html`<aside class="hs3d-side">${this.renderSideGrip()}${this.renderPinRow()}${this.renderSide(floor)}</aside>`;
     // open over the 3D pane, so the pane keeps its size
-    return html`<aside class="fp3d-side fp3d-side-strip"></aside>
-      <aside class="fp3d-side fp3d-side-overlay">
+    return html`<aside class="hs3d-side hs3d-side-strip"></aside>
+      <aside class="hs3d-side hs3d-side-overlay">
         ${this.renderSideGrip()}
         ${this.renderPinRow(true)}
         ${this.renderSide(floor)}
@@ -11220,17 +11320,18 @@ export class Fp3dEditor extends LitElement {
 
   private renderPinRow(_overlay = false) {
     if (this.narrow) return nothing;
-    const fold = html`<button class="fp3d-btn" title=${this.t("side_fold_hint")} @click=${() => this.setSideFolded(true)}>${this.t("side_close")} ›</button>`;
-    if (!this._split) return html`<div class="fp3d-pin-row">${fold}</div>`;
-    return html`<div class="fp3d-pin-row">
+    const fold = html`<button class="hs3d-btn" title=${this.t("side_fold_hint")} @click=${() => this.setSideFolded(true)}>${this.t("side_close")} ›</button>`;
+    if (!this._split) return html`<div class="hs3d-pin-row">${fold}</div>`;
+    return html`<div class="hs3d-pin-row">
       ${fold}
-      <button class="fp3d-btn" aria-pressed=${this._sidePinned} title=${this.t("side_pin_hint")} @click=${() => this.setSidePinned(!this._sidePinned)}>
+      <button class="hs3d-btn" aria-pressed=${this._sidePinned} title=${this.t("side_pin_hint")} @click=${() => this.setSidePinned(!this._sidePinned)}>
         📌 ${this.t(this._sidePinned ? "side_pinned" : "side_pin")}
       </button>
     </div>`;
   }
 
   private renderSide(floor: Floor | undefined) {
+    if (this.heatStudio && floor) return this.renderThermalEditor(floor);
     const floors = this._doc?.floors ?? [];
     const room = this.room;
     const admin = this.isAdmin;
@@ -11258,47 +11359,47 @@ export class Fp3dEditor extends LitElement {
                   ? this.renderFreeWallForm(this.freeWall)
                   : null;
     if (item) {
-      return html`<button class="fp3d-btn fp3d-back" @click=${() => this.selectItem("room", this._roomId)}>‹ ${this.t(room ? "back_to_room" : "back_to_floor", { room: room?.name ?? "" })}</button>
+      return html`<button class="hs3d-btn hs3d-back" @click=${() => this.selectItem("room", this._roomId)}>‹ ${this.t(room ? "back_to_room" : "back_to_floor", { room: room?.name ?? "" })}</button>
         ${item}`;
     }
     if (room && this._tool !== "measure") {
-      return html`<button class="fp3d-btn fp3d-back" @click=${() => this.selectItem("room", null)}>‹ ${this.t("back_to_floor")}</button>
+      return html`<button class="hs3d-btn hs3d-back" @click=${() => this.selectItem("room", null)}>‹ ${this.t("back_to_floor")}</button>
         ${this.renderRoomForm(room, areas)} ${this.renderDeviceList(room)}`;
     }
     return html`
-      ${admin ? nothing : html`<p class="fp3d-note">${this.t("read_only")}</p>`}
+      ${admin ? nothing : html`<p class="hs3d-note">${this.t("read_only")}</p>`}
       <section>
         <h3>${floor ? this.t("floor_settings_of", { floor: floor.name }) : this.t("floors")}</h3>
-        ${floors.length ? nothing : html`<p class="fp3d-sub">${this.t("floor_none_hint")}</p>`}
+        ${floors.length ? nothing : html`<p class="hs3d-sub">${this.t("floor_none_hint")}</p>`}
         ${admin && floor
-          ? html`<button class="fp3d-btn" aria-pressed=${!!this._doc.settings.lock_plan} title=${this.t("lock_plan_hint")} @click=${() => this.toggleLockPlan()}>
+          ? html`<button class="hs3d-btn" aria-pressed=${!!this._doc.settings.lock_plan} title=${this.t("lock_plan_hint")} @click=${() => this.toggleLockPlan()}>
               ${this.t(this._doc.settings.lock_plan ? "plan_unlock" : "plan_lock")}
             </button>`
           : nothing}
         ${floor
-          ? html`<div class="fp3d-form">
-              <label class="fp3d-field fp3d-wide"
+          ? html`<div class="hs3d-form">
+              <label class="hs3d-field hs3d-wide"
                 >${this.t("floor_name")}
                 <input .value=${floor.name} ?disabled=${!admin} @change=${(e: Event) => this.updateFloor({ name: (e.target as HTMLInputElement).value })}
               /></label>
               ${this.len(this.t("elevation"), floor.elevation, (v) => this.updateFloor({ elevation: v }))}
               ${admin
-                ? html`<div class="fp3d-field fp3d-wide fp3d-shift" title=${this.t("floor_shift_hint")}>
+                ? html`<div class="hs3d-field hs3d-wide hs3d-shift" title=${this.t("floor_shift_hint")}>
                     <span>${this.t("floor_shift")}</span>
                     <!-- which way each number moves the floor (#894): the plan's x to the right, z downwards -->
-                    <label class="fp3d-shift-axis"
+                    <label class="hs3d-shift-axis"
                       >${this.t("floor_shift_x")}
                       <input type="number" step="0.05" .value=${String(this._shiftX)} @change=${(e: Event) => (this._shiftX = Number((e.target as HTMLInputElement).value) || 0)}
                     /></label>
-                    <label class="fp3d-shift-axis"
+                    <label class="hs3d-shift-axis"
                       >${this.t("floor_shift_z")}
                       <input type="number" step="0.05" .value=${String(this._shiftZ)} @change=${(e: Event) => (this._shiftZ = Number((e.target as HTMLInputElement).value) || 0)}
                     /></label>
-                    <button class="fp3d-btn" ?disabled=${!this._shiftX && !this._shiftZ} @click=${() => this.shiftFloor(this._shiftX, this._shiftZ)}>${this.t("floor_shift_apply")}</button>
-                    <button class="fp3d-btn" title=${this.t("floor_turn_hint")} @click=${() => void this.turnFloor()}>${this.t("floor_turn")}</button>
-                    <button class="fp3d-btn" title=${this.t("floor_start_view_hint")} @click=${() => this.rememberFloorView()}>${this.t("floor_start_view")}</button>
-                    ${floor.start_view ? html`<button class="fp3d-btn" title=${this.t("floor_start_view_reset")} @click=${() => this.updateFloor({ start_view: null })}>↺</button>` : nothing}
-                    <label class="fp3d-check fp3d-wide" title=${this.t("floor_shift_all_hint")}
+                    <button class="hs3d-btn" ?disabled=${!this._shiftX && !this._shiftZ} @click=${() => this.shiftFloor(this._shiftX, this._shiftZ)}>${this.t("floor_shift_apply")}</button>
+                    <button class="hs3d-btn" title=${this.t("floor_turn_hint")} @click=${() => void this.turnFloor()}>${this.t("floor_turn")}</button>
+                    <button class="hs3d-btn" title=${this.t("floor_start_view_hint")} @click=${() => this.rememberFloorView()}>${this.t("floor_start_view")}</button>
+                    ${floor.start_view ? html`<button class="hs3d-btn" title=${this.t("floor_start_view_reset")} @click=${() => this.updateFloor({ start_view: null })}>↺</button>` : nothing}
+                    <label class="hs3d-check hs3d-wide" title=${this.t("floor_shift_all_hint")}
                       ><input type="checkbox" .checked=${this._shiftAll} @change=${(ev: Event) => (this._shiftAll = (ev.target as HTMLInputElement).checked)} />
                       ${this.t("floor_shift_all")}</label
                     >
@@ -11306,7 +11407,7 @@ export class Fp3dEditor extends LitElement {
                 : nothing}
               ${this.len(this.t("height"), floor.height, (v) => this.updateFloor({ height: Math.max(1, v) }), 0.05, 1)}
               ${Object.keys(this.hass?.floors ?? {}).length
-                ? html`<label class="fp3d-field fp3d-wide"
+                ? html`<label class="hs3d-field hs3d-wide"
                     >${this.t("ha_floor")}
                     <select ?disabled=${!admin} @change=${(e: Event) => this.updateFloor({ ha_floor: (e.target as HTMLSelectElement).value || null })}>
                       <option value="" ?selected=${!floor.ha_floor}>${this.t("no_ha_floor")}</option>
@@ -11317,28 +11418,28 @@ export class Fp3dEditor extends LitElement {
                   >`
                 : nothing}
               ${admin && this.unplacedAreas(floor).length
-                ? html`<div class="fp3d-actions fp3d-wide">
-                    <button class="fp3d-btn fp3d-primary" title=${this.t("area_rooms_hint")} @click=${() => this.addAreaRooms(floor)}>
+                ? html`<div class="hs3d-actions hs3d-wide">
+                    <button class="hs3d-btn hs3d-primary" title=${this.t("area_rooms_hint")} @click=${() => this.addAreaRooms(floor)}>
                       ${this.t("area_rooms", { n: this.unplacedAreas(floor).length })}
                     </button>
                   </div>`
                 : nothing}
               ${admin
-                ? html`<div class="fp3d-actions fp3d-wide">
-                    <button class="fp3d-btn" title=${this.t("floor_order_hint")} @click=${() => this.moveFloor(1)}>${this.t("move_up")}</button>
-                    <button class="fp3d-btn" title=${this.t("floor_order_hint")} @click=${() => this.moveFloor(-1)}>${this.t("move_down")}</button>
-                    <button class="fp3d-btn" title=${this.t("floor_copy_hint")} @click=${() => this.duplicateFloor()}>${this.t("floor_copy")}</button>
-                    <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteFloor()}>${this.t("delete_floor")}</button>
+                ? html`<div class="hs3d-actions hs3d-wide">
+                    <button class="hs3d-btn" title=${this.t("floor_order_hint")} @click=${() => this.moveFloor(1)}>${this.t("move_up")}</button>
+                    <button class="hs3d-btn" title=${this.t("floor_order_hint")} @click=${() => this.moveFloor(-1)}>${this.t("move_down")}</button>
+                    <button class="hs3d-btn" title=${this.t("floor_copy_hint")} @click=${() => this.duplicateFloor()}>${this.t("floor_copy")}</button>
+                    <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteFloor()}>${this.t("delete_floor")}</button>
                   </div>
-                  <div class="fp3d-actions fp3d-wide">
-                    <button class="fp3d-btn" title=${this.t("gaps_hint")} ?disabled=${floor.rooms.length < 2} @click=${() => this.closeFloorGaps()}>
+                  <div class="hs3d-actions hs3d-wide">
+                    <button class="hs3d-btn" title=${this.t("gaps_hint")} ?disabled=${floor.rooms.length < 2} @click=${() => this.closeFloorGaps()}>
                       ${this.t("gaps_close")}
                     </button>
-                    <button class="fp3d-btn" title=${this.t("straighten_hint")} ?disabled=${!floor.rooms.length} @click=${() => this.straightenFloor()}>
+                    <button class="hs3d-btn" title=${this.t("straighten_hint")} ?disabled=${!floor.rooms.length} @click=${() => this.straightenFloor()}>
                       ${this.t("straighten")}
                     </button>
                   </div>
-                  ${this._notice ? html`<p class="fp3d-sub fp3d-wide fp3d-notice">${this._notice}</p>` : nothing}`
+                  ${this._notice ? html`<p class="hs3d-sub hs3d-wide hs3d-notice">${this._notice}</p>` : nothing}`
                 : nothing}
             </div>`
           : nothing}
@@ -11381,15 +11482,15 @@ export class Fp3dEditor extends LitElement {
     if (!floor.rooms.length) return nothing;
     return html`<section>
       <h3>${this.t("rooms")}</h3>
-      <div class="fp3d-room-list">
+      <div class="hs3d-room-list">
         ${floor.rooms.map(
-          (r, i) => html`<div class="fp3d-row fp3d-dev-row">
-            <button class="fp3d-row fp3d-room-btn" @click=${() => this.selectItem("room", r.id)}>
-              <span>${r.name}</span><span class="fp3d-muted">${this.area(polygonArea(r.points))}</span>
+          (r, i) => html`<div class="hs3d-row hs3d-dev-row">
+            <button class="hs3d-row hs3d-room-btn" @click=${() => this.selectItem("room", r.id)}>
+              <span>${r.name}</span><span class="hs3d-muted">${this.area(polygonArea(r.points))}</span>
             </button>
             ${this.isAdmin && floor.rooms.length > 1
-              ? html`<button class="fp3d-pin" title=${this.t("room_order_up")} ?disabled=${i === 0} @click=${() => this.moveRoom(r.id, -1)}>↑</button>
-                  <button class="fp3d-pin" title=${this.t("room_order_down")} ?disabled=${i === floor.rooms.length - 1} @click=${() => this.moveRoom(r.id, 1)}>↓</button>`
+              ? html`<button class="hs3d-pin" title=${this.t("room_order_up")} ?disabled=${i === 0} @click=${() => this.moveRoom(r.id, -1)}>↑</button>
+                  <button class="hs3d-pin" title=${this.t("room_order_down")} ?disabled=${i === floor.rooms.length - 1} @click=${() => this.moveRoom(r.id, 1)}>↓</button>`
               : nothing}
           </div>`,
         )}
@@ -11401,12 +11502,12 @@ export class Fp3dEditor extends LitElement {
   private renderRoomOpenings(room: Room) {
     const own = (this.floor?.openings ?? []).filter((o) => o.room_id === room.id);
     if (!own.length) return nothing;
-    return html`<details class="fp3d-points">
+    return html`<details class="hs3d-points">
       <summary>${this.t("room_openings")} (${own.length})</summary>
-      <div class="fp3d-room-list">
+      <div class="hs3d-room-list">
         ${own.map(
-          (o) => html`<button class="fp3d-row" @click=${() => (this.selectItem("opening", o.id), this.renderRoot.querySelector(".fp3d-side")?.scrollTo(0, 0))}>
-            <span>${this.t(`preset_${openingPreset(o)}` as I18nKey)}</span><span class="fp3d-muted">${this.m(o.width, 2)}</span>
+          (o) => html`<button class="hs3d-row" @click=${() => (this.selectItem("opening", o.id), this.renderRoot.querySelector(".hs3d-side")?.scrollTo(0, 0))}>
+            <span>${this.t(`preset_${openingPreset(o)}` as I18nKey)}</span><span class="hs3d-muted">${this.m(o.width, 2)}</span>
           </button>`,
         )}
       </div>
@@ -11418,21 +11519,21 @@ export class Fp3dEditor extends LitElement {
     const rect = isAxisRect(room.points);
     const b = bounds(room.points);
     return html`<section>
-      <div class="fp3d-h3row"><h3>${this.t("room")}</h3>${this.fixButton("room", room.id)}</div>
-      <button class="fp3d-btn fp3d-wv-open" title=${this.t("wall_view_open")} @click=${() => this.openRoomWalls(room)}>▦ ${this.t("wall_view_room")}</button>
-      <div class="fp3d-form">
-        <label class="fp3d-field fp3d-wide"
+      <div class="hs3d-h3row"><h3>${this.t("room")}</h3>${this.fixButton("room", room.id)}</div>
+      <button class="hs3d-btn hs3d-wv-open" title=${this.t("wall_view_open")} @click=${() => this.openRoomWalls(room)}>▦ ${this.t("wall_view_room")}</button>
+      <div class="hs3d-form">
+        <label class="hs3d-field hs3d-wide"
           >${this.t("room_name")}
           <input .value=${room.name} ?disabled=${!admin} @change=${(e: Event) => this.updateRoom({ name: (e.target as HTMLInputElement).value })}
         /></label>
         ${room.label_offset && admin
-          ? html`<button class="fp3d-btn fp3d-wide" title=${this.t("room_label_move")} @click=${() => this.updateRoom({ label_offset: null })}>⌖ ${this.t("room_label_reset")}</button>`
+          ? html`<button class="hs3d-btn hs3d-wide" title=${this.t("room_label_move")} @click=${() => this.updateRoom({ label_offset: null })}>⌖ ${this.t("room_label_reset")}</button>`
           : nothing}
-        <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
+        <label class="hs3d-field hs3d-wide" title=${this.t("aliases_hint")}
           >${this.t("aliases")}
           <input type="text" maxlength="240" .value=${(room.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateRoom({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
         /></label>
-        <label class="fp3d-field fp3d-wide"
+        <label class="hs3d-field hs3d-wide"
           >${this.t("area")}
           <select ?disabled=${!admin} @change=${(e: Event) => this.setArea((e.target as HTMLSelectElement).value)}>
             <option value="" ?selected=${!room.area_id}>${this.t("no_area")}</option>
@@ -11446,8 +11547,8 @@ export class Fp3dEditor extends LitElement {
           this.entityOptions((id) => /^(script|button|input_button|scene|automation)\./.test(id)),
           (v) => this.updateRoom({ cleaning: v === "none" ? null : v }),
         )}
-        <p class="fp3d-sub fp3d-wide">${this.t("room_cleaning_hint")}</p>
-        <label class="fp3d-field fp3d-wide"
+        <p class="hs3d-sub hs3d-wide">${this.t("room_cleaning_hint")}</p>
+        <label class="hs3d-field hs3d-wide"
           >${this.t("material")}
           <select ?disabled=${!admin} @change=${(e: Event) => this.updateRoom({ floor_material: (e.target as HTMLSelectElement).value })}>
             ${FLOOR_MATERIALS.map((m) => html`<option value=${m} ?selected=${m === room.floor_material}>${this.t(`mat_${m}` as I18nKey)}</option>`)}
@@ -11459,8 +11560,8 @@ export class Fp3dEditor extends LitElement {
             ${this.len(this.t("depth"), b.z1 - b.z0, (v) => this.setRect("d", v), 0.01, 0.05)}`
           : nothing}
       </div>
-      <div class="fp3d-form">
-        <label class="fp3d-field" title=${this.t("room_ceiling_hint")}
+      <div class="hs3d-form">
+        <label class="hs3d-field" title=${this.t("room_ceiling_hint")}
           >${unitLabel(this.t("room_ceiling"), this.unit)}
           <input
             type=${this.unit === "imperial" ? "text" : "number"}
@@ -11475,23 +11576,23 @@ export class Fp3dEditor extends LitElement {
               this.updateRoom({ ceiling_height: v === null || v <= 0 ? null : Math.min(30, Math.max(1, v)) });
             }}
         /></label>
-        <p class="fp3d-sub fp3d-wide">${this.t("room_ceiling_hint")}</p>
+        <p class="hs3d-sub hs3d-wide">${this.t("room_ceiling_hint")}</p>
       </div>
-      <div class="fp3d-actions">
-        <button class="fp3d-btn" title=${this.t("room_start_view_hint")} ?disabled=${!admin} @click=${() => this.rememberRoomView()}>${this.t("room_start_view")}</button>
-        ${room.start_view ? html`<button class="fp3d-btn" title=${this.t("room_start_view_reset")} ?disabled=${!admin} @click=${() => this.updateRoom({ start_view: null })}>↺</button>` : nothing}
+      <div class="hs3d-actions">
+        <button class="hs3d-btn" title=${this.t("room_start_view_hint")} ?disabled=${!admin} @click=${() => this.rememberRoomView()}>${this.t("room_start_view")}</button>
+        ${room.start_view ? html`<button class="hs3d-btn" title=${this.t("room_start_view_reset")} ?disabled=${!admin} @click=${() => this.updateRoom({ start_view: null })}>↺</button>` : nothing}
       </div>
-      <p class="fp3d-sub" title=${this.t("room_area_net_hint")}>${this.t("room_area_net", { a: this.area(polygonArea(room.points)), n: this.area(netRoomArea(room, this.floor!, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior })) })}</p>
-      <p class="fp3d-sub fp3d-room-id">${this.t("room_id")} <code title=${this.t("license_copy")} @click=${() => void navigator.clipboard?.writeText(room.id).catch(() => undefined)}>${room.id}</code></p>
-      ${this.renderEdgeHeights(room)} ${this.renderRoomClimate(room)} ${this.renderRoomOpenings(room)}
-      <details class="fp3d-points" ?open=${!rect}>
+      <p class="hs3d-sub" title=${this.t("room_area_net_hint")}>${this.t("room_area_net", { a: this.area(polygonArea(room.points)), n: this.area(netRoomArea(room, this.floor!, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior })) })}</p>
+      <p class="hs3d-sub hs3d-room-id">${this.t("room_id")} <code title=${this.t("license_copy")} @click=${() => void navigator.clipboard?.writeText(room.id).catch(() => undefined)}>${room.id}</code></p>
+      ${this.renderEdgeHeights(room)} ${this.renderHomeStudioHeating(room)} ${this.renderRoomClimate(room)} ${this.renderRoomOpenings(room)}
+      <details class="hs3d-points" ?open=${!rect}>
         <summary>${this.t("points")} (${room.points.length})</summary>
         ${room.points.map(
-          (p, i) => html`<div class="fp3d-point ${i === this._vertex ? "fp3d-point-sel" : ""}">
-            <span class="fp3d-muted">${i + 1}</span>
+          (p, i) => html`<div class="hs3d-point ${i === this._vertex ? "hs3d-point-sel" : ""}">
+            <span class="hs3d-muted">${i + 1}</span>
             ${this.len(this.t("x"), p[0], (v) => this.setPoint(i, 0, v))} ${this.len(this.t("z"), p[1], (v) => this.setPoint(i, 1, v))}
             ${admin
-              ? html`<button class="fp3d-btn" title=${this.t("delete_point")} ?disabled=${room.points.length <= 3} @click=${() => this.deleteVertex(i)}>
+              ? html`<button class="hs3d-btn" title=${this.t("delete_point")} ?disabled=${room.points.length <= 3} @click=${() => this.deleteVertex(i)}>
                   ×
                 </button>`
               : nothing}
@@ -11499,24 +11600,24 @@ export class Fp3dEditor extends LitElement {
         )}
       </details>
       ${admin
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn fp3d-primary" @click=${() => (this._packages = !this._packages)}>${this.t("pkg_open")}</button>
-            <button class="fp3d-btn" @click=${() => this.openSpotForm(room)}>${this.t("spots_place")}</button>
-            <button class="fp3d-btn" @click=${() => this.duplicateRoom()}>${this.t("duplicate")}</button>
-            <button class="fp3d-btn" title=${this.t("room_card_hint")} @click=${() => this.roomCard(room)}>🖥 ${this.t("room_card")}</button>
-            <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteRoom()}>${this.t("delete")}</button>
+        ? html`<div class="hs3d-actions">
+            <button class="hs3d-btn hs3d-primary" @click=${() => (this._packages = !this._packages)}>${this.t("pkg_open")}</button>
+            <button class="hs3d-btn" @click=${() => this.openSpotForm(room)}>${this.t("spots_place")}</button>
+            <button class="hs3d-btn" @click=${() => this.duplicateRoom()}>${this.t("duplicate")}</button>
+            <button class="hs3d-btn" title=${this.t("room_card_hint")} @click=${() => this.roomCard(room)}>🖥 ${this.t("room_card")}</button>
+            <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteRoom()}>${this.t("delete")}</button>
           </div>`
         : nothing}
       ${this.renderModuleRoomFields(room)}
       ${this._spots ? this.renderSpotForm(room) : nothing}
       ${this._packages
-        ? html`<div class="fp3d-packages">
+        ? html`<div class="hs3d-packages">
             ${PACKAGES.map(
-              (p) => html`<button class="fp3d-btn" @click=${() => this.applyPackage(room, p)}>
+              (p) => html`<button class="hs3d-btn" @click=${() => this.applyPackage(room, p)}>
                 <b>${this.t(`pkg_${p}` as I18nKey)}</b><span>${this.t(`pkg_${p}_desc` as I18nKey)}</span>
               </button>`,
             )}
-            <p class="fp3d-sub">${this.t("pkg_hint")}</p>
+            <p class="hs3d-sub">${this.t("pkg_hint")}</p>
           </div>`
         : nothing}
     </section>`;
@@ -11571,8 +11672,8 @@ export class Fp3dEditor extends LitElement {
     const count = spotGrid(room, f.rows, f.cols).length;
     const lights = this.entityOptions((id) => /^(light|switch|input_boolean)\./.test(id));
     const set = (patch: Partial<NonNullable<Fp3dEditor["_spots"]>>) => (this._spots = { ...f, ...patch });
-    return html`<div class="fp3d-form fp3d-spot-form">
-      <label class="fp3d-field fp3d-wide"
+    return html`<div class="hs3d-form hs3d-spot-form">
+      <label class="hs3d-field hs3d-wide"
         >${this.t("spots_type")}
         <select @change=${(e: Event) => set({ type: (e.target as HTMLSelectElement).value as FurnitureType })}>
           ${(["lamp_downlight", "lamp_spot", "lamp_panel", "lamp_ceiling"] as FurnitureType[]).map(
@@ -11583,20 +11684,20 @@ export class Fp3dEditor extends LitElement {
       ${this.num(this.t("spots_cols"), f.cols, (v) => set({ cols: Math.max(1, Math.min(12, Math.round(v))) }), 1, 1)}
       ${this.num(this.t("spots_rows"), f.rows, (v) => set({ rows: Math.max(1, Math.min(12, Math.round(v))) }), 1, 1)}
       ${this.entitySelect(this.t("furn_entity_light"), f.entity, undefined, lights, (v) => set({ entity: v }))}
-      <div class="fp3d-actions fp3d-wide">
-        <button class="fp3d-btn fp3d-primary" ?disabled=${!count} @click=${() => this.placeSpots(room)}>${this.t("spots_add", { n: count })}</button>
-        <button class="fp3d-btn" @click=${() => (this._spots = null)}>${this.t("cancel")}</button>
+      <div class="hs3d-actions hs3d-wide">
+        <button class="hs3d-btn hs3d-primary" ?disabled=${!count} @click=${() => this.placeSpots(room)}>${this.t("spots_add", { n: count })}</button>
+        <button class="hs3d-btn" @click=${() => (this._spots = null)}>${this.t("cancel")}</button>
       </div>
-      <p class="fp3d-sub fp3d-wide">${this.t("spots_hint")}</p>
+      <p class="hs3d-sub hs3d-wide">${this.t("spots_hint")}</p>
     </div>`;
   }
 
   /** An own symbol for the marker (a Material Design icon name), with a preview. */
   private iconInput(value: string | null | undefined, onChange: (v: string | null) => void) {
     const name = value ? (value.startsWith("mdi:") ? value : `mdi:${value}`) : "";
-    return html`<label class="fp3d-field fp3d-wide" title=${this.t("marker_icon_hint")}
+    return html`<label class="hs3d-field hs3d-wide" title=${this.t("marker_icon_hint")}
       >${this.t("marker_icon")}
-      <span class="fp3d-icon-row">
+      <span class="hs3d-icon-row">
         <input type="text" placeholder="mdi:thermometer" .value=${value ?? ""} ?disabled=${!this.isAdmin} @change=${(e: Event) => onChange((e.target as HTMLInputElement).value.trim().replace(/^mdi:/, "") || null)} />
         ${name ? unsafeHTML(`<ha-icon icon="${name.replace(/[^a-z0-9:-]/gi, "")}"></ha-icon>`) : nothing}
       </span></label
@@ -11605,7 +11706,7 @@ export class Fp3dEditor extends LitElement {
 
   /** How the marker of a device or furniture item shows in 3D. */
   private markerSelect(value: MarkerShow | null, onChange: (v: MarkerShow | null) => void) {
-    return html`<label class="fp3d-field fp3d-wide" title=${this.t("marker_show_hint")}
+    return html`<label class="hs3d-field hs3d-wide" title=${this.t("marker_show_hint")}
       >${this.t("marker_show")}
       <select ?disabled=${!this.isAdmin} @change=${(e: Event) => onChange(((e.target as HTMLSelectElement).value || null) as MarkerShow | null)}>
         <option value="" ?selected=${!value}>${this.t("marker_show_auto")}</option>
@@ -11645,9 +11746,9 @@ export class Fp3dEditor extends LitElement {
     // searchable picker: the fixed choices (automatic, none) first, then the entities filtered as you type
     const fixed = [...(autoLabel !== null ? [{ id: "__auto", label: autoLabel }] : []), { id: "none", label: this.t("entity_none") }];
     const current = value === null ? (autoLabel !== null ? "__auto" : "none") : value;
-    return html`<label class="fp3d-field fp3d-wide"
+    return html`<label class="hs3d-field hs3d-wide"
       >${label}
-      <fp3d-entity-picker
+      <hs3d-entity-picker
         .options=${options}
         .fixed=${fixed}
         .value=${current}
@@ -11657,7 +11758,7 @@ export class Fp3dEditor extends LitElement {
           e.stopPropagation();
           onChange(e.detail.value === "__auto" ? null : e.detail.value);
         }}
-      ></fp3d-entity-picker></label
+      ></hs3d-entity-picker></label
     >`;
   }
 
@@ -11677,7 +11778,7 @@ export class Fp3dEditor extends LitElement {
     const style = openingStyle(o, this.openingIsExterior(o));
     if (style !== "sidelight" && style !== "sidelights") return nothing;
     const admin = this.isAdmin;
-    const width = (key: "sidelight_width" | "sidelight_width2", label: I18nKey) => html`<label class="fp3d-field"
+    const width = (key: "sidelight_width" | "sidelight_width2", label: I18nKey) => html`<label class="hs3d-field"
       >${this.t(label)}
       <input
         type="number"
@@ -11694,7 +11795,7 @@ export class Fp3dEditor extends LitElement {
       />
     </label>`;
     return style === "sidelight"
-      ? html`<label class="fp3d-check" title=${this.t("sidelight_hinge_hint")}
+      ? html`<label class="hs3d-check" title=${this.t("sidelight_hinge_hint")}
             ><input type="checkbox" .checked=${!!o.sidelight_hinge} ?disabled=${!admin} @change=${(ev: Event) => this.updateOpening({ sidelight_hinge: (ev.target as HTMLInputElement).checked })} />
             ${this.t("sidelight_hinge")}</label
           >
@@ -11706,7 +11807,7 @@ export class Fp3dEditor extends LitElement {
     const styles: readonly OpeningStyle[] = o.type === "door" ? DOOR_STYLES : WINDOW_STYLES;
     const auto = openingStyle({ type: o.type, style: null }, this.openingIsExterior(o));
     const current = o.style && (styles as readonly string[]).includes(o.style) ? o.style : "";
-    return html`<label class="fp3d-field fp3d-wide"
+    return html`<label class="hs3d-field hs3d-wide"
       >${this.t("opening_style")}
       <select ?disabled=${!this.isAdmin} @change=${(e: Event) => this.updateOpening({ style: ((e.target as HTMLSelectElement).value || null) as OpeningStyle | null })}>
         <option value="" ?selected=${!current}>${this.t("style_auto", { style: this.t(`style_${auto}` as I18nKey) })}</option>
@@ -11757,7 +11858,7 @@ export class Fp3dEditor extends LitElement {
       const contact = main ? o.contact : o.contact2;
       const kind: Kind = (main ? o.sensor : o.sensor2) ?? (tilt && tilt !== "none" ? "contact_tilt" : "contact");
       const setContact = (v: string | null) => this.updateOpening(main ? { contact: v } : { contact2: v === "none" ? null : v });
-      return html`<label class="fp3d-field fp3d-wide"
+      return html`<label class="hs3d-field hs3d-wide"
           >${this.t("sensor_kind")}
           <select
             ?disabled=${!admin}
@@ -11781,7 +11882,7 @@ export class Fp3dEditor extends LitElement {
             ${o.tilt_angle && o.tilt_angle !== "none"
               ? html`${this.num(this.t("tilt_angle_max"), o.tilt_max ?? 15, (v) => this.updateOpening({ tilt_max: Math.min(90, Math.max(1, v)) }), 1, 1)}
                 ${this.num(this.t("tilt_angle_offset"), o.tilt_offset ?? 0, (v) => this.updateOpening({ tilt_offset: v }), 0.5)}
-                <label class="fp3d-check fp3d-wide"
+                <label class="hs3d-check hs3d-wide"
                   ><input type="checkbox" .checked=${!!o.tilt_invert} ?disabled=${!admin} @change=${(ev: Event) => this.updateOpening({ tilt_invert: (ev.target as HTMLInputElement).checked })} />
                   ${this.t("tilt_angle_invert")}</label
                 >`
@@ -11791,41 +11892,41 @@ export class Fp3dEditor extends LitElement {
     const preset = openingPreset(o);
     const door = o.type === "door";
     return html`<section>
-      <div class="fp3d-h3row"><h3>${this.t(`preset_${preset}` as I18nKey)}</h3>${this.fixButton("opening", o.id)}</div>
+      <div class="hs3d-h3row"><h3>${this.t(`preset_${preset}` as I18nKey)}</h3>${this.fixButton("opening", o.id)}</div>
       ${admin
-        ? html`<div class="fp3d-presets" role="group" aria-label=${this.t("opening_type")}>
+        ? html`<div class="hs3d-presets" role="group" aria-label=${this.t("opening_type")}>
             ${(Object.keys(OPENING_PRESETS) as OpeningPreset[]).map(
-              (p) => html`<button class="fp3d-chip" aria-pressed=${p === preset} @click=${() => this.setOpeningPreset(o, p)}>${this.t(`preset_${p}` as I18nKey)}</button>`,
+              (p) => html`<button class="hs3d-chip" aria-pressed=${p === preset} @click=${() => this.setOpeningPreset(o, p)}>${this.t(`preset_${p}` as I18nKey)}</button>`,
             )}
           </div>`
         : nothing}
       ${admin && !garage
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn" title=${this.t("flip_hinge_hint")} @click=${() => this.updateOpening({ hinge: o.hinge === "left" ? "right" : "left" })}>
+        ? html`<div class="hs3d-actions">
+            <button class="hs3d-btn" title=${this.t("flip_hinge_hint")} @click=${() => this.updateOpening({ hinge: o.hinge === "left" ? "right" : "left" })}>
               ⇆ ${this.t(o.leaves === 2 ? "flip_main_leaf" : "flip_hinge")}
             </button>
             ${door || (window && o.sill < 0.1)
-              ? html`<button class="fp3d-btn" title=${this.t("flip_swing_hint")} @click=${() => this.updateOpening({ swing: o.swing === "out" ? "in" : "out" })}>
+              ? html`<button class="hs3d-btn" title=${this.t("flip_swing_hint")} @click=${() => this.updateOpening({ swing: o.swing === "out" ? "in" : "out" })}>
                   ⇅ ${this.t("flip_swing")}
                 </button>`
               : nothing}
           </div>`
         : nothing}
-      <div class="fp3d-form">
+      <div class="hs3d-form">
         ${this.len(this.t("width"), o.width, (v) => this.updateOpening({ width: Math.max(0.3, v) }), 0.01, 0.3)}
         ${this.len(this.t("opening_position"), o.offset, (v) => this.updateOpening({ offset: Math.max(0, v) }), 0.01, 0)}
         ${window ? this.len(this.t("sill"), o.sill, (v) => this.updateOpening({ sill: Math.max(0, v) }), 0.01, 0) : nothing}
         ${window
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("top_hung_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("top_hung_hint")}
               ><input type="checkbox" .checked=${!!o.top_hung} ?disabled=${!admin} @change=${(ev: Event) => this.updateOpening({ top_hung: (ev.target as HTMLInputElement).checked })} />
               ${this.t("top_hung")}</label
             >`
           : nothing}
         ${this.len(this.t("opening_height"), o.height, (v) => this.updateOpening({ height: Math.max(0.3, v) }), 0.01, 0.3)}
         ${window && this.isAdmin
-          ? html`<div class="fp3d-actions fp3d-wide">
+          ? html`<div class="hs3d-actions hs3d-wide">
               <button
-                class="fp3d-btn"
+                class="hs3d-btn"
                 title=${this.t("cellar_window_hint")}
                 @click=${() => {
                   // small and high up in the wall: 1.0 × 0.5 m, its top 25 cm under the ceiling
@@ -11838,7 +11939,7 @@ export class Fp3dEditor extends LitElement {
             </div>`
           : nothing}
         ${garage
-          ? html`<label class="fp3d-field fp3d-wide"
+          ? html`<label class="hs3d-field hs3d-wide"
               >${this.t("garage_kind")}
               <select ?disabled=${!admin} @change=${(e: Event) => this.updateOpening({ garage_kind: (e.target as HTMLSelectElement).value === "tilt" ? "tilt" : null })}>
                 <option value="sectional" ?selected=${o.garage_kind !== "tilt"}>${this.t("garage_sectional")}</option>
@@ -11847,7 +11948,7 @@ export class Fp3dEditor extends LitElement {
             >`
           : this.renderStyleSelect(o)}
         ${window
-          ? html`<label class="fp3d-field fp3d-wide" title=${this.t("sill_board_hint")}
+          ? html`<label class="hs3d-field hs3d-wide" title=${this.t("sill_board_hint")}
               >${this.t("sill_board")}
               <select ?disabled=${!admin} @change=${(e: Event) => this.updateOpening({ sill_board: ((e.target as HTMLSelectElement).value || "auto") as SillBoard })}>
                 ${SILL_BOARDS.map((m) => html`<option value=${m} ?selected=${(o.sill_board ?? "auto") === m}>${this.t(`sill_board_${m}`)}</option>`)}
@@ -11855,7 +11956,7 @@ export class Fp3dEditor extends LitElement {
             >`
           : nothing}
         ${this.renderSidelightFields(o)}
-        <label class="fp3d-field fp3d-wide" title=${this.t("opening_mark_hint")}
+        <label class="hs3d-field hs3d-wide" title=${this.t("opening_mark_hint")}
           >${this.t("opening_mark")}
           <select ?disabled=${!this.isAdmin} @change=${(e: Event) => this.updateOpening({ mark: (e.target as HTMLSelectElement).value === "closed" ? "closed" : null })}>
             <option value="" ?selected=${o.mark !== "closed"}>${this.t("opening_mark_open")}</option>
@@ -11864,7 +11965,7 @@ export class Fp3dEditor extends LitElement {
         >
         ${garage
           ? nothing
-          : html`<label class="fp3d-field fp3d-wide"
+          : html`<label class="hs3d-field hs3d-wide"
           >${this.t(o.leaves === 2 ? "main_leaf" : "hinge")}
           <select ?disabled=${!admin} @change=${(e: Event) => this.updateOpening({ hinge: (e.target as HTMLSelectElement).value as "left" | "right" })}>
             <option value="left" ?selected=${o.hinge === "left"}>${this.t("hinge_left")}</option>
@@ -11872,11 +11973,11 @@ export class Fp3dEditor extends LitElement {
           </select></label
         >`}
         ${window || garage || door ? this.entitySelect(this.t(window ? "cover_entity" : "door_cover"), o.cover, autoPick("cover"), garage ? garageDrives : covers, (v) => this.updateOpening({ cover: v })) : nothing}
-        ${garage && isPulseDrive(o.cover) ? html`<p class="fp3d-sub fp3d-wide">${this.t("garage_pulse_hint")}</p>` : nothing}
+        ${garage && isPulseDrive(o.cover) ? html`<p class="hs3d-sub hs3d-wide">${this.t("garage_pulse_hint")}</p>` : nothing}
         ${(window || garage || door) && o.cover !== "none" && (o.cover || autoPick("cover"))
           ? html`${isPulseDrive(o.cover) ? nothing : this.entitySelect(this.t("cover_position_entity"), o.position ?? null, undefined, positions, (v) => this.updateOpening({ position: v === "none" ? null : v }))}
               ${o.position && !isPulseDrive(o.cover)
-                ? html`<label class="fp3d-check fp3d-wide"
+                ? html`<label class="hs3d-check hs3d-wide"
                     ><input
                       type="checkbox"
                       ?disabled=${!admin}
@@ -11889,35 +11990,35 @@ export class Fp3dEditor extends LitElement {
               ${this.renderSlatInvert(o, o.cover && o.cover !== "none" ? o.cover : autoPick("cover"))}
               ${garage || isPulseDrive(o.cover)
                 ? nothing
-                : html`<label class="fp3d-field fp3d-wide"
+                : html`<label class="hs3d-field hs3d-wide"
                     >${this.t("blind_side")}
                     <select ?disabled=${!admin} @change=${(e: Event) => this.updateOpening({ blind_side: (e.target as HTMLSelectElement).value === "inside" ? "inside" : null })}>
                       <option value="outside" ?selected=${o.blind_side !== "inside"}>${this.t("blind_side_outside")}</option>
                       <option value="inside" ?selected=${o.blind_side === "inside"}>${this.t("blind_side_inside")}</option>
                     </select></label
                   >`}
-              <label class="fp3d-check fp3d-wide" title=${this.t("cover_confirm_hint")}
+              <label class="hs3d-check hs3d-wide" title=${this.t("cover_confirm_hint")}
                 ><input type="checkbox" ?disabled=${!admin} .checked=${!!o.confirm} @change=${(ev: Event) => this.updateOpening({ confirm: (ev.target as HTMLInputElement).checked })} />
                 ${this.t("device_confirm")}</label
               >`
           : nothing}
         ${window
-          ? html`${o.leaves === 2 ? html`<h4 class="fp3d-lib-head fp3d-wide">${this.t("leaf_main")}</h4>` : nothing}
-              ${leafSensors(1)} ${o.leaves === 2 ? html`<h4 class="fp3d-lib-head fp3d-wide">${this.t("leaf_second")}</h4>${leafSensors(2)}` : nothing}
+          ? html`${o.leaves === 2 ? html`<h4 class="hs3d-lib-head hs3d-wide">${this.t("leaf_main")}</h4>` : nothing}
+              ${leafSensors(1)} ${o.leaves === 2 ? html`<h4 class="hs3d-lib-head hs3d-wide">${this.t("leaf_second")}</h4>${leafSensors(2)}` : nothing}
               ${o.sill <= 0.01
                 ? html`${this.entitySelect(this.t("door_lock"), o.lock ?? null, undefined, this.entityOptions((id) => id.startsWith("lock.")), (v) => this.updateOpening({ lock: v === "none" ? null : v }))}
-                  <p class="fp3d-sub fp3d-wide">${this.t("door_lock_hint")}</p>`
+                  <p class="hs3d-sub hs3d-wide">${this.t("door_lock_hint")}</p>`
                 : nothing}`
           : html`${this.entitySelect(this.t(o.leaves === 2 ? "contact_main" : "contact_entity"), o.contact, autoPick("contact"), contacts, (v) => this.updateOpening({ contact: v }))}
               ${o.leaves === 2 && !garage
                 ? this.entitySelect(this.t("contact_second"), o.contact2, undefined, contacts, (v) => this.updateOpening({ contact2: v === "none" ? null : v }))
                 : nothing}
               ${door
-                ? html`<label class="fp3d-check fp3d-wide" title=${this.t("door_shut_hint")}
+                ? html`<label class="hs3d-check hs3d-wide" title=${this.t("door_shut_hint")}
                     ><input type="checkbox" .checked=${!!o.shut} ?disabled=${!admin} @change=${(ev: Event) => this.updateOpening({ shut: (ev.target as HTMLInputElement).checked })} />
                     ${this.t("door_shut")}</label
                   >
-                  <label class="fp3d-field" title=${this.t("door_angle_hint")}
+                  <label class="hs3d-field" title=${this.t("door_angle_hint")}
                     >${this.t("door_angle")}
                     <select
                       ?disabled=${!admin}
@@ -11932,16 +12033,16 @@ export class Fp3dEditor extends LitElement {
                     </select></label
                   >
                   ${this.entitySelect(this.t("door_lock"), o.lock ?? null, undefined, this.entityOptions((id) => id.startsWith("lock.")), (v) => this.updateOpening({ lock: v === "none" ? null : v }))}
-                  <p class="fp3d-sub fp3d-wide">${this.t("door_lock_hint")}</p>`
+                  <p class="hs3d-sub hs3d-wide">${this.t("door_lock_hint")}</p>`
                 : nothing}`}
         ${o.contact !== "none" && (o.contact || o.contact2 || autoPick("contact"))
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("contact_invert_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("contact_invert_hint")}
               ><input type="checkbox" .checked=${!!o.contact_invert} ?disabled=${!admin} @change=${(ev: Event) => this.updateOpening({ contact_invert: (ev.target as HTMLInputElement).checked })} />
               ${this.t("contact_invert")}</label
             >`
           : nothing}
         ${this.floor && windowGetsWell(this._doc, this.floor, o)
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("well_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("well_hint")}
                 ><input type="checkbox" .checked=${o.well !== false} ?disabled=${!admin} @change=${(ev: Event) => this.updateOpening({ well: (ev.target as HTMLInputElement).checked ? undefined : false })} />
                 ${this.t("well")}</label
               >
@@ -11954,15 +12055,15 @@ export class Fp3dEditor extends LitElement {
                 : nothing}`
           : nothing}
         ${o.type === "window"
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("rain_ignore_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("rain_ignore_hint")}
               ><input type="checkbox" .checked=${!!o.rain_ignore} ?disabled=${!admin} @change=${(ev: Event) => this.updateOpening({ rain_ignore: (ev.target as HTMLInputElement).checked || undefined })} />
               ${this.t("rain_ignore")}</label
             >`
           : nothing}
       </div>
-      <p class="fp3d-sub">${this.t(window ? "opening_hint" : garage ? "garage_hint" : "door_hint")}</p>
+      <p class="hs3d-sub">${this.t(window ? "opening_hint" : garage ? "garage_hint" : "door_hint")}</p>
       ${admin
-        ? html`<div class="fp3d-actions"><button class="fp3d-btn fp3d-danger" @click=${() => this.deleteOpening()}>${this.t("delete")}</button></div>`
+        ? html`<div class="hs3d-actions"><button class="hs3d-btn hs3d-danger" @click=${() => this.deleteOpening()}>${this.t("delete")}</button></div>`
         : nothing}
     </section>`;
   }
@@ -11973,19 +12074,19 @@ export class Fp3dEditor extends LitElement {
     const on = !!cond?.entity;
     const shown = !on || furnitureShown(this.hass, f);
     // a box of its own, always open: easy to find among the piece's fields
-    return html`<div class="fp3d-showif ${on ? (shown ? "fp3d-showif-on" : "fp3d-showif-off") : ""}">
-      <div class="fp3d-showif-head">
+    return html`<div class="hs3d-showif ${on ? (shown ? "hs3d-showif-on" : "hs3d-showif-off") : ""}">
+      <div class="hs3d-showif-head">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
         <b>${this.t("show_if")}</b>
-        ${on ? html`<span class="fp3d-showif-badge">${shown ? this.t("show_if_now_on") : this.t("show_if_now_off")}</span>` : nothing}
+        ${on ? html`<span class="hs3d-showif-badge">${shown ? this.t("show_if_now_on") : this.t("show_if_now_off")}</span>` : nothing}
       </div>
-      <p class="fp3d-sub">${this.t("show_if_hint")}</p>
-      <div class="fp3d-form">
+      <p class="hs3d-sub">${this.t("show_if_hint")}</p>
+      <div class="hs3d-form">
         ${this.entitySelect(this.t("show_if_entity"), cond?.entity ?? null, undefined, this.entityOptions(ANY_ENTITY), (v) =>
           this.updateFurniture({ show_if: v && v !== "none" ? { entity: v, state: cond?.state ?? null } : null }),
         )}
         ${on
-          ? html`<label class="fp3d-field fp3d-wide"
+          ? html`<label class="hs3d-field hs3d-wide"
               >${this.t("show_if_state")}
               <input
                 type="text"
@@ -11995,7 +12096,7 @@ export class Fp3dEditor extends LitElement {
                 ?disabled=${!this.isAdmin}
                 @change=${(e: Event) => this.updateFurniture({ show_if: { entity: cond!.entity, state: (e.target as HTMLInputElement).value.trim() || null } })}
             /></label>
-            <p class="fp3d-sub fp3d-wide">${this.t("show_if_state_hint")}</p>`
+            <p class="hs3d-sub hs3d-wide">${this.t("show_if_state_hint")}</p>`
           : nothing}
       </div>
     </div>`;
@@ -12022,21 +12123,21 @@ export class Fp3dEditor extends LitElement {
         for (const fl of d.floors) for (const m of fl.furniture) if (m.type === f.type) m.finish = f.finish ? { ...f.finish } : null;
       });
     const same = this._doc.floors.reduce((n, fl) => n + fl.furniture.filter((m) => m.type === f.type).length, 0);
-    return html`<details class="fp3d-finish" ?open=${!!f.finish}>
+    return html`<details class="hs3d-finish" ?open=${!!f.finish}>
       <summary>🎨 ${fitText(lang, "finish_title")}</summary>
-      <p class="fp3d-sub">${fitText(lang, "finish_hint")}</p>
+      <p class="hs3d-sub">${fitText(lang, "finish_hint")}</p>
       ${roles.map((role) => {
         const cur = finishHex(f, role);
-        return html`<div class="fp3d-finish-row">
-          <span class="fp3d-finish-label">${fitText(lang, `finish_${role}` as HintKey)}</span>
-          <button class="fp3d-swatch fp3d-swatch-own ${cur ? "" : "on"}" title=${fitText(lang, "finish_own")} aria-label=${fitText(lang, "finish_own")} ?disabled=${!admin} @click=${() => set(role, null)}></button>
+        return html`<div class="hs3d-finish-row">
+          <span class="hs3d-finish-label">${fitText(lang, `finish_${role}` as HintKey)}</span>
+          <button class="hs3d-swatch hs3d-swatch-own ${cur ? "" : "on"}" title=${fitText(lang, "finish_own")} aria-label=${fitText(lang, "finish_own")} ?disabled=${!admin} @click=${() => set(role, null)}></button>
           ${FINISH_SWATCHES[role].map(
-            (sw) => html`<button class="fp3d-swatch ${cur?.toLowerCase() === sw.hex ? "on" : ""}" style="background:${sw.hex}" title=${sw.hex} aria-label=${sw.id} ?disabled=${!admin} @click=${() => set(role, sw.hex)}></button>`,
+            (sw) => html`<button class="hs3d-swatch ${cur?.toLowerCase() === sw.hex ? "on" : ""}" style="background:${sw.hex}" title=${sw.hex} aria-label=${sw.id} ?disabled=${!admin} @click=${() => set(role, sw.hex)}></button>`,
           )}
-          <input class="fp3d-swatch-pick" type="color" .value=${cur ?? FINISH_SWATCHES[role][0].hex} ?disabled=${!admin} title="#" @change=${(e: Event) => set(role, (e.target as HTMLInputElement).value)} />
+          <input class="hs3d-swatch-pick" type="color" .value=${cur ?? FINISH_SWATCHES[role][0].hex} ?disabled=${!admin} title="#" @change=${(e: Event) => set(role, (e.target as HTMLInputElement).value)} />
         </div>`;
       })}
-      ${same > 1 && admin ? html`<button class="fp3d-btn" @click=${all}>${fitText(lang, "finish_all")} (${same})</button>` : nothing}
+      ${same > 1 && admin ? html`<button class="hs3d-btn" @click=${all}>${fitText(lang, "finish_all")} (${same})</button>` : nothing}
     </details>`;
   }
 
@@ -12053,9 +12154,9 @@ export class Fp3dEditor extends LitElement {
     const lang = this.hass?.language ?? "en";
     const ids = [...new Set(item.parts.flatMap((p) => (p.bind ? [p.bind.slot] : [])))];
     const slots: PackSlot[] = item.slots?.length ? item.slots : ids.map((id) => ({ id, name: { en: id } as Record<string, string> }));
-    return html`<details class="fp3d-finish" open>
+    return html`<details class="hs3d-finish" open>
       <summary>⚡ ${fitText(lang, "live_title")}</summary>
-      <p class="fp3d-sub">${fitText(lang, "live_hint")}${slots.length <= 1 ? ` ${fitText(lang, "live_own")}` : ""}</p>
+      <p class="hs3d-sub">${fitText(lang, "live_hint")}${slots.length <= 1 ? ` ${fitText(lang, "live_own")}` : ""}</p>
       ${slots.map((slot) => {
         const doms = slot.domains?.length ? slot.domains : null;
         const fkey = doms ? doms.join(",") : "*";
@@ -12102,21 +12203,21 @@ export class Fp3dEditor extends LitElement {
         if(this._hsStairPicture?.key===key){this._hsStairPicture={key,url};this.requestUpdate();}
       }).catch(()=>{if(this._hsStairPicture?.key===key){this._hsStairPicture={key,url:null,failed:true};this.requestUpdate();}});
     }
-    return html`<section class="fp3d-stair-config" style="border:1px solid var(--fp3d-line);border-radius:12px;padding:12px;margin:10px 0">
+    return html`<section class="hs3d-stair-config" style="border:1px solid var(--hs3d-line);border-radius:12px;padding:12px;margin:10px 0">
       <h3>${txt("Treppen-Konfigurator","Stair configurator")}</h3>
       <div style="text-align:center;min-height:110px">
-        ${this._hsStairPicture?.url ? html`<img style="width:100%;max-width:240px;max-height:200px;object-fit:contain" src=${this._hsStairPicture.url} alt=${txt("3D-Treppenvorschau","3D stair preview")}>` : html`<p class="fp3d-sub">${this._hsStairPicture?.failed ? txt("3D-Vorschau nicht verfügbar","3D preview unavailable") : txt("3D-Vorschau lädt …","Loading 3D preview …")}</p>`}
-        <div><button class="fp3d-btn" @click=${()=>{this._hsStairAngle=(this._hsStairAngle+315)%360;this.requestUpdate()}}>↶ 45°</button> <button class="fp3d-btn" @click=${()=>{this._hsStairAngle=(this._hsStairAngle+45)%360;this.requestUpdate()}}>↷ 45°</button></div>
+        ${this._hsStairPicture?.url ? html`<img style="width:100%;max-width:240px;max-height:200px;object-fit:contain" src=${this._hsStairPicture.url} alt=${txt("3D-Treppenvorschau","3D stair preview")}>` : html`<p class="hs3d-sub">${this._hsStairPicture?.failed ? txt("3D-Vorschau nicht verfügbar","3D preview unavailable") : txt("3D-Vorschau lädt …","Loading 3D preview …")}</p>`}
+        <div><button class="hs3d-btn" @click=${()=>{this._hsStairAngle=(this._hsStairAngle+315)%360;this.requestUpdate()}}>↶ 45°</button> <button class="hs3d-btn" @click=${()=>{this._hsStairAngle=(this._hsStairAngle+45)%360;this.requestUpdate()}}>↷ 45°</button></div>
       </div>
-      <div class="fp3d-form">
-        <label class="fp3d-field fp3d-wide">${txt("Treppenform","Shape")}<select ?disabled=${!this.isAdmin} @change=${(ev:Event)=>set((ev.target as HTMLSelectElement).value as StairKind,cfg.steps,cfg.turn)}>${choices.map(([kind,name])=>html`<option value=${kind} ?selected=${kind===cfg.kind}>${name}</option>`)}</select></label>
+      <div class="hs3d-form">
+        <label class="hs3d-field hs3d-wide">${txt("Treppenform","Shape")}<select ?disabled=${!this.isAdmin} @change=${(ev:Event)=>set((ev.target as HTMLSelectElement).value as StairKind,cfg.steps,cfg.turn)}>${choices.map(([kind,name])=>html`<option value=${kind} ?selected=${kind===cfg.kind}>${name}</option>`)}</select></label>
         ${this.num(txt("Anzahl Steigungen","Number of risers"),cfg.steps,v=>set(cfg.kind,v,cfg.turn),1,6)}
         ${cfg.kind==="spiral" ? this.num(txt("Drehwinkel (°)","Turn (°)"),cfg.turn,v=>set(cfg.kind,cfg.steps,v),15,180) : nothing}
-        <p class="fp3d-sub fp3d-wide">${txt("Steigung je Stufe","Riser height")}: ${(f.h*100/cfg.steps).toFixed(1)} cm · ${txt("Höhe","Height")}: ${f.h.toFixed(2)} m</p>
-        ${target!==null ? html`<button class="fp3d-btn fp3d-wide" ?disabled=${!this.isAdmin} @click=${()=>this.updateFurniture({h:target})}>${txt("An nächste Etage anpassen","Fit to next floor")} (${target} m)</button>` : nothing}
+        <p class="hs3d-sub hs3d-wide">${txt("Steigung je Stufe","Riser height")}: ${(f.h*100/cfg.steps).toFixed(1)} cm · ${txt("Höhe","Height")}: ${f.h.toFixed(2)} m</p>
+        ${target!==null ? html`<button class="hs3d-btn hs3d-wide" ?disabled=${!this.isAdmin} @click=${()=>this.updateFurniture({h:target})}>${txt("An nächste Etage anpassen","Fit to next floor")} (${target} m)</button>` : nothing}
       </div>
-      ${!f.variant?.startsWith("hs-stair:") ? html`<button class="fp3d-btn fp3d-primary" ?disabled=${!this.isAdmin} @click=${()=>set(cfg.kind,cfg.steps,cfg.turn)}>${txt("Konfiguration aktivieren","Apply configuration")}</button>` : nothing}
-      <p class="fp3d-sub">${txt("Breite, Tiefe, Höhe, Drehung und Spiegelung oben einstellen. Der Deckenausschnitt wird bei erreichter nächster Etage automatisch erzeugt. Nur Visualisierung, keine bautechnische Planung.","Set width, depth, height, rotation and mirror above. The opening is created when the stair reaches the next floor. Visualization only, not a construction design.")}</p>
+      ${!f.variant?.startsWith("hs-stair:") ? html`<button class="hs3d-btn hs3d-primary" ?disabled=${!this.isAdmin} @click=${()=>set(cfg.kind,cfg.steps,cfg.turn)}>${txt("Konfiguration aktivieren","Apply configuration")}</button>` : nothing}
+      <p class="hs3d-sub">${txt("Breite, Tiefe, Höhe, Drehung und Spiegelung oben einstellen. Der Deckenausschnitt wird bei erreichter nächster Etage automatisch erzeugt. Nur Visualisierung, keine bautechnische Planung.","Set width, depth, height, rotation and mirror above. The opening is created when the stair reaches the next floor. Visualization only, not a construction design.")}</p>
     </section>`;
   }
 
@@ -12124,29 +12225,29 @@ export class Fp3dEditor extends LitElement {
     if (this.selection().length > 1) return this.renderBlockForm();
     const admin = this.isAdmin;
     return html`<section>
-      <div class="fp3d-h3row"><h3>${f.name || this.t("furniture")}</h3>${this.fixButton("furniture", f.id)}</div>
+      <div class="hs3d-h3row"><h3>${f.name || this.t("furniture")}</h3>${this.fixButton("furniture", f.id)}</div>
       ${f.group
-        ? html`<p class="fp3d-sub fp3d-block-note">▣ ${this.t("block_part")} <button class="fp3d-link" @click=${() => {
+        ? html`<p class="hs3d-sub hs3d-block-note">▣ ${this.t("block_part")} <button class="hs3d-link" @click=${() => {
             this._single = false;
             this.requestUpdate();
           }}>${this.t("block_select")}</button></p>`
         : nothing}
-      <div class="fp3d-form">
-        <label class="fp3d-field fp3d-wide"
+      <div class="hs3d-form">
+        <label class="hs3d-field hs3d-wide"
           >${this.t("furn_name")}
           <input type="text" maxlength="60" .value=${f.name ?? ""} ?disabled=${!admin} placeholder=${this.t(`furn_${f.type}` as I18nKey) === `furn_${f.type}` ? "" : this.t(`furn_${f.type}` as I18nKey)} @change=${(e: Event) => this.updateFurniture({ name: (e.target as HTMLInputElement).value.trim() || null })} />
         </label>
-        <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
+        <label class="hs3d-field hs3d-wide" title=${this.t("aliases_hint")}
           >${this.t("aliases")}
           <input type="text" maxlength="240" .value=${(f.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateFurniture({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
         /></label>
         ${f.name
-          ? html`<label class="fp3d-check fp3d-wide"
+          ? html`<label class="hs3d-check hs3d-wide"
               ><input type="checkbox" .checked=${!!f.show_name} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ show_name: (ev.target as HTMLInputElement).checked || undefined })} />
               ${this.t("show_name")}</label
             >`
           : nothing}
-        <label class="fp3d-field fp3d-wide"
+        <label class="hs3d-field hs3d-wide"
           >${this.t("furniture_type")}
           <select ?disabled=${!admin} @change=${(e: Event) => this.updateFurniture({ type: (e.target as HTMLSelectElement).value })}>
             ${this.typeChoices(f.type).map((t) => html`<option value=${t} ?selected=${t === f.type}>${this.t(`furn_${t}` as I18nKey)}</option>`)}
@@ -12172,37 +12273,37 @@ export class Fp3dEditor extends LitElement {
         ${this.num(this.t("rotation"), f.rotation, (v) => this.updateFurniture({ rotation: ((v % 360) + 360) % 360 }), 1)}
         ${isLamp(f.type)
           ? nothing
-          : html`<label class="fp3d-check" title=${this.t("furn_mirror_hint")}
+          : html`<label class="hs3d-check" title=${this.t("furn_mirror_hint")}
               ><input type="checkbox" .checked=${!!f.mirror} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ mirror: (ev.target as HTMLInputElement).checked })} />
               ${this.t("furn_mirror")}</label
             >`}
         ${f.type === "led_strip"
           ? html`${this.num(this.t("strip_tilt"), f.tilt ?? 0, (v) => this.updateFurniture({ tilt: Math.max(-90, Math.min(90, Math.round(v))) }), 5)}
               ${f.upright ? nothing : html`<span title=${this.t("strip_rise_hint")}>${this.num(this.t("strip_rise"), f.rise ?? 0, (v) => this.updateFurniture({ rise: Math.max(-80, Math.min(80, Math.round(v))) || undefined }), 5)}</span>`}
-              <label class="fp3d-check" title=${this.t("strip_upright_hint")}
+              <label class="hs3d-check" title=${this.t("strip_upright_hint")}
                 ><input type="checkbox" .checked=${!!f.upright} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ upright: (ev.target as HTMLInputElement).checked })} />
                 ${this.t("strip_upright")}</label
               >`
           : nothing}
         ${canLift(f) && this.floor
           ? html`${this.len(this.t("mount_height"), f.mount_y ?? mountBase(this.floor, f), (v) => this.updateFurniture({ mount_y: Math.min(MAX_MOUNT_Y, Math.max(this.minMountY(f), v)) }), 0.01, this.minMountY(f))}
-              ${this.minMountY(f) < 0 && (f.mount_y ?? 0) < 0 ? html`<p class="fp3d-sub fp3d-wide">${this.t("mount_below_hint")}</p>` : nothing}
-              ${f.mount_y != null ? html`<button class="fp3d-btn fp3d-field-btn" ?disabled=${!admin} @click=${() => this.updateFurniture({ mount_y: null })}>${this.t("height_auto")}</button>` : nothing}`
+              ${this.minMountY(f) < 0 && (f.mount_y ?? 0) < 0 ? html`<p class="hs3d-sub hs3d-wide">${this.t("mount_below_hint")}</p>` : nothing}
+              ${f.mount_y != null ? html`<button class="hs3d-btn hs3d-field-btn" ?disabled=${!admin} @click=${() => this.updateFurniture({ mount_y: null })}>${this.t("height_auto")}</button>` : nothing}`
           : nothing}
       </div>
       ${this.renderFinish(f)} ${this.renderLiveSlots(f)}
       ${STAIR_TYPES.has(f.type) ? this.renderStairConfigurator(f) : nothing}
-      ${f.type === "stairs" ? html`<p class="fp3d-sub">${this.t("stairs_hint")}</p>` : nothing}
-      ${f.type === "stairs_u" ? html`<p class="fp3d-sub">${this.t("stairs_u_hint")}</p>` : nothing}
+      ${f.type === "stairs" ? html`<p class="hs3d-sub">${this.t("stairs_hint")}</p>` : nothing}
+      ${f.type === "stairs_u" ? html`<p class="hs3d-sub">${this.t("stairs_u_hint")}</p>` : nothing}
       ${f.type === "stairwell"
-        ? html`<p class="fp3d-sub">${this.t("stairwell_hint")}</p>
+        ? html`<p class="hs3d-sub">${this.t("stairwell_hint")}</p>
             ${this.floor && !this.floor.rooms.some((r) => r.points.length >= 3 && (holeInRoom(furnitureFootprint(f), r.points) || polygonArea(clipConvex(r.points, furnitureFootprint(f))) > 0.01))
-              ? html`<p class="fp3d-sub fp3d-pack-error">${this.t("stairwell_outside")}</p>`
+              ? html`<p class="hs3d-sub hs3d-pack-error">${this.t("stairwell_outside")}</p>`
               : nothing}`
         : nothing}
       ${f.type === "inverter" || f.type === "home_battery"
-        ? html`<div class="fp3d-form">
-            <label class="fp3d-field fp3d-wide"
+        ? html`<div class="hs3d-form">
+            <label class="hs3d-field hs3d-wide"
               >${this.t("furn_model")}
               <select ?disabled=${!admin} @change=${(e: Event) => this.updateFurniture({ variant: (e.target as HTMLSelectElement).value || null })}>
                 ${(f.type === "inverter" ? (["", "slim", "hybrid"] as const) : (["", "wall", "cube"] as const)).map(
@@ -12213,8 +12314,8 @@ export class Fp3dEditor extends LitElement {
           </div>`
         : nothing}
       ${f.type === "lamp_pendant"
-        ? html`<div class="fp3d-form">
-            <label class="fp3d-field fp3d-wide"
+        ? html`<div class="hs3d-form">
+            <label class="hs3d-field hs3d-wide"
               >${this.t("pendant_shape")}
               <select ?disabled=${!admin} @change=${(e: Event) => this.updateFurniture({ variant: (e.target as HTMLSelectElement).value || null })}>
                 ${(["", "globe", "cone", "drum"] as const).map(
@@ -12224,23 +12325,23 @@ export class Fp3dEditor extends LitElement {
             >
           </div>`
         : nothing}
-      ${isElectric(f.type) ? this.renderFurnitureLinks(f) : !NO_STATE_TYPES.has(f.type) ? html`<div class="fp3d-form fp3d-links">${this.renderStateLinks(f)}</div>` : nothing} ${GANG_TYPES.has(f.type) ? this.renderGangsForm(f) : nothing} ${TECH_TYPES.has(f.type) ? this.renderTechForm(f) : nothing} ${f.type === "parking" ? this.renderParkingForm(f) : nothing} ${f.type === "neon_sign" ? this.renderSignForm(f) : nothing} ${f.type === "waste_bin" || f.type === "mailbox" ? this.renderHouseholdForm(f) : this.renderHouseholdExtras(f)}
+      ${isElectric(f.type) ? this.renderFurnitureLinks(f) : !NO_STATE_TYPES.has(f.type) ? html`<div class="hs3d-form hs3d-links">${this.renderStateLinks(f)}</div>` : nothing} ${GANG_TYPES.has(f.type) ? this.renderGangsForm(f) : nothing} ${TECH_TYPES.has(f.type) ? this.renderTechForm(f) : nothing} ${f.type === "parking" ? this.renderParkingForm(f) : nothing} ${f.type === "neon_sign" ? this.renderSignForm(f) : nothing} ${f.type === "waste_bin" || f.type === "mailbox" ? this.renderHouseholdForm(f) : this.renderHouseholdExtras(f)}
       ${this.renderShowIf(f)}
       ${this.renderModuleFurnitureFields(f)}
       ${f.type.startsWith("pack:mastershort.vehicles:") && this.isAdmin
         ? html`<section>
-            <p class="fp3d-sub">${this.t("vehicle_to_spot_hint")}</p>
-            <div class="fp3d-actions"><button class="fp3d-btn fp3d-primary" @click=${() => this.vehicleToSpot(f)}>🅿 ${this.t("vehicle_to_spot")}</button></div>
+            <p class="hs3d-sub">${this.t("vehicle_to_spot_hint")}</p>
+            <div class="hs3d-actions"><button class="hs3d-btn hs3d-primary" @click=${() => this.vehicleToSpot(f)}>🅿 ${this.t("vehicle_to_spot")}</button></div>
           </section>`
         : nothing}
       ${admin
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn" @click=${() => this.rotateFurniture(-90)}>${this.t("rotate_left")}</button>
-            <button class="fp3d-btn" @click=${() => this.rotateFurniture(90)}>${this.t("rotate_right")}</button>
-            <button class="fp3d-btn" title=${this.t("wall_view_open")} @click=${() => this.openWallViewFor(f)}>▦ ${this.t("wall_view")}</button>
-            ${f.entity && f.entity !== "none" && f.type !== "parking" ? html`<button class="fp3d-btn" title=${this.t("as_device_hint")} @click=${() => this.furnitureToDevice(f)}>${this.t("as_device")}</button>` : nothing}
-            <button class="fp3d-btn" @click=${() => this.duplicateFurniture()}>${this.t("duplicate")}</button>
-            <button class="fp3d-btn fp3d-danger" @click=${() => this.deleteFurniture()}>${this.t("delete")}</button>
+        ? html`<div class="hs3d-actions">
+            <button class="hs3d-btn" @click=${() => this.rotateFurniture(-90)}>${this.t("rotate_left")}</button>
+            <button class="hs3d-btn" @click=${() => this.rotateFurniture(90)}>${this.t("rotate_right")}</button>
+            <button class="hs3d-btn" title=${this.t("wall_view_open")} @click=${() => this.openWallViewFor(f)}>▦ ${this.t("wall_view")}</button>
+            ${f.entity && f.entity !== "none" && f.type !== "parking" ? html`<button class="hs3d-btn" title=${this.t("as_device_hint")} @click=${() => this.furnitureToDevice(f)}>${this.t("as_device")}</button>` : nothing}
+            <button class="hs3d-btn" @click=${() => this.duplicateFurniture()}>${this.t("duplicate")}</button>
+            <button class="hs3d-btn hs3d-danger" @click=${() => this.deleteFurniture()}>${this.t("delete")}</button>
           </div>
           ${this.renderMultiToggle()}`
         : nothing}
@@ -12322,11 +12423,11 @@ export class Fp3dEditor extends LitElement {
     const batteryWrong = night && sum!.battery !== null && sum!.battery < -50 && (sum!.grid ?? 0) <= 0;
     return html`<section>
       <h3>⚖ ${this.t("energy_balance")}</h3>
-      <p class="fp3d-sub">${this.t("energy_balance_hint")}</p>
-      <label class="fp3d-check fp3d-wide"><input type="checkbox" .checked=${e.ventilation_flows === true} ?disabled=${!admin} @change=${(ev: Event) => this.setEnergy({ ventilation_flows: (ev.target as HTMLInputElement).checked })} />
+      <p class="hs3d-sub">${this.t("energy_balance_hint")}</p>
+      <label class="hs3d-check hs3d-wide"><input type="checkbox" .checked=${e.ventilation_flows === true} ?disabled=${!admin} @change=${(ev: Event) => this.setEnergy({ ventilation_flows: (ev.target as HTMLInputElement).checked })} />
         ${this.hass?.language?.startsWith("de") ? "Lüftungs- und Kühlströmung anzeigen" : "Show ventilation and cooling airflow"}
       </label>
-      <label class="fp3d-field fp3d-wide">${this.hass?.language?.startsWith("de") ? "Mindestleistung für Energiefluss (W)" : "Minimum power for energy flow (W)"}
+      <label class="hs3d-field hs3d-wide">${this.hass?.language?.startsWith("de") ? "Mindestleistung für Energiefluss (W)" : "Minimum power for energy flow (W)"}
         <input type="number" min="0.5" max="100000" step="any" .value=${String(flowMinimum(e.flow_min_watts))} ?disabled=${!admin} @change=${(ev: Event) => {
           const input = ev.target as HTMLInputElement;
           if (Number.isFinite(input.valueAsNumber)) this.setEnergy({ flow_min_watts: flowMinimum(input.valueAsNumber) });
@@ -12334,20 +12435,20 @@ export class Fp3dEditor extends LitElement {
         }} />
       </label>
       ${gridWrong
-        ? html`<p class="fp3d-sub fp3d-pack-error">${this.t("energy_sign_grid")} <button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.setEnergy({ grid_invert: !e.grid_invert })}>${this.t("energy_sign_flip")}</button></p>`
+        ? html`<p class="hs3d-sub hs3d-pack-error">${this.t("energy_sign_grid")} <button class="hs3d-btn" ?disabled=${!admin} @click=${() => this.setEnergy({ grid_invert: !e.grid_invert })}>${this.t("energy_sign_flip")}</button></p>`
         : nothing}
       ${batteryWrong
-        ? html`<p class="fp3d-sub fp3d-pack-error">${this.t("energy_sign_battery")} <button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.setEnergy({ battery_invert: !e.battery_invert })}>${this.t("energy_sign_flip")}</button></p>`
+        ? html`<p class="hs3d-sub hs3d-pack-error">${this.t("energy_sign_battery")} <button class="hs3d-btn" ?disabled=${!admin} @click=${() => this.setEnergy({ battery_invert: !e.battery_invert })}>${this.t("energy_sign_flip")}</button></p>`
         : nothing}
-      <div class="fp3d-form">
+      <div class="hs3d-form">
         ${this.entitySelect(this.t("energy_grid"), e.grid, devices.grid, power, pick("grid"))}
-        <label class="fp3d-check fp3d-wide"
+        <label class="hs3d-check hs3d-wide"
           ><input type="checkbox" .checked=${e.grid_invert} ?disabled=${!admin} @change=${(ev: Event) => this.setEnergy({ grid_invert: (ev.target as HTMLInputElement).checked })} />
           ${this.t("energy_invert")}</label
         >
         ${this.entitySelect(this.t("energy_solar_sensor"), e.solar, devices.solar[0] ?? null, power, pick("solar"))}
         ${this.entitySelect(this.t("energy_battery_sensor"), e.battery, devices.battery[0] ?? null, power, pick("battery"))}
-        <label class="fp3d-check fp3d-wide"
+        <label class="hs3d-check hs3d-wide"
           ><input type="checkbox" .checked=${e.battery_invert} ?disabled=${!admin} @change=${(ev: Event) => this.setEnergy({ battery_invert: (ev.target as HTMLInputElement).checked })} />
           ${this.t("energy_invert")}</label
         >
@@ -12357,12 +12458,12 @@ export class Fp3dEditor extends LitElement {
         ${this.entitySelect(this.t("energy_gas_meter"), e.gas ?? null, undefined, meter("gas"), (v) => this.setEnergy({ gas: v === "none" ? null : v }))}
         ${this.entitySelect(this.t("energy_water_meter"), e.water ?? null, undefined, meter("water"), (v) => this.setEnergy({ water: v === "none" ? null : v }))}
       </div>
-      <p class="fp3d-sub">${this.t("energy_meters_hint")}</p>
-      <div class="fp3d-actions">
-        <button class="fp3d-btn" ?disabled=${!admin || !this.hass} @click=${() => this.importEnergyPrefs()}>${this.t("energy_import_prefs")}</button>
+      <p class="hs3d-sub">${this.t("energy_meters_hint")}</p>
+      <div class="hs3d-actions">
+        <button class="hs3d-btn" ?disabled=${!admin || !this.hass} @click=${() => this.importEnergyPrefs()}>${this.t("energy_import_prefs")}</button>
       </div>
-      ${this._energyNote ? html`<p class="fp3d-sub">${this._energyNote}</p>` : nothing}
-      <p class="fp3d-sub">${this.t("energy_hint")}</p>
+      ${this._energyNote ? html`<p class="hs3d-sub">${this._energyNote}</p>` : nothing}
+      <p class="hs3d-sub">${this.t("energy_hint")}</p>
     </section>`;
   }
 
@@ -12376,8 +12477,8 @@ export class Fp3dEditor extends LitElement {
       headroomLines(b, floor.elevation, h).map(([p, q]) => {
         const [x1, y1] = this.toScreen(p);
         const [x2, y2] = this.toScreen(q);
-        return svg`<line class="fp3d-headroom" x1=${x1} y1=${y1} x2=${x2} y2=${y2} />
-          <text class="fp3d-headroom-label" x=${(x1 + x2) / 2} y=${(y1 + y2) / 2 - 4}>${this.m(h, 1)}</text>`;
+        return svg`<line class="hs3d-headroom" x1=${x1} y1=${y1} x2=${x2} y2=${y2} />
+          <text class="hs3d-headroom-label" x=${(x1 + x2) / 2} y=${(y1 + y2) / 2 - 4}>${this.m(h, 1)}</text>`;
       }),
     )}`;
   }
@@ -12394,19 +12495,19 @@ export class Fp3dEditor extends LitElement {
       next.splice(Math.max(0, Math.min(next.length, i + by)), 0, x);
       set(next);
     };
-    return html`<details class="fp3d-section">
-      <summary>${this.t("favorites")}${list.length ? html` <span class="fp3d-lib-count">${list.length}</span>` : nothing}</summary>
-      <p class="fp3d-sub">${this.t("favorites_hint")}</p>
+    return html`<details class="hs3d-section">
+      <summary>${this.t("favorites")}${list.length ? html` <span class="hs3d-lib-count">${list.length}</span>` : nothing}</summary>
+      <p class="hs3d-sub">${this.t("favorites_hint")}</p>
       ${list.map(
-        (id, i) => html`<div class="fp3d-row fp3d-dev-row">
-          <span class="fp3d-dev-name"><span>${entityName(this.hass, id)}</span></span>
-          <button class="fp3d-pin" title=${this.t("move_up")} ?disabled=${i === 0} @click=${() => move(i, -1)}>↑</button>
-          <button class="fp3d-pin" title=${this.t("move_down")} ?disabled=${i === list.length - 1} @click=${() => move(i, 1)}>↓</button>
-          <button class="fp3d-pin" title=${this.t("delete")} @click=${() => set(list.filter((x) => x !== id))}>✕</button>
+        (id, i) => html`<div class="hs3d-row hs3d-dev-row">
+          <span class="hs3d-dev-name"><span>${entityName(this.hass, id)}</span></span>
+          <button class="hs3d-pin" title=${this.t("move_up")} ?disabled=${i === 0} @click=${() => move(i, -1)}>↑</button>
+          <button class="hs3d-pin" title=${this.t("move_down")} ?disabled=${i === list.length - 1} @click=${() => move(i, 1)}>↓</button>
+          <button class="hs3d-pin" title=${this.t("delete")} @click=${() => set(list.filter((x) => x !== id))}>✕</button>
         </div>`,
       )}
       ${list.length < 40
-        ? html`<div class="fp3d-form">
+        ? html`<div class="hs3d-form">
             ${this.entitySelect(this.t("favorites_add"), null, undefined, options, (v) => {
               if (v && v !== "none" && !list.includes(v)) set([...list, v]);
             })}
@@ -12422,32 +12523,32 @@ export class Fp3dEditor extends LitElement {
     const set = (next: MediaPreset[]) => this.change((d) => (d.settings.media_presets = next.length ? next : undefined));
     const upd = (i: number, patch: Partial<MediaPreset>) => set(list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
     return html`<h4>${this.t("presets")}</h4>
-      <p class="fp3d-sub">${this.t("presets_hint")}</p>
-      <datalist id="fp3d-preset-types">
+      <p class="hs3d-sub">${this.t("presets_hint")}</p>
+      <datalist id="hs3d-preset-types">
         ${["music", "url", "playlist", "SPOTIFY", "AMAZON_MUSIC", "TUNEIN", "APPLE_MUSIC"].map((t) => html`<option value=${t}></option>`)}
       </datalist>
       ${list.map(
-        (p, i) => html`<div class="fp3d-form fp3d-own-button">
-          <label class="fp3d-field"
+        (p, i) => html`<div class="hs3d-form hs3d-own-button">
+          <label class="hs3d-field"
             >${this.t("own_button_label")}
             <input type="text" maxlength="60" .value=${p.label} @change=${(e: Event) => upd(i, { label: (e.target as HTMLInputElement).value.trim() || "Radio" })}
           /></label>
-          <label class="fp3d-field" title=${this.t("preset_type_hint")}
+          <label class="hs3d-field" title=${this.t("preset_type_hint")}
             >${this.t("preset_type")}
-            <input type="text" list="fp3d-preset-types" .value=${p.type} @change=${(e: Event) => upd(i, { type: (e.target as HTMLInputElement).value.trim() || "music" })}
+            <input type="text" list="hs3d-preset-types" .value=${p.type} @change=${(e: Event) => upd(i, { type: (e.target as HTMLInputElement).value.trim() || "music" })}
           /></label>
-          <label class="fp3d-field fp3d-wide" title=${this.t("preset_content_hint")}
+          <label class="hs3d-field hs3d-wide" title=${this.t("preset_content_hint")}
             >${this.t("preset_content")}
             <input type="text" .value=${p.content} placeholder="https://… · spotify:playlist:… · Rock Antenne" @change=${(e: Event) => upd(i, { content: (e.target as HTMLInputElement).value.trim() })}
           /></label>
-          <div class="fp3d-actions fp3d-wide">
-            <button class="fp3d-btn fp3d-danger" @click=${() => set(list.filter((_, j) => j !== i))}>${this.t("delete")}</button>
+          <div class="hs3d-actions hs3d-wide">
+            <button class="hs3d-btn hs3d-danger" @click=${() => set(list.filter((_, j) => j !== i))}>${this.t("delete")}</button>
           </div>
         </div>`,
       )}
       ${list.length < 30
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn" @click=${() => set([...list, { id: uid("preset"), label: "Radio", type: "music", content: "" }])}>+ ${this.t("preset_add")}</button>
+        ? html`<div class="hs3d-actions">
+            <button class="hs3d-btn" @click=${() => set([...list, { id: uid("preset"), label: "Radio", type: "music", content: "" }])}>+ ${this.t("preset_add")}</button>
           </div>`
         : nothing}`;
   }
@@ -12459,14 +12560,14 @@ export class Fp3dEditor extends LitElement {
     const upd = (i: number, patch: Partial<CustomButton>) => set(list.map((b, j) => (j === i ? { ...b, ...patch } : b)));
     const placeholder: Record<ButtonAction, string> = { navigate: "/lovelace/rollos", more_info: "cover.wohnzimmer", service: "script.turn_on", fire_dom_event: "" };
     return html`<h4>${this.t("own_buttons")}</h4>
-      <p class="fp3d-sub">${this.t("own_buttons_hint")}</p>
+      <p class="hs3d-sub">${this.t("own_buttons_hint")}</p>
       ${list.map(
-        (b, i) => html`<div class="fp3d-form fp3d-own-button">
-          <label class="fp3d-field"
+        (b, i) => html`<div class="hs3d-form hs3d-own-button">
+          <label class="hs3d-field"
             >${this.t("own_button_label")}
             <input type="text" maxlength="60" .value=${b.label} @change=${(e: Event) => upd(i, { label: (e.target as HTMLInputElement).value.trim() || this.t("own_button_new") })}
           /></label>
-          <label class="fp3d-field"
+          <label class="hs3d-field"
             >${this.t("own_button_action")}
             <select @change=${(e: Event) => upd(i, { action: (e.target as HTMLSelectElement).value as ButtonAction })}>
               ${BUTTON_ACTIONS.map((a) => html`<option value=${a} ?selected=${a === b.action}>${this.t(`own_action_${a}` as I18nKey)}</option>`)}
@@ -12474,13 +12575,13 @@ export class Fp3dEditor extends LitElement {
           >
           ${this.iconInput(b.icon ?? null, (v) => upd(i, { icon: v }))}
           ${b.action !== "fire_dom_event"
-            ? html`<label class="fp3d-field fp3d-wide"
+            ? html`<label class="hs3d-field hs3d-wide"
                 >${this.t(`own_target_${b.action}` as I18nKey)}
                 <input type="text" .value=${b.target ?? ""} placeholder=${placeholder[b.action]} @change=${(e: Event) => upd(i, { target: (e.target as HTMLInputElement).value.trim() || null })}
               /></label>`
             : nothing}
           ${b.action === "service" || b.action === "fire_dom_event"
-            ? html`<label class="fp3d-field fp3d-wide" title=${this.t("own_data_hint")}
+            ? html`<label class="hs3d-field hs3d-wide" title=${this.t("own_data_hint")}
                 >${this.t("own_data")}
                 <textarea
                   rows="4"
@@ -12502,22 +12603,22 @@ export class Fp3dEditor extends LitElement {
                 ></textarea></label
               >`
             : nothing}
-          <div class="fp3d-actions fp3d-wide">
-            <button class="fp3d-btn" ?disabled=${i === 0} @click=${() => set([...list.slice(0, i - 1), b, list[i - 1], ...list.slice(i + 1)])}>↑</button>
-            <button class="fp3d-btn fp3d-danger" @click=${() => set(list.filter((_, j) => j !== i))}>${this.t("delete")}</button>
+          <div class="hs3d-actions hs3d-wide">
+            <button class="hs3d-btn" ?disabled=${i === 0} @click=${() => set([...list.slice(0, i - 1), b, list[i - 1], ...list.slice(i + 1)])}>↑</button>
+            <button class="hs3d-btn hs3d-danger" @click=${() => set(list.filter((_, j) => j !== i))}>${this.t("delete")}</button>
           </div>
         </div>`,
       )}
       ${list.length < 20
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn" @click=${() => set([...list, { id: uid("btn"), label: this.t("own_button_new"), action: "navigate", target: null }])}>+ ${this.t("own_button_add")}</button>
+        ? html`<div class="hs3d-actions">
+            <button class="hs3d-btn" @click=${() => set([...list, { id: uid("btn"), label: this.t("own_button_new"), action: "navigate", target: null }])}>+ ${this.t("own_button_add")}</button>
           </div>`
         : nothing}`;
   }
 
   /** The camera of the editor's 3D pane as it stands right now, rounded for the plan (null: no pane). */
   private paneView(): StartView | null {
-    const pane = this.renderRoot.querySelector("fp3d-view3d") as (HTMLElement & { currentView(): StartView | null }) | null;
+    const pane = this.renderRoot.querySelector("hs3d-view3d") as (HTMLElement & { currentView(): StartView | null }) | null;
     const v = pane?.currentView();
     if (!v) return null;
     const t = v.target;
@@ -12552,22 +12653,22 @@ export class Fp3dEditor extends LitElement {
     const list = d.triggers ?? [];
     const save = (next: { entity: string; camera: string | null }[]) => this.change((doc) => (doc.settings.director = { ...(doc.settings.director ?? {}), triggers: next.length ? next : null }));
     const pro = hasFeature("camera_cockpit");
-    return html`<div class="fp3d-wide">
-      <h4 class="fp3d-lib-head">${this.t("director_triggers")}</h4>
-      <p class="fp3d-sub">${this.t("director_triggers_hint")}</p>
+    return html`<div class="hs3d-wide">
+      <h4 class="hs3d-lib-head">${this.t("director_triggers")}</h4>
+      <p class="hs3d-sub">${this.t("director_triggers_hint")}</p>
       ${list.map(
-        (t, i) => html`<div class="fp3d-form">
+        (t, i) => html`<div class="hs3d-form">
           ${this.entitySelect(this.t("director_trigger_entity"), t.entity || null, undefined, this.entityOptions((id) => /^(event|binary_sensor|cover|lock|switch|input_boolean)\./.test(id)), (v) =>
             save(list.map((x, k) => (k === i ? { ...x, entity: v && v !== "none" ? v : "" } : x)).filter((x) => x.entity)),
           )}
           ${this.entitySelect(this.t("director_doorbell_camera"), t.camera, undefined, this.entityOptions((id) => id.startsWith("camera.") && placed.includes(id)), (v) =>
             save(list.map((x, k) => (k === i ? { ...x, camera: v && v !== "none" ? v : null } : x))),
           )}
-          <button class="fp3d-btn" ?disabled=${!pro} @click=${() => save(list.filter((_, k) => k !== i))}>✕ ${this.t("delete")}</button>
+          <button class="hs3d-btn" ?disabled=${!pro} @click=${() => save(list.filter((_, k) => k !== i))}>✕ ${this.t("delete")}</button>
         </div>`,
       )}
       ${list.length < 20 && pro
-        ? html`<div class="fp3d-form">
+        ? html`<div class="hs3d-form">
             ${this.entitySelect(this.t("director_trigger_add"), null, undefined, this.entityOptions((id) => /^(event|binary_sensor|cover|lock|switch|input_boolean)\./.test(id)), (v) => {
               if (v && v !== "none") save([...list, { entity: v, camera: null }]);
             })}
@@ -12591,20 +12692,20 @@ export class Fp3dEditor extends LitElement {
     const bell = hass ? (d.doorbell_entity ?? bells[0] ?? null) : null;
     const autoCam = hass && bell ? doorbellCamera(hass, bell, placed) : null;
     const check = (label: I18nKey, on: boolean, change: (on: boolean) => void, disabled = !pro) =>
-      html`<label class="fp3d-check fp3d-wide"
+      html`<label class="hs3d-check hs3d-wide"
         ><input type="checkbox" .checked=${on} ?disabled=${disabled} @change=${(e: Event) => change((e.target as HTMLInputElement).checked)} /> ${this.t(label)}</label
       >`;
-    return html`<details class="fp3d-section">
+    return html`<details class="hs3d-section">
       <summary>🎬 ${this.t("director")}</summary>
-      <p class="fp3d-sub">${this.t("director_hint")}</p>
-      ${pro ? nothing : html`<p class="fp3d-sub">🔒 ${this.t("pro_feature_camera_cockpit")}</p>`}
-      <div class="fp3d-form">
+      <p class="hs3d-sub">${this.t("director_hint")}</p>
+      ${pro ? nothing : html`<p class="hs3d-sub">🔒 ${this.t("pro_feature_camera_cockpit")}</p>`}
+      <div class="hs3d-form">
         ${check("director_here", here, (on) => {
           setDirectorHere(on);
           this.dispatchEvent(new CustomEvent("director-here", { bubbles: true, composed: true }));
           this.requestUpdate();
         })}
-        <p class="fp3d-sub fp3d-wide">${this.t("director_here_hint")}</p>
+        <p class="hs3d-sub hs3d-wide">${this.t("director_here_hint")}</p>
         ${check("director_doorbell", !!d.doorbell, (on) => set({ doorbell: on }))}
         ${d.doorbell && hass
           ? html`${this.entitySelect(this.t("director_doorbell_entity"), d.doorbell_entity ?? null, bells[0] ?? null, this.entityOptions((id) => id.startsWith("event.") || id.startsWith("binary_sensor.")), (v) =>
@@ -12613,9 +12714,9 @@ export class Fp3dEditor extends LitElement {
             ${this.entitySelect(this.t("director_doorbell_camera"), d.doorbell_camera ?? null, autoCam, this.entityOptions((id) => id.startsWith("camera.") && placed.includes(id)), (v) =>
               set({ doorbell_camera: v === "none" ? null : v }),
             )}
-            ${!bells.length && !d.doorbell_entity ? html`<p class="fp3d-sub fp3d-wide">${this.t("director_no_doorbell")}</p>` : nothing}`
+            ${!bells.length && !d.doorbell_entity ? html`<p class="hs3d-sub hs3d-wide">${this.t("director_no_doorbell")}</p>` : nothing}`
           : nothing}
-        <label class="fp3d-field fp3d-wide"
+        <label class="hs3d-field hs3d-wide"
           >${this.t("director_motion")}
           <select ?disabled=${!pro} @change=${(e: Event) => set({ motion: (e.target as HTMLSelectElement).value as DirectorSettings["motion"] })}>
             ${(["off", "person", "all"] as const).map((m) => html`<option value=${m} ?selected=${(d.motion ?? "off") === m}>${this.t(`director_motion_${m}`)}</option>`)}
@@ -12625,10 +12726,10 @@ export class Fp3dEditor extends LitElement {
         ${check("director_alerts", !!d.alerts, (on) => set({ alerts: on }))}
         ${this.renderDirectorTriggers(d, placed)}
         ${check("director_live", !!d.live, (on) => set({ live: on }))}
-        <p class="fp3d-sub fp3d-wide">${this.t("director_live_hint")}</p>
+        <p class="hs3d-sub hs3d-wide">${this.t("director_live_hint")}</p>
         ${this.num(this.t("director_hold"), d.hold ?? HOLD_DEFAULT, (v) => set({ hold: Math.min(HOLD_MAX, Math.max(HOLD_MIN, Math.round(v))) }), 5, HOLD_MIN)}
       </div>
-      <p class="fp3d-sub">${this.t("director_back_hint")}</p>
+      <p class="hs3d-sub">${this.t("director_back_hint")}</p>
     </details>`;
   }
 
@@ -12660,8 +12761,8 @@ export class Fp3dEditor extends LitElement {
     }
     const own = voicePipeline();
     const modes = ["distinct", "all", "off"] as const;
-    return html`<div class="fp3d-form">
-      <label class="fp3d-field fp3d-wide"
+    return html`<div class="hs3d-form">
+      <label class="hs3d-field hs3d-wide"
         >${this.t("voice_sentences")}
         <select
           ?disabled=${!this.isAdmin || this.voiceSentences === null}
@@ -12683,9 +12784,9 @@ export class Fp3dEditor extends LitElement {
           ${modes.map((m) => html`<option value=${m} ?selected=${(this.voiceSentences ?? "off") === m}>${this.t(`voice_sentences_${m}`)}</option>`)}
         </select></label
       >
-      ${this.voiceSentencesMsg ? html`<p class="fp3d-sub fp3d-wide fp3d-pack-error">${this.voiceSentencesMsg}</p>` : nothing}
-      <p class="fp3d-sub fp3d-wide">${this.t("voice_sentences_hint")} ${this.t("voice_sentences_file")}</p>
-      <label class="fp3d-field fp3d-wide"
+      ${this.voiceSentencesMsg ? html`<p class="hs3d-sub hs3d-wide hs3d-pack-error">${this.voiceSentencesMsg}</p>` : nothing}
+      <p class="hs3d-sub hs3d-wide">${this.t("voice_sentences_hint")} ${this.t("voice_sentences_file")}</p>
+      <label class="hs3d-field hs3d-wide"
         >${this.t("voice_pipeline")}
         <select
           @change=${(e: Event) => {
@@ -12709,8 +12810,8 @@ export class Fp3dEditor extends LitElement {
     const rooms = this._doc.floors.flatMap((f) => zonesOf(f).filter((r) => r.area_id).map((r) => ({ area: r.area_id!, name: this._doc.floors.length > 1 ? `${f.name} · ${r.name}` : r.name })));
     // an area chosen earlier whose room is gone from the plan stays shown, so the choice is not lost unseen
     const lost = own && !rooms.some((r) => r.area === own) ? (this.hass?.areas?.[own]?.name ?? own) : null;
-    return html`<div class="fp3d-form">
-        <label class="fp3d-field fp3d-wide"
+    return html`<div class="hs3d-form">
+        <label class="hs3d-field hs3d-wide"
           >${this.t("voice_room")}
           <select
             @change=${(e: Event) => {
@@ -12724,22 +12825,22 @@ export class Fp3dEditor extends LitElement {
           </select></label
         >
       </div>
-      <p class="fp3d-sub">${this.t("voice_room_hint")}</p>`;
+      <p class="hs3d-sub">${this.t("voice_room_hint")}</p>`;
   }
 
   /** Voice control: the microphone button on this device (a card has its own option), and the microphone test. */
   private renderVoice() {
     const here = voiceOnHere();
     const examples = [...this.t("voice_examples").split("|"), ...moduleHelp(this.hass?.language ?? "en")];
-    return html`<details class="fp3d-section">
+    return html`<details class="hs3d-section">
       <summary>🎙️ ${this.t("voice")}</summary>
-      <p class="fp3d-sub">${this.t("voice_hint")}</p>
-      <p class="fp3d-sub"><b>${this.t("voice_understands")}</b></p>
-      <ul class="fp3d-voice-list">
+      <p class="hs3d-sub">${this.t("voice_hint")}</p>
+      <p class="hs3d-sub"><b>${this.t("voice_understands")}</b></p>
+      <ul class="hs3d-voice-list">
         ${examples.map((e) => html`<li>${e}</li>`)}
       </ul>
-      <div class="fp3d-form">
-        <label class="fp3d-check fp3d-wide"
+      <div class="hs3d-form">
+        <label class="hs3d-check hs3d-wide"
           ><input
             type="checkbox"
             .checked=${here}
@@ -12751,7 +12852,7 @@ export class Fp3dEditor extends LitElement {
           />
           ${this.t("voice_here")}</label
         >
-        <label class="fp3d-wide"
+        <label class="hs3d-wide"
           >${this.t("screen_name")}
           <input
             type="text"
@@ -12764,14 +12865,14 @@ export class Fp3dEditor extends LitElement {
           />
         </label>
       </div>
-      <p class="fp3d-sub">${this.t("screen_name_hint")}</p>
+      <p class="hs3d-sub">${this.t("screen_name_hint")}</p>
       ${this.renderVoiceRoom()}
       ${this.renderVoicePipeline()}
-      <p class="fp3d-sub">${this.t("voice_needs")}</p>
-      <div class="fp3d-actions">
-        <button class="fp3d-btn" @click=${() => this.dispatchEvent(new CustomEvent("mic-probe", { bubbles: true, composed: true }))}>${this.t("director_mic_test")}</button>
+      <p class="hs3d-sub">${this.t("voice_needs")}</p>
+      <div class="hs3d-actions">
+        <button class="hs3d-btn" @click=${() => this.dispatchEvent(new CustomEvent("mic-probe", { bubbles: true, composed: true }))}>${this.t("director_mic_test")}</button>
       </div>
-      <p class="fp3d-sub">${this.t("director_mic_hint")}</p>
+      <p class="hs3d-sub">${this.t("director_mic_hint")}</p>
     </details>`;
   }
 
@@ -12792,9 +12893,9 @@ export class Fp3dEditor extends LitElement {
       if (sensor && sensor !== "none") next.presence.push({ person, sensor });
       this.setDoc(next);
     };
-    return html`<details class="fp3d-section">
+    return html`<details class="hs3d-section">
       <summary>${this.t("presence")}</summary>
-      <div class="fp3d-form">
+      <div class="hs3d-form">
         ${persons.length
           ? persons.map((id) =>
               this.entitySelect(
@@ -12805,9 +12906,9 @@ export class Fp3dEditor extends LitElement {
                 (v) => set(id, v),
               ),
             )
-          : html`<p class="fp3d-sub fp3d-wide">${this.t("no_persons")}</p>`}
+          : html`<p class="hs3d-sub hs3d-wide">${this.t("no_persons")}</p>`}
       </div>
-      <p class="fp3d-sub">${this.t("presence_hint")}</p>
+      <p class="hs3d-sub">${this.t("presence_hint")}</p>
     </details>`;
   }
 
@@ -12817,7 +12918,7 @@ export class Fp3dEditor extends LitElement {
               ${f.state_entity && f.state_entity !== "none"
                 ? html`${this.entitySelect(this.t("furn_state_entity2"), f.state_entity2 ?? null, undefined, this.entityOptions((id) => /^(binary_sensor|switch|input_boolean|light|fan|person|device_tracker|sensor)\./.test(id)), (v) => this.updateFurniture({ state_entity2: v === "none" ? null : v }))}
                     ${f.state_entity2 && f.state_entity2 !== "none"
-                      ? html`<label class="fp3d-field"
+                      ? html`<label class="hs3d-field"
                           >${this.t("furn_state_split")}
                           <select ?disabled=${!this.isAdmin} @change=${(e: Event) => this.updateFurniture({ state_split: (e.target as HTMLSelectElement).value === "top_bottom" ? "top_bottom" : "left_right" })}>
                             <option value="left_right" ?selected=${f.state_split !== "top_bottom"}>${this.t("furn_state_left_right")}</option>
@@ -12826,7 +12927,7 @@ export class Fp3dEditor extends LitElement {
                         >`
                       : nothing}`
                 : nothing}
-              <p class="fp3d-sub fp3d-wide">${this.t("furn_state_hint")}</p>`;
+              <p class="hs3d-sub hs3d-wide">${this.t("furn_state_hint")}</p>`;
   }
 
   /** Awning: its fall, the valance, a position sensor, its run time and the other direction (with the cover above). */
@@ -12840,16 +12941,16 @@ export class Fp3dEditor extends LitElement {
   /** Neon sign (idea: ProvUK): its text and the colour of its tubes (a coloured light gives its own). */
   private renderSignForm(f: Furniture) {
     const admin = this.isAdmin;
-    return html`<div class="fp3d-form">
-      <label class="fp3d-field fp3d-wide"
+    return html`<div class="hs3d-form">
+      <label class="hs3d-field hs3d-wide"
         >${this.t("sign_text")}
         <input type="text" maxlength="80" .value=${f.sign_text ?? ""} placeholder="Neon" ?disabled=${!admin}
           @change=${(e: Event) => this.updateFurniture({ sign_text: (e.target as HTMLInputElement).value.trim() || null })} /></label>
-      <label class="fp3d-field"
+      <label class="hs3d-field"
         >${this.t("sign_color")}
         <input type="color" .value=${f.sign_color ?? SIGN_DEFAULT} ?disabled=${!admin} @change=${(e: Event) => this.updateFurniture({ sign_color: (e.target as HTMLInputElement).value })}
       /></label>
-      <p class="fp3d-sub fp3d-wide">${this.t("sign_hint")}</p>
+      <p class="hs3d-sub hs3d-wide">${this.t("sign_hint")}</p>
     </div>`;
   }
 
@@ -12862,16 +12963,16 @@ export class Fp3dEditor extends LitElement {
     const lang = this.hass?.language;
     const pro = hasFeature("household");
     const teaser = !pro && released("household")
-      ? html`<section class="fp3d-teaser fp3d-wide">
-          <div class="fp3d-teaser-head">
+      ? html`<section class="hs3d-teaser hs3d-wide">
+          <div class="hs3d-teaser-head">
             <b>🏠 ${this.t("pro_name_household")}</b>
-            <a class="fp3d-btn fp3d-primary" href=${isBeta("household") ? supporterUrl(lang) : shopUrl(lang)} target="_blank" rel="noopener">${this.t(isBeta("household") ? "beta_become" : "pro_unlock")}</a>
+            <a class="hs3d-btn hs3d-primary" href=${isBeta("household") ? supporterUrl(lang) : shopUrl(lang)} target="_blank" rel="noopener">${this.t(isBeta("household") ? "beta_become" : "pro_unlock")}</a>
           </div>
-          <p class="fp3d-sub">${this.t(f.type === "waste_bin" ? "household_teaser_bin" : "household_teaser_mail")}</p>
+          <p class="hs3d-sub">${this.t(f.type === "waste_bin" ? "household_teaser_bin" : "household_teaser_mail")}</p>
         </section>`
       : nothing;
     const select = <T extends string>(label: string, value: T, options: readonly T[], key: (o: T) => I18nKey, onChange: (v: T) => void) =>
-      html`<label class="fp3d-field fp3d-wide"
+      html`<label class="hs3d-field hs3d-wide"
         >${label}
         <select ?disabled=${!admin} @change=${(e: Event) => onChange((e.target as HTMLSelectElement).value as T)}>
           ${options.map((o) => html`<option value=${o} ?selected=${o === value}>${this.t(key(o))}</option>`)}
@@ -12882,7 +12983,7 @@ export class Fp3dEditor extends LitElement {
       const kind = f.bin_kind ?? "rest";
       const [body, lid] = binColors(f);
       const sources = this.entityOptions((id) => id.startsWith("calendar.") || id.startsWith("sensor."));
-      return html`<div class="fp3d-form fp3d-links">
+      return html`<div class="hs3d-form hs3d-links">
         ${select(this.t("bin_shape"), shape, BIN_SHAPES, (o) => `bin_shape_${o}` as I18nKey, (v) => {
           const [w, d, h] = BIN_SIZE[v];
           this.updateFurniture({ variant: v === "bin240" ? null : v, w, d, h });
@@ -12892,30 +12993,30 @@ export class Fp3dEditor extends LitElement {
           const [b, l] = wasteColors(v, householdCountry());
           this.updateFurniture({ bin_kind: v, bin_color: b, bin_lid: l === b ? null : l });
         })}
-        <label class="fp3d-field"
+        <label class="hs3d-field"
           >${this.t("bin_color")}
           <input type="color" .value=${body} ?disabled=${!admin} @change=${(e: Event) => this.updateFurniture({ bin_color: (e.target as HTMLInputElement).value })}
         /></label>
-        <label class="fp3d-field"
+        <label class="hs3d-field"
           >${this.t("bin_lid")}
           <input type="color" .value=${lid} ?disabled=${!admin} @change=${(e: Event) => this.updateFurniture({ bin_lid: (e.target as HTMLInputElement).value })}
         /></label>
         ${pro
           ? html`${this.entitySelect(this.t("bin_source"), f.bin_source ?? null, undefined, sources, (v) => this.updateFurniture({ bin_source: v === "none" ? null : v }))}
-              <label class="fp3d-field fp3d-wide"
+              <label class="hs3d-field hs3d-wide"
                 >${this.t("bin_match")}
                 <input type="text" .value=${f.bin_match ?? ""} placeholder=${this.t(`bin_kind_${kind}` as I18nKey)} ?disabled=${!admin}
                   @change=${(e: Event) => this.updateFurniture({ bin_match: (e.target as HTMLInputElement).value.trim() || null })} /></label>
               ${this.num(this.t("bin_from"), this._doc.settings.household?.bin_from ?? 14, (v) => this.setHousehold({ bin_from: Math.max(0, Math.min(24, v)) }), 0.5)}
               ${this.num(this.t("bin_until"), this._doc.settings.household?.bin_until ?? 12, (v) => this.setHousehold({ bin_until: Math.max(0, Math.min(24, v)) }), 0.5)}
-              <p class="fp3d-sub fp3d-wide">${this.t("bin_hint")}</p>
+              <p class="hs3d-sub hs3d-wide">${this.t("bin_hint")}</p>
               ${this.entitySelect(this.t("bin_out"), f.bin_out ?? null, undefined, this.entityOptions((id) => /^(input_boolean|switch|binary_sensor)\./.test(id)), (v) => this.updateFurniture({ bin_out: v === "none" ? null : v }))}
-              <p class="fp3d-sub fp3d-wide">${this.t("bin_out_hint")}</p>
-              <label class="fp3d-check fp3d-wide"
+              <p class="hs3d-sub hs3d-wide">${this.t("bin_out_hint")}</p>
+              <label class="hs3d-check hs3d-wide"
                 ><input type="checkbox" .checked=${!!this._doc.settings.household?.bin_next_only} ?disabled=${!admin} @change=${(e: Event) => this.setHousehold({ bin_next_only: (e.target as HTMLInputElement).checked || null })} />
                 ${this.t("bin_next_only")}</label
               >
-              <label class="fp3d-field"
+              <label class="hs3d-field"
                 >${this.t("bin_days")}
                 <input type="number" inputmode="numeric" min="0" max="60" step="1" placeholder=${this.t("bin_days_always")} .value=${this._doc.settings.household?.bin_days == null ? "" : String(this._doc.settings.household.bin_days)} ?disabled=${!admin}
                   @change=${(e: Event) => {
@@ -12923,14 +13024,14 @@ export class Fp3dEditor extends LitElement {
                     this.setHousehold({ bin_days: Number.isFinite(v) ? Math.max(0, Math.min(60, v)) : null });
                   }}
               /></label>
-              <p class="fp3d-sub fp3d-wide">${this.t("bin_tags_hint")}</p>`
+              <p class="hs3d-sub hs3d-wide">${this.t("bin_tags_hint")}</p>`
           : teaser}
       </div>`;
     }
     const shape = mailboxShape(f);
     const flags = this.entityOptions((id) => ["binary_sensor.", "input_boolean.", "sensor.", "counter.", "input_number."].some((d) => id.startsWith(d)));
     const doors = this.entityOptions((id) => id.startsWith("binary_sensor."));
-    return html`<div class="fp3d-form fp3d-links">
+    return html`<div class="hs3d-form hs3d-links">
       ${select(this.t("mailbox_shape"), shape, MAILBOX_SHAPES, (o) => `mailbox_shape_${o}` as I18nKey, (v) => {
         const [w, d, h] = MAILBOX_SIZE[v];
         this.updateFurniture({ variant: v === "wall" ? null : v, w, d, h });
@@ -12938,7 +13039,7 @@ export class Fp3dEditor extends LitElement {
       ${pro
         ? html`${this.entitySelect(this.t("mailbox_entity"), typeof f.entity === "string" && f.entity !== "none" ? f.entity : null, undefined, flags, (v) => this.updateFurniture({ entity: v ?? "none" }))}
             ${this.entitySelect(this.t("mailbox_door"), f.mailbox_door ?? null, undefined, doors, (v) => this.updateFurniture({ mailbox_door: v === "none" ? null : v }))}
-            <p class="fp3d-sub fp3d-wide">${this.t("mailbox_hint")}</p>`
+            <p class="hs3d-sub hs3d-wide">${this.t("mailbox_hint")}</p>`
         : teaser}
     </div>`;
   }
@@ -12993,20 +13094,20 @@ export class Fp3dEditor extends LitElement {
     if (!hasFeature("household")) {
       if (!released("household") || !(plant || appliance || fridge)) return nothing;
       const lang = this.hass?.language;
-      return html`<section class="fp3d-teaser">
-        <div class="fp3d-teaser-head">
+      return html`<section class="hs3d-teaser">
+        <div class="hs3d-teaser-head">
           <b>🏠 ${this.t("pro_name_household")}</b>
-          <a class="fp3d-btn fp3d-primary" href=${isBeta("household") ? supporterUrl(lang) : shopUrl(lang)} target="_blank" rel="noopener">${this.t(isBeta("household") ? "beta_become" : "pro_unlock")}</a>
+          <a class="hs3d-btn hs3d-primary" href=${isBeta("household") ? supporterUrl(lang) : shopUrl(lang)} target="_blank" rel="noopener">${this.t(isBeta("household") ? "beta_become" : "pro_unlock")}</a>
         </div>
-        <p class="fp3d-sub">${this.t(plant ? "hh_teaser_plant" : fridge ? "hh_teaser_fridge" : "hh_teaser_appliance")}</p>
+        <p class="hs3d-sub">${this.t(plant ? "hh_teaser_plant" : fridge ? "hh_teaser_fridge" : "hh_teaser_appliance")}</p>
       </section>`;
     }
     const sensors = this.entityOptions((id) => id.startsWith("sensor."));
     const doors = this.entityOptions((id) => id.startsWith("binary_sensor."));
     const services = this.entityOptions((id) => ["sensor.", "binary_sensor.", "input_boolean.", "input_datetime.", "input_number."].some((d) => id.startsWith(d)));
     const ref = (v: string | null) => (v === "none" ? null : v);
-    return html`<div class="fp3d-form fp3d-links">
-      <p class="fp3d-sub fp3d-wide"><b>🏠 ${this.t("pro_name_household")}</b></p>
+    return html`<div class="hs3d-form hs3d-links">
+      <p class="hs3d-sub hs3d-wide"><b>🏠 ${this.t("pro_name_household")}</b></p>
       ${plant
         ? html`${this.entitySelect(this.t("hh_moisture"), f.moisture ?? null, undefined, this.entityOptions((id) => id.startsWith("plant.") || id.startsWith("sensor.")), (v) => this.updateFurniture({ moisture: ref(v) }))}
             ${this.num(this.t("hh_moisture_min"), f.moisture_min ?? 20, (v) => this.updateFurniture({ moisture_min: Math.max(0, Math.min(100, Math.round(v))) }), 1)}`
@@ -13014,7 +13115,7 @@ export class Fp3dEditor extends LitElement {
       ${appliance
         ? html`${this.entitySelect(this.t("hh_remaining"), f.remaining ?? null, undefined, sensors, (v) => this.updateFurniture({ remaining: ref(v) }))}
             ${this.entitySelect(this.t("hh_door"), f.door_left ?? null, undefined, doors, (v) => this.updateFurniture({ door_left: ref(v) }))}
-            <p class="fp3d-sub fp3d-wide">${this.t("hh_appliance_hint")}</p>`
+            <p class="hs3d-sub hs3d-wide">${this.t("hh_appliance_hint")}</p>`
         : nothing}
       ${fridge
         ? html`${f.type === "fridge" ? this.entitySelect(this.t("hh_fridge_door"), f.door_left ?? null, undefined, doors, (v) => this.updateFurniture({ door_left: ref(v) })) : nothing}
@@ -13027,7 +13128,7 @@ export class Fp3dEditor extends LitElement {
               ? this.entitySelect(this.t("hh_service2_entity"), f.service2 ?? null, undefined, services, (v) => this.updateFurniture({ service2: ref(v) }))
               : nothing}
             ${f.service2 && f.service2 !== "none" ? this.num(this.t("hh_service2_min"), f.service2_min ?? 10, (v) => this.updateFurniture({ service2_min: Math.max(0, v) }), 1) : nothing}
-            <p class="fp3d-sub fp3d-wide">${this.t("hh_service_hint")}</p>`
+            <p class="hs3d-sub hs3d-wide">${this.t("hh_service_hint")}</p>`
         : nothing}
     </div>`;
   }
@@ -13044,7 +13145,7 @@ export class Fp3dEditor extends LitElement {
       side: { w: 3, d: 0.2, y: 1.8, pitch: null },
     };
     const kind = f.variant ?? "arm";
-    return html`<label class="fp3d-field fp3d-wide"
+    return html`<label class="hs3d-field hs3d-wide"
         >${this.t("awning_kind")}
         <select
           ?disabled=${!admin}
@@ -13057,19 +13158,19 @@ export class Fp3dEditor extends LitElement {
           ${Object.keys(KINDS).map((k) => html`<option value=${k} ?selected=${kind === k}>${this.t(`awning_kind_${k}` as I18nKey)}</option>`)}
         </select></label
       >
-      <p class="fp3d-sub fp3d-wide">${this.t(`awning_kind_${kind}_hint` as I18nKey)}</p>
+      <p class="hs3d-sub hs3d-wide">${this.t(`awning_kind_${kind}_hint` as I18nKey)}</p>
       ${kind === "vertical" || kind === "side" ? nothing : this.num(this.t("awning_pitch"), f.awning_pitch ?? 12, (v) => this.updateFurniture({ awning_pitch: Math.max(0, Math.min(80, Math.round(v))) }), 1)}
       ${this.num(this.t("awning_time"), f.awning_time ?? 20, (v) => this.updateFurniture({ awning_time: Math.max(2, Math.min(300, Math.round(v))) }), 1)}
       ${this.entitySelect(this.t("awning_position"), f.awning_position ?? null, undefined, sensors, (v) => this.updateFurniture({ awning_position: v === "none" ? null : v }))}
-      <label class="fp3d-check fp3d-wide"
+      <label class="hs3d-check hs3d-wide"
         ><input type="checkbox" .checked=${f.awning_valance !== false} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ awning_valance: (ev.target as HTMLInputElement).checked })} />
         ${this.t("awning_valance")}</label
       >
-      <label class="fp3d-check fp3d-wide" title=${this.t("awning_invert_hint")}
+      <label class="hs3d-check hs3d-wide" title=${this.t("awning_invert_hint")}
         ><input type="checkbox" .checked=${!!f.awning_invert} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ awning_invert: (ev.target as HTMLInputElement).checked })} />
         ${this.t("awning_invert")}</label
       >
-      <p class="fp3d-sub fp3d-wide">${this.t("awning_hint")}</p>`;
+      <p class="hs3d-sub hs3d-wide">${this.t("awning_hint")}</p>`;
   }
 
   /** A motorised curtain or roll-down screen from a pack (#511): run time, a live position sensor, the other direction. */
@@ -13078,7 +13179,7 @@ export class Fp3dEditor extends LitElement {
     const sensors = this.entityOptions((id) => id.startsWith("sensor.") || id.startsWith("input_number.") || id.startsWith("number."));
     const side = f.variant === "left" || f.variant === "right" ? f.variant : "both";
     return html`${packMotion(f.type) === "curtain"
-        ? html`<label class="fp3d-field fp3d-wide"
+        ? html`<label class="hs3d-field hs3d-wide"
             >${this.t("curtain_side")}
             <select ?disabled=${!admin} @change=${(e: Event) => {
               const v = (e.target as HTMLSelectElement).value;
@@ -13090,7 +13191,7 @@ export class Fp3dEditor extends LitElement {
         : nothing}
       ${this.num(this.t("motor_time"), f.awning_time ?? 20, (v) => this.updateFurniture({ awning_time: Math.max(2, Math.min(300, Math.round(v))) }), 1)}
       ${this.entitySelect(this.t("awning_position"), f.awning_position ?? null, undefined, sensors, (v) => this.updateFurniture({ awning_position: v === "none" ? null : v }))}
-      <label class="fp3d-check fp3d-wide" title=${this.t("motor_invert_hint")}
+      <label class="hs3d-check hs3d-wide" title=${this.t("motor_invert_hint")}
         ><input type="checkbox" .checked=${!!f.awning_invert} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ awning_invert: (ev.target as HTMLInputElement).checked })} />
         ${this.t("awning_invert")}</label
       >`;
@@ -13109,8 +13210,8 @@ export class Fp3dEditor extends LitElement {
     const sensors = this.entityOptions((id) => id.startsWith("sensor."));
     // an access point's entities are often diagnostic (UniFi): every entity of the kinds that tell a state is offered
     const main = this.entityOptions((id) => (ap ? /^(binary_sensor|sensor|device_tracker|switch|button|update)\./ : /^(water_heater|climate|switch|input_boolean|sensor)\./).test(id));
-    return html`<div class="fp3d-form fp3d-links">
-      <label class="fp3d-field"
+    return html`<div class="hs3d-form hs3d-links">
+      <label class="hs3d-field"
         >${this.t("tech_mount")}
         <select ?disabled=${!admin} @change=${(e: Event) => setMount((e.target as HTMLSelectElement).value)}>
           ${mounts.map((v) => html`<option value=${v} ?selected=${(f.variant ?? "") === v}>${this.t(`${f.type}_${v || "std"}` as I18nKey)}</option>`)}
@@ -13121,8 +13222,8 @@ export class Fp3dEditor extends LitElement {
         ? this.entitySelect(this.t("ap_clients_sensor"), f.clients ?? null, undefined, sensors, (v) => this.updateFurniture({ clients: v && v !== "none" ? v : null }))
         : html`${this.entitySelect(this.t("heater_temp"), f.water_temp ?? null, undefined, sensors, (v) => this.updateFurniture({ water_temp: v && v !== "none" ? v : null }))}
             ${this.entitySelect(this.t("furn_power"), typeof f.power === "string" && f.power !== "none" ? f.power : null, undefined, this.entityOptions((id) => this.isPowerSensor(id)), (v) => this.updateFurniture({ power: v && v !== "none" ? v : "none" }))}`}
-      <p class="fp3d-sub fp3d-wide">${this.t(ap ? "ap_hint" : "heater_hint")}</p>
-      <div class="fp3d-form">${this.markerSelect(f.marker ?? null, (v) => this.updateFurniture({ marker: v }))}${this.iconInput(f.icon, (v) => this.updateFurniture({ icon: v }))}</div>
+      <p class="hs3d-sub hs3d-wide">${this.t(ap ? "ap_hint" : "heater_hint")}</p>
+      <div class="hs3d-form">${this.markerSelect(f.marker ?? null, (v) => this.updateFurniture({ marker: v }))}${this.iconInput(f.icon, (v) => this.updateFurniture({ icon: v }))}</div>
     </div>`;
   }
 
@@ -13141,15 +13242,15 @@ export class Fp3dEditor extends LitElement {
       const next = Array.from({ length: n }, (_, i) => gangs[i] ?? { entity: null });
       this.updateFurniture({ gangs: n > 1 || next[0].entity || next[0].power ? next : null, w: gangPlateWidth(n) });
     };
-    return html`<div class="fp3d-form fp3d-links">
-      <label class="fp3d-field"
+    return html`<div class="hs3d-form hs3d-links">
+      <label class="hs3d-field"
         >${this.t(socket ? "gang_count_socket" : "gang_count_switch")}
         <select ?disabled=${!admin} @change=${(e: Event) => count(Number((e.target as HTMLSelectElement).value))}>
           ${Array.from({ length: MAX_GANGS }, (_, i) => i + 1).map((n) => html`<option value=${n} ?selected=${gangs.length === n}>${n}</option>`)}
         </select></label
       >
       ${socket
-        ? html`<label class="fp3d-field"
+        ? html`<label class="hs3d-field"
             >${this.t("socket_kind")}
             <select ?disabled=${!admin} @change=${(e: Event) => this.updateFurniture({ variant: (e.target as HTMLSelectElement).value || null })}>
               ${(["", "outdoor"] as const).map((v) => html`<option value=${v} ?selected=${(f.variant ?? "") === v}>${this.t(v ? "socket_outdoor" : "socket_indoor")}</option>`)}
@@ -13160,12 +13261,12 @@ export class Fp3dEditor extends LitElement {
         (g, i) => html`${this.entitySelect(`${this.t(socket ? "gang_socket" : "gang_switch")}${gangs.length > 1 ? ` ${i + 1}` : ""}`, g.entity, undefined, switches, (v) => setGang(i, { entity: v && v !== "none" ? v : null }))}
         ${socket ? this.entitySelect(`${this.t("furn_power")}${gangs.length > 1 ? ` ${i + 1}` : ""}`, g.power ?? null, undefined, power, (v) => setGang(i, { power: v && v !== "none" ? v : null })) : nothing}`,
       )}
-      <p class="fp3d-sub fp3d-wide">${this.t(socket ? "gang_socket_hint" : "gang_switch_hint")}</p>
-      <label class="fp3d-check fp3d-wide" title=${this.t("device_confirm_hint")}
+      <p class="hs3d-sub hs3d-wide">${this.t(socket ? "gang_socket_hint" : "gang_switch_hint")}</p>
+      <label class="hs3d-check hs3d-wide" title=${this.t("device_confirm_hint")}
         ><input type="checkbox" .checked=${!!f.confirm} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ confirm: (ev.target as HTMLInputElement).checked })} />
         ${this.t("device_confirm")}</label
       >
-      <div class="fp3d-form">${this.markerSelect(f.marker ?? null, (v) => this.updateFurniture({ marker: v }))}${this.iconInput(f.icon, (v) => this.updateFurniture({ icon: v }))}</div>
+      <div class="hs3d-form">${this.markerSelect(f.marker ?? null, (v) => this.updateFurniture({ marker: v }))}${this.iconInput(f.icon, (v) => this.updateFurniture({ icon: v }))}</div>
     </div>`;
   }
 
@@ -13214,49 +13315,49 @@ export class Fp3dEditor extends LitElement {
     );
     const power = this.entityOptions((id) => this.isPowerSensor(id));
     const doorSensors = f.type === "fridge_smart" ? this.entityOptions((id) => id.startsWith("binary_sensor.")) : [];
-    return html`<div class="fp3d-form fp3d-links">
+    return html`<div class="hs3d-form hs3d-links">
         ${f.type === "grid_point"
-          ? html`<p class="fp3d-sub fp3d-wide">${this.t("grid_point_hint")}</p>`
+          ? html`<p class="hs3d-sub hs3d-wide">${this.t("grid_point_hint")}</p>`
           : this.entitySelect(this.t(lamp ? "furn_entity_light" : packMotion(f.type) ? "motor_cover" : tvLike ? "furn_entity_tv" : f.type === "awning" ? "awning_cover" : f.type === "radiator" || f.type === "ac_unit" ? "furn_entity_climate" : isRobotVacuum(f.type) ? "furn_entity_vacuum" : "furn_entity"), f.entity ?? null, autoPick("entity"), entities, (v) =>
               this.updateFurniture({ entity: v }),
             )}
         ${f.type === "lamp_fan" || (lamp && packSpinAxis(packItem(f.type)))
           ? html`${this.entitySelect(this.t("fan_entity"), f.fan ?? null, undefined, this.entityOptions((id) => id.startsWith("fan.")), (v) => this.updateFurniture({ fan: v && v !== "none" ? v : null }))}
-              <p class="fp3d-sub fp3d-wide">${this.t("fan_hint")}</p>`
+              <p class="hs3d-sub hs3d-wide">${this.t("fan_hint")}</p>`
           : nothing}
         ${f.type === "radiator"
           ? html`${this.entitySelect(this.t("heat_sensor"), f.heat_sensor ?? null, undefined, this.entityOptions((id) => /^(binary_sensor|sensor|switch|input_boolean|number)\./.test(id)), (v) => this.updateFurniture({ heat_sensor: v && v !== "none" ? v : null }))}
-              <p class="fp3d-sub fp3d-wide">${this.t("heat_sensor_hint")}</p>`
+              <p class="hs3d-sub hs3d-wide">${this.t("heat_sensor_hint")}</p>`
           : nothing}
         ${f.type === "awning" ? this.renderAwningFields(f) : packMotion(f.type) ? this.renderMotionFields(f) : nothing}
         ${!lamp && !(ENERGY_DEVICES as readonly string[]).includes(f.type) && !hasScreen(f.type) ? this.renderStateLinks(f) : nothing}
         ${lamp && f.entity && f.entity !== "none"
           ? html`${this.entitySelect(this.t("furn_color_entity"), f.color_entity ?? null, undefined, this.entityOptions((id) => id.startsWith("light.") && id !== f.entity), (v) => this.updateFurniture({ color_entity: v === "none" ? null : v }))}
-              <p class="fp3d-sub fp3d-wide">${this.t("furn_color_entity_hint")}</p>`
+              <p class="hs3d-sub hs3d-wide">${this.t("furn_color_entity_hint")}</p>`
           : nothing}
         ${lamp ? this.glowScaleField(f.glow_scale, (v) => this.updateFurniture({ glow_scale: v })) : nothing}
         ${lamp
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("furn_glow_color_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("furn_glow_color_hint")}
                 ><input type="checkbox" .checked=${!!f.glow_color} ?disabled=${!this.isAdmin} @change=${(ev: Event) => this.updateFurniture({ glow_color: (ev.target as HTMLInputElement).checked ? "#ffd9a0" : null })} />
                 ${this.t("furn_glow_color")}</label
               >
               ${f.glow_color
-                ? html`<label class="fp3d-field"
+                ? html`<label class="hs3d-field"
                       >${this.t("furn_only_color_pick")}
                       <input type="color" .value=${f.glow_color} ?disabled=${!this.isAdmin} @change=${(ev: Event) => this.updateFurniture({ glow_color: (ev.target as HTMLInputElement).value })} /></label>
-                    <p class="fp3d-sub fp3d-wide">${this.t("furn_glow_color_hint")}</p>`
+                    <p class="hs3d-sub hs3d-wide">${this.t("furn_glow_color_hint")}</p>`
                 : nothing}`
           : nothing}
         ${lamp && f.entity && f.entity !== "none"
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("furn_only_color_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("furn_only_color_hint")}
                 ><input type="checkbox" .checked=${!!f.only_color} ?disabled=${!this.isAdmin} @change=${(ev: Event) => this.updateFurniture({ only_color: (ev.target as HTMLInputElement).checked ? "#ffd400" : null })} />
                 ${this.t("furn_only_color")}</label
               >
               ${f.only_color
-                ? html`<label class="fp3d-field"
+                ? html`<label class="hs3d-field"
                       >${this.t("furn_only_color_pick")}
                       <input type="color" .value=${f.only_color} ?disabled=${!this.isAdmin} @change=${(ev: Event) => this.updateFurniture({ only_color: (ev.target as HTMLInputElement).value })} /></label>
-                    <p class="fp3d-sub fp3d-wide">${this.t("furn_only_color_hint")}</p>`
+                    <p class="hs3d-sub hs3d-wide">${this.t("furn_only_color_hint")}</p>`
                 : nothing}`
           : nothing}
         ${volumeMeter(f.type)
@@ -13282,9 +13383,9 @@ export class Fp3dEditor extends LitElement {
               power,
               (v) => this.updateFurniture({ power: v }),
             )}
-        ${f.type === "inverter" ? html`<p class="fp3d-sub fp3d-wide">${this.t("inverter_power_hint")}</p>` : nothing}
+        ${f.type === "inverter" ? html`<p class="hs3d-sub hs3d-wide">${this.t("inverter_power_hint")}</p>` : nothing}
         ${!lamp && f.power && f.power !== "none" && !(ENERGY_DEVICES as readonly string[]).includes(f.type)
-          ? html`<label class="fp3d-field" title=${this.t("furn_run_w_hint")}
+          ? html`<label class="hs3d-field" title=${this.t("furn_run_w_hint")}
               >${this.t("furn_run_w")}
               <input
                 type="number"
@@ -13301,12 +13402,12 @@ export class Fp3dEditor extends LitElement {
             /></label>`
           : nothing}
         ${hasFeature("energy_pro") && !lamp && !["grid_point", "meter", "inverter", "home_battery"].includes(f.type)
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("furn_holo_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("furn_holo_hint")}
               ><input type="checkbox" .checked=${!!f.holo} ?disabled=${!this.isAdmin} @change=${(ev: Event) => this.updateFurniture({ holo: (ev.target as HTMLInputElement).checked })} />
               ${this.t("furn_holo")}</label
             >`
           : hasFeature("energy_pro") && f.type === "inverter"
-            ? html`<label class="fp3d-check fp3d-wide" title=${this.t("furn_plant_card_hint")}
+            ? html`<label class="hs3d-check hs3d-wide" title=${this.t("furn_plant_card_hint")}
                 ><input type="checkbox" .checked=${f.plant_card !== false} ?disabled=${!this.isAdmin} @change=${(ev: Event) => this.updateFurniture({ plant_card: (ev.target as HTMLInputElement).checked ? undefined : false })} />
                 ${this.t("furn_plant_card")}</label
               >
@@ -13314,27 +13415,27 @@ export class Fp3dEditor extends LitElement {
                 ? html`${this.len(this.t("holo_right"), f.plant_right ?? 0, (v) => this.updateFurniture({ plant_right: Math.min(30, Math.max(-30, round(v))) || undefined }), 0.25)}
                   ${this.len(this.t("holo_up"), f.plant_up ?? 0, (v) => this.updateFurniture({ plant_up: Math.min(30, Math.max(-30, round(v))) || undefined }), 0.25)}`
                 : nothing}
-              <label class="fp3d-check fp3d-wide" title=${this.t("furn_cable_to_grid_hint")}
+              <label class="hs3d-check hs3d-wide" title=${this.t("furn_cable_to_grid_hint")}
                 ><input type="checkbox" .checked=${f.cable_to === "grid"} ?disabled=${!this.isAdmin} @change=${(ev: Event) => this.updateFurniture({ cable_to: (ev.target as HTMLInputElement).checked ? "grid" : undefined })} />
                 ${this.t("furn_cable_to_grid")}</label
               >`
             : nothing}
       </div>
       ${f.type === "meter"
-        ? html`<div class="fp3d-form fp3d-links">
+        ? html`<div class="hs3d-form hs3d-links">
             ${this.entitySelect(this.t("furn_export"), f.export ?? null, undefined, power, (v) => this.updateFurniture({ export: v === "none" ? null : v }))}
-            <p class="fp3d-sub fp3d-wide">${this.t("furn_export_hint")}</p>
+            <p class="hs3d-sub hs3d-wide">${this.t("furn_export_hint")}</p>
           </div>`
         : nothing}
       ${f.type === "inverter" && (this._doc.settings.roof.solar ?? []).length
         ? (() => {
             // which strings feed this inverter, so it can be told apart from the others (#213)
             const strings = (this._doc.settings.roof.strings ?? []).filter((st) => st.inverter === f.id).map((st) => st.name);
-            return html`<p class="fp3d-sub fp3d-wide">${strings.length ? this.t("inverter_strings", { names: strings.join(", ") }) : this.t("inverter_strings_none")}</p>`;
+            return html`<p class="hs3d-sub hs3d-wide">${strings.length ? this.t("inverter_strings", { names: strings.join(", ") }) : this.t("inverter_strings_none")}</p>`;
           })()
         : nothing}
       ${f.type === "home_battery"
-        ? html`<div class="fp3d-form fp3d-links">
+        ? html`<div class="hs3d-form hs3d-links">
             ${this.entitySelect(
               this.t("furn_soc"),
               f.soc ?? null,
@@ -13343,11 +13444,11 @@ export class Fp3dEditor extends LitElement {
               (v) => this.updateFurniture({ soc: v === "none" ? null : v }),
             )}
             ${this.entitySelect(this.t("furn_charge"), f.charge ?? null, undefined, power, (v) => this.updateFurniture({ charge: v === "none" ? null : v }))}
-            <p class="fp3d-sub fp3d-wide">${this.t("furn_charge_hint")}</p>
+            <p class="hs3d-sub hs3d-wide">${this.t("furn_charge_hint")}</p>
           </div>`
         : nothing}
       ${f.type === "wallbox"
-        ? html`<div class="fp3d-form fp3d-links">
+        ? html`<div class="hs3d-form hs3d-links">
             ${this.entitySelect(
               this.t("furn_wallbox_status"),
               f.status ?? null,
@@ -13361,14 +13462,14 @@ export class Fp3dEditor extends LitElement {
         ? this.entitySelect(this.t("furn_extra"), f.extra ?? null, undefined, this.entityOptions((id) => id.startsWith("sensor.")), (v) => this.updateFurniture({ extra: v === "none" ? null : v }))
         : nothing}
       ${!lamp || f.entity
-        ? html`<label class="fp3d-check fp3d-wide" title=${this.t("device_confirm_hint")}
+        ? html`<label class="hs3d-check hs3d-wide" title=${this.t("device_confirm_hint")}
             ><input type="checkbox" .checked=${!!f.confirm} ?disabled=${!this.isAdmin} @change=${(ev: Event) => this.updateFurniture({ confirm: (ev.target as HTMLInputElement).checked })} />
             ${this.t("device_confirm")}</label
           >
-          <div class="fp3d-form">${this.markerSelect(f.marker ?? null, (v) => this.updateFurniture({ marker: v }))}${this.iconInput(f.icon, (v) => this.updateFurniture({ icon: v }))}</div>`
+          <div class="hs3d-form">${this.markerSelect(f.marker ?? null, (v) => this.updateFurniture({ marker: v }))}${this.iconInput(f.icon, (v) => this.updateFurniture({ icon: v }))}</div>`
         : nothing}
       ${isRobotVacuum(f.type)
-        ? html`<div class="fp3d-form fp3d-links">
+        ? html`<div class="hs3d-form hs3d-links">
             ${this.entitySelect(
               this.t("furn_robot_room"),
               f.room_sensor ?? null,
@@ -13379,14 +13480,14 @@ export class Fp3dEditor extends LitElement {
           </div>`
         : nothing}
       ${f.type === "fridge_smart"
-        ? html`<div class="fp3d-form fp3d-links">
+        ? html`<div class="hs3d-form hs3d-links">
               ${this.entitySelect(this.t("furn_door_left"), f.door_left ?? null, undefined, doorSensors, (v) => this.updateFurniture({ door_left: v }))}
               ${this.entitySelect(this.t("furn_door_right"), f.door_right ?? null, undefined, doorSensors, (v) => this.updateFurniture({ door_right: v }))}
             </div>
-            <p class="fp3d-sub">${this.t("fridge_hint")}</p>`
+            <p class="hs3d-sub">${this.t("fridge_hint")}</p>`
         : nothing}
       ${hasScreen(f.type) ? this.renderPictureRules(f) : nothing}
-      <p class="fp3d-sub">${this.t(lamp ? (f.type === "lamp_pendant" ? "lamp_hint_pendant" : "lamp_hint") : media ? "furn_links_hint_tv" : isRobotVacuum(f.type) ? "robot_hint" : "furn_links_hint")}</p>`;
+      <p class="hs3d-sub">${this.t(lamp ? (f.type === "lamp_pendant" ? "lamp_hint_pendant" : "lamp_hint") : media ? "furn_links_hint_tv" : isRobotVacuum(f.type) ? "robot_hint" : "furn_links_hint")}</p>`;
   }
 
   /** Parking spot: presence sensor, the vehicle shown, its size, and an optional vehicle type sensor. */
@@ -13416,38 +13517,38 @@ export class Fp3dEditor extends LitElement {
     const item = f.vehicle ? packItem(f.vehicle) : undefined;
     const carH = item ? item.size[2] * (f.scale ?? 1) : 0;
     const tooTall = !!room && !!floor && carH > floor.height + 1e-6;
-    return html`<div class="fp3d-form fp3d-links">
+    return html`<div class="hs3d-form hs3d-links">
         ${this.entitySelect(this.t("parking_entity"), f.entity ?? null, undefined, presence, (v) => this.updateFurniture({ entity: v === "none" ? null : v }))}
-        <label class="fp3d-field fp3d-wide">${this.t("parking_vehicle")} ${vehicleSelect(f.vehicle ?? null, (v) => this.updateFurniture({ vehicle: v }))}</label>
-        ${vehicles.length ? nothing : html`<p class="fp3d-sub fp3d-wide">${this.t("parking_no_pack")}</p>`}
+        <label class="hs3d-field hs3d-wide">${this.t("parking_vehicle")} ${vehicleSelect(f.vehicle ?? null, (v) => this.updateFurniture({ vehicle: v }))}</label>
+        ${vehicles.length ? nothing : html`<p class="hs3d-sub hs3d-wide">${this.t("parking_no_pack")}</p>`}
         ${this.num(this.t("parking_scale"), Math.round((f.scale ?? 1) * 100), (v) => this.updateFurniture({ scale: Math.min(150, Math.max(30, v)) / 100 }), 5, 30)}
         ${this.entitySelect(this.t("parking_type_entity"), f.type_entity ?? null, undefined, typeSensors, (v) => this.updateFurniture({ type_entity: v === "none" ? null : v }))}
         ${f.type_entity
-          ? html`<div class="fp3d-wide">
-              <div class="fp3d-sub">${this.t("parking_types")}</div>
+          ? html`<div class="hs3d-wide">
+              <div class="hs3d-sub">${this.t("parking_types")}</div>
               ${types.map(
-                (t, i) => html`<div class="fp3d-parking-row">
+                (t, i) => html`<div class="hs3d-parking-row">
                   <input
                     type="text"
-                    list="fp3d-parking-states"
+                    list="hs3d-parking-states"
                     placeholder=${this.t("parking_type_state")}
                     .value=${t.state}
                     ?disabled=${!admin}
                     @change=${(e: Event) => setTypes(types.map((x, j) => (j === i ? { ...x, state: (e.target as HTMLInputElement).value } : x)))}
                   />
                   ${vehicleSelect(t.vehicle, (v) => setTypes(types.map((x, j) => (j === i ? { ...x, vehicle: v ?? "" } : x))))}
-                  <button class="fp3d-btn" ?disabled=${!admin} title=${this.t("delete")} @click=${() => setTypes(types.filter((_, j) => j !== i))}>✕</button>
+                  <button class="hs3d-btn" ?disabled=${!admin} title=${this.t("delete")} @click=${() => setTypes(types.filter((_, j) => j !== i))}>✕</button>
                 </div>`,
               )}
-              <datalist id="fp3d-parking-states">${options.map((o) => html`<option value=${o}></option>`)}</datalist>
+              <datalist id="hs3d-parking-states">${options.map((o) => html`<option value=${o}></option>`)}</datalist>
               ${admin
-                ? html`<button class="fp3d-btn" @click=${() => setTypes([...types, { state: options[types.length] ?? "", vehicle: vehicles[0]?.id ?? "" }])}>${this.t("parking_add_type")}</button>`
+                ? html`<button class="hs3d-btn" @click=${() => setTypes([...types, { state: options[types.length] ?? "", vehicle: vehicles[0]?.id ?? "" }])}>${this.t("parking_add_type")}</button>`
                 : nothing}
             </div>`
           : nothing}
       </div>
-      ${tooTall ? html`<p class="fp3d-sub fp3d-warn">${this.t("parking_too_tall", { car: formatNumber(this.hass, carH, 2), room: formatNumber(this.hass, floor!.height, 2) })}</p>` : nothing}
-      <p class="fp3d-sub">${this.t("parking_hint")}</p>
+      ${tooTall ? html`<p class="hs3d-sub hs3d-warn">${this.t("parking_too_tall", { car: formatNumber(this.hass, carH, 2), room: formatNumber(this.hass, floor!.height, 2) })}</p>` : nothing}
+      <p class="hs3d-sub">${this.t("parking_hint")}</p>
       ${this.renderCarForm(f)}`;
   }
 
@@ -13455,9 +13556,9 @@ export class Fp3dEditor extends LitElement {
   private renderCarForm(f: Furniture) {
     const lang = this.hass?.language;
     if (!hasFeature("auto_pro"))
-      return html`<section class="fp3d-teaser">
-        <div class="fp3d-teaser-head"><b>🚗 ${this.t("pro_name_auto_pro")}</b><a class="fp3d-btn fp3d-primary" href=${shopUrl(lang)} target="_blank" rel="noopener">${this.t("pro_unlock")}</a></div>
-        <p class="fp3d-sub">${this.t("auto_pro_teaser")}</p>
+      return html`<section class="hs3d-teaser">
+        <div class="hs3d-teaser-head"><b>🚗 ${this.t("pro_name_auto_pro")}</b><a class="hs3d-btn hs3d-primary" href=${shopUrl(lang)} target="_blank" rel="noopener">${this.t("pro_unlock")}</a></div>
+        <p class="hs3d-sub">${this.t("auto_pro_teaser")}</p>
       </section>`;
     if (!this.hass) return nothing;
     const hass = this.hass;
@@ -13469,8 +13570,8 @@ export class Fp3dEditor extends LitElement {
       this.entitySelect(this.t(label), car[key] ?? null, auto[key], options, (v) => set({ [key]: v === "none" ? "none" : v }));
     return html`<section>
       <h3>🚗 ${this.t("pro_name_auto_pro")}</h3>
-      <p class="fp3d-sub">${this.t("car_hint")}</p>
-      <div class="fp3d-form fp3d-links">
+      <p class="hs3d-sub">${this.t("car_hint")}</p>
+      <div class="hs3d-form hs3d-links">
         ${this.entitySelect(this.t("car_device"), car.device ?? null, undefined, any, (v) => set({ device: v === "none" ? null : v }))}
         ${role("soc", "car_soc", this.entityOptions((id) => numberish(id)))}
         ${role("range", "car_range", this.entityOptions((id) => numberish(id)))}
@@ -13502,9 +13603,9 @@ export class Fp3dEditor extends LitElement {
     const admin = this.isAdmin;
     const rules = f.pictures ?? [];
     if (!hasFeature("screens")) {
-      return html`<div class="fp3d-wide">
-        <div class="fp3d-sub">${this.t("screen_pictures")}</div>
-        <p class="fp3d-sub">🔒 ${this.t("pro_feature_screens")} – ${this.t("pro_locked")} <a href=${shopUrl(this.hass?.language)} target="_blank" rel="noopener">${this.t("pro_shop")}</a> · <a href=${manualUrl(this.hass?.language, "screens")} target="_blank" rel="noopener">${this.t("manual_more")}</a></p>
+      return html`<div class="hs3d-wide">
+        <div class="hs3d-sub">${this.t("screen_pictures")}</div>
+        <p class="hs3d-sub">🔒 ${this.t("pro_feature_screens")} – ${this.t("pro_locked")} <a href=${shopUrl(this.hass?.language)} target="_blank" rel="noopener">${this.t("pro_shop")}</a> · <a href=${manualUrl(this.hass?.language, "screens")} target="_blank" rel="noopener">${this.t("manual_more")}</a></p>
       </div>`;
     }
     const set = (next: ScreenPicture[]) => this.updateFurniture({ pictures: next });
@@ -13537,10 +13638,10 @@ export class Fp3dEditor extends LitElement {
     const stored = this.storedPictures();
     const cameras = this.entityOptions((id) => id.startsWith("camera."));
     const cameraOf = (r: ScreenPicture) => (r.image.startsWith("camera:") ? r.image.slice(7) : null);
-    return html`<div class="fp3d-wide">
-      <div class="fp3d-sub">${this.t("screen_pictures")}</div>
+    return html`<div class="hs3d-wide">
+      <div class="hs3d-sub">${this.t("screen_pictures")}</div>
       ${rules.length
-        ? html`<label class="fp3d-field fp3d-wide"
+        ? html`<label class="hs3d-field hs3d-wide"
             >${this.t("screen_bg")}
             <select ?disabled=${!admin} @change=${(e: Event) => this.updateFurniture({ screen_bg: (e.target as HTMLSelectElement).value as "black" | "white" })}>
               <option value="black" ?selected=${(f.screen_bg ?? "black") === "black"}>${this.t("screen_bg_black")}</option>
@@ -13549,8 +13650,8 @@ export class Fp3dEditor extends LitElement {
           >`
         : nothing}
       ${groups.map(
-        (g) => html`<div class="fp3d-picture-group">
-          <fp3d-entity-picker
+        (g) => html`<div class="hs3d-picture-group">
+          <hs3d-entity-picker
             .options=${entities}
             .value=${g.entity}
             .placeholder=${this.t("entity_search")}
@@ -13559,7 +13660,7 @@ export class Fp3dEditor extends LitElement {
               e.stopPropagation();
               patchGroup(g, { entity: e.detail.value });
             }}
-          ></fp3d-entity-picker>
+          ></hs3d-entity-picker>
           <select
             ?disabled=${!admin}
             title=${this.t("picture_attribute")}
@@ -13573,33 +13674,33 @@ export class Fp3dEditor extends LitElement {
             <option value="" ?selected=${!g.attribute}>${this.t("picture_state_of")}</option>
             ${attributes(g.entity).map((a) => html`<option value=${a} ?selected=${a === g.attribute}>${a}</option>`)}
           </select>
-          <span class="fp3d-sub fp3d-rule-now">${this.t("picture_current", { value: current(g.entity, g.attribute) || "–" })}</span>
+          <span class="hs3d-sub hs3d-rule-now">${this.t("picture_current", { value: current(g.entity, g.attribute) || "–" })}</span>
           ${g.rows.map((i) => {
             const r = rules[i];
             const hit = !!this.hass && pictureRuleMatches(this.hass, r);
-            return html`<div class="fp3d-picture-row ${hit ? "fp3d-rule-hit" : ""}">
+            return html`<div class="hs3d-picture-row ${hit ? "hs3d-rule-hit" : ""}">
               <input
                 type="text"
-                list="fp3d-picture-states-${i}"
+                list="hs3d-picture-states-${i}"
                 placeholder=${this.t("picture_state")}
                 .value=${r.state}
                 ?disabled=${!admin}
                 @change=${(e: Event) => patchRow(i, { state: (e.target as HTMLInputElement).value })}
               />
-              <datalist id="fp3d-picture-states-${i}"><option value="*"></option>${suggestions(g.entity, g.attribute).map((v) => html`<option value=${v}></option>`)}</datalist>
-              ${this._images[r.image] ? html`<img class="fp3d-picture-thumb" src=${this._images[r.image].url} alt="" /> ` : nothing}
+              <datalist id="hs3d-picture-states-${i}"><option value="*"></option>${suggestions(g.entity, g.attribute).map((v) => html`<option value=${v}></option>`)}</datalist>
+              ${this._images[r.image] ? html`<img class="hs3d-picture-thumb" src=${this._images[r.image].url} alt="" /> ` : nothing}
               ${cameraOf(r) && this.hass?.states[cameraOf(r)!]?.attributes.entity_picture
-                ? html`<img class="fp3d-picture-thumb" src=${String(this.hass.states[cameraOf(r)!].attributes.entity_picture)} alt="" />`
+                ? html`<img class="hs3d-picture-thumb" src=${String(this.hass.states[cameraOf(r)!].attributes.entity_picture)} alt="" />`
                 : nothing}
-              <label class="fp3d-btn fp3d-picture-pick">
+              <label class="hs3d-btn hs3d-picture-pick">
                 ${r.image ? this.t("picture_change") : this.t("picture_pick")}
                 <input type="file" accept="image/*" hidden ?disabled=${!admin} @change=${(e: Event) => void this.uploadPicture(e, f, i)} />
               </label>
               ${stored.filter((id) => id !== r.image).length
-                ? html`<div class="fp3d-picture-reuse" title=${this.t("picture_reuse")}>
+                ? html`<div class="hs3d-picture-reuse" title=${this.t("picture_reuse")}>
                     ${stored
                       .filter((id) => id !== r.image && this._images[id])
-                      .map((id) => html`<button class="fp3d-picture-reuse-btn" ?disabled=${!admin} @click=${() => patchRow(i, { image: id })}><img src=${this._images[id].url} alt="" /></button>`)}
+                      .map((id) => html`<button class="hs3d-picture-reuse-btn" ?disabled=${!admin} @click=${() => patchRow(i, { image: id })}><img src=${this._images[id].url} alt="" /></button>`)}
                   </div>`
                 : nothing}
               <input
@@ -13613,8 +13714,8 @@ export class Fp3dEditor extends LitElement {
                 }}
               />
               ${cameras.length
-                ? html`<fp3d-entity-picker
-                    class="fp3d-picture-camera"
+                ? html`<hs3d-entity-picker
+                    class="hs3d-picture-camera"
                     .options=${cameras}
                     .fixed=${[{ id: "none", label: this.t("picture_camera_none") }]}
                     .value=${cameraOf(r) ?? "none"}
@@ -13625,23 +13726,23 @@ export class Fp3dEditor extends LitElement {
                       if (e.detail.value !== "none") patchRow(i, { image: `camera:${e.detail.value}` });
                       else if (cameraOf(r)) patchRow(i, { image: "" });
                     }}
-                  ></fp3d-entity-picker>`
+                  ></hs3d-entity-picker>`
                 : nothing}
-              <span class="fp3d-sub">${hit ? this.t("picture_matches") : ""}</span>
-              <button class="fp3d-btn" ?disabled=${!admin} title=${this.t("delete")} @click=${() => set(rules.filter((_, j) => j !== i))}>✕</button>
+              <span class="hs3d-sub">${hit ? this.t("picture_matches") : ""}</span>
+              <button class="hs3d-btn" ?disabled=${!admin} title=${this.t("delete")} @click=${() => set(rules.filter((_, j) => j !== i))}>✕</button>
             </div>`;
           })}
           ${admin
-            ? html`<button class="fp3d-btn" @click=${() => set([...rules, { entity: g.entity, attribute: g.attribute, state: current(g.entity, g.attribute), image: "" }])}>
+            ? html`<button class="hs3d-btn" @click=${() => set([...rules, { entity: g.entity, attribute: g.attribute, state: current(g.entity, g.attribute), image: "" }])}>
                 ${this.t("picture_add_value")}
               </button>`
             : nothing}
         </div>`,
       )}
       ${admin
-        ? html`<button class="fp3d-btn" @click=${() => set([...rules, { entity: entities[0]?.id ?? "", attribute: null, state: "on", image: "" }])}>${this.t("picture_add_entity")}</button>`
+        ? html`<button class="hs3d-btn" @click=${() => set([...rules, { entity: entities[0]?.id ?? "", attribute: null, state: "on", image: "" }])}>${this.t("picture_add_entity")}</button>`
         : nothing}
-      <p class="fp3d-sub">${this.t("screen_pictures_hint")}</p>
+      <p class="hs3d-sub">${this.t("screen_pictures_hint")}</p>
     </div>`;
   }
 
@@ -13728,8 +13829,8 @@ export class Fp3dEditor extends LitElement {
     this.askPreviews();
     return html`<section>
       <h3>${this.t("furniture_add")}</h3>
-      <p class="fp3d-sub">${room ? this.t("furniture_into", { room: room.name }) : this.t("furniture_pick_room")}</p>
-      <fp3d-library
+      <p class="hs3d-sub">${room ? this.t("furniture_into", { room: room.name }) : this.t("furniture_pick_room")}</p>
+      <hs3d-library
         .entries=${this.libraryEntries(lang)}
         .language=${lang}
         .roomHint=${room ? roomKindOf(room.name) : null}
@@ -13742,12 +13843,12 @@ export class Fp3dEditor extends LitElement {
           if (e.detail.type && e.detail.element) void this.showPreview(e.detail.type, e.detail.element);
           else this._preview = null;
         }}
-      ></fp3d-library>
+      ></hs3d-library>
     </section>
-    <div class="fp3d-ext-teaser">
+    <div class="hs3d-ext-teaser">
       <b>${this.t("ext_teaser_title")}</b>
-      <span class="fp3d-sub">${this.t("ext_teaser_text")}</span>
-      <button class="fp3d-btn fp3d-primary" @click=${() => this.dispatchEvent(new CustomEvent("open-extensions", { bubbles: true, composed: true }))}>${this.t("ext_open")}</button>
+      <span class="hs3d-sub">${this.t("ext_teaser_text")}</span>
+      <button class="hs3d-btn hs3d-primary" @click=${() => this.dispatchEvent(new CustomEvent("open-extensions", { bubbles: true, composed: true }))}>${this.t("ext_open")}</button>
     </div>`;
   }
 
@@ -13769,8 +13870,8 @@ export class Fp3dEditor extends LitElement {
   private renderPreview() {
     const p = this._preview;
     if (!p) return nothing;
-    return html`<div class="fp3d-preview" style="left:${p.left}px;top:${p.top}px" aria-hidden="true">
-      ${p.url ? html`<img src=${p.url} alt="" />` : html`<span class="fp3d-preview-wait"></span>`}
+    return html`<div class="hs3d-preview" style="left:${p.left}px;top:${p.top}px" aria-hidden="true">
+      ${p.url ? html`<img src=${p.url} alt="" />` : html`<span class="hs3d-preview-wait"></span>`}
       <b>${furnitureName(this.hass, p.type)}</b>
     </div>`;
   }
@@ -13782,16 +13883,16 @@ export class Fp3dEditor extends LitElement {
     const mount = pl.mount ?? "ceiling";
     const auto = kind ? defaultHeight(kind, this.floor?.height ?? 2.5, light ? mount : null) : 1;
     return html`<section>
-      <div class="fp3d-h3row"><h3>${this.t("device")}</h3>${this.fixButton("device", pl.entity_id)}</div>
-      <p class="fp3d-dev-title">
+      <div class="hs3d-h3row"><h3>${this.t("device")}</h3>${this.fixButton("device", pl.entity_id)}</div>
+      <p class="hs3d-dev-title">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d=${kind ? iconPath(kind) : ""} />
         </svg>
         ${entityName(this.hass, pl.entity_id)}
       </p>
-      <div class="fp3d-form">
+      <div class="hs3d-form">
         ${light
-          ? html`<label class="fp3d-field fp3d-wide"
+          ? html`<label class="hs3d-field hs3d-wide"
               >${this.t("lamp_mount")}
               <select ?disabled=${!admin} @change=${(e: Event) => this.updateDevice({ mount: (e.target as HTMLSelectElement).value as LampMount, y: null })}>
                 ${(["ceiling", "floor", "table", "wall"] as const).map((m) => html`<option value=${m} ?selected=${m === mount}>${this.t(`lamp_${m}`)}</option>`)}
@@ -13799,7 +13900,7 @@ export class Fp3dEditor extends LitElement {
             >
             ${this.glowScaleField(pl.glow_scale, (v) => this.updateDevice({ glow_scale: v }))}`
           : kind === "camera"
-            ? html`<label class="fp3d-field fp3d-wide"
+            ? html`<label class="hs3d-field hs3d-wide"
                 >${this.t("camera_mount")}
                 <select ?disabled=${!admin} @change=${(e: Event) => this.updateDevice({ mount: (e.target as HTMLSelectElement).value as LampMount, y: null })}>
                   <option value="wall" ?selected=${(pl.mount ?? "wall") === "wall"}>${this.t("camera_mount_wall")}</option>
@@ -13814,44 +13915,44 @@ export class Fp3dEditor extends LitElement {
           ? html`${this.num(this.t("camera_fov"), pl.fov ?? (pl.mount === "ceiling" ? 360 : 90), (v) => this.updateDevice({ fov: Math.min(360, Math.max(10, v)) }), 5, 10)}
             ${this.len(this.t("camera_reach"), pl.reach ?? (pl.mount === "ceiling" ? 3 : 4.5), (v) => this.updateDevice({ reach: Math.min(50, Math.max(0.5, v)) }), 0.5, 0.5)}
             ${this.num(this.t("camera_tilt"), pl.tilt ?? (pl.mount === "ceiling" ? 65 : 20), (v) => this.updateDevice({ tilt: Math.min(90, Math.max(0, v)) }), 5, 0)}
-            <label class="fp3d-check fp3d-wide"
+            <label class="hs3d-check hs3d-wide"
               ><input type="checkbox" .checked=${pl.cone !== false} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ cone: (ev.target as HTMLInputElement).checked ? null : false })} />
               ${this.t("camera_cone")}</label
             >
-            <label class="fp3d-check fp3d-wide" title=${this.t("camera_detect_pins_hint")}
+            <label class="hs3d-check hs3d-wide" title=${this.t("camera_detect_pins_hint")}
               ><input type="checkbox" .checked=${pl.detect_pins !== false} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ detect_pins: (ev.target as HTMLInputElement).checked ? null : false })} />
               ${this.t("camera_detect_pins")}</label
             >
-            <label class="fp3d-check fp3d-wide" title=${this.t("camera_detect_popup_hint")}
+            <label class="hs3d-check hs3d-wide" title=${this.t("camera_detect_popup_hint")}
               ><input type="checkbox" .checked=${!!pl.detect_popup} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ detect_popup: (ev.target as HTMLInputElement).checked })} />
               ${this.t("camera_detect_popup")}</label
             >
-            <p class="fp3d-sub fp3d-wide">${this.t("camera_aim_hint")}</p>
+            <p class="hs3d-sub hs3d-wide">${this.t("camera_aim_hint")}</p>
             ${this.renderCameraDetections(pl.entity_id)}`
           : nothing}
         ${kind && TOGGLE_KINDS.has(kind)
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("device_confirm_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("device_confirm_hint")}
               ><input type="checkbox" .checked=${!!pl.confirm} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ confirm: (ev.target as HTMLInputElement).checked })} />
               ${this.t("device_confirm")}</label
             >`
           : nothing}
         ${hasFeature("energy_pro") && powerSensorFor(this.hass!, pl.entity_id)
-          ? html`<label class="fp3d-check fp3d-wide" title=${this.t("furn_holo_hint")}
+          ? html`<label class="hs3d-check hs3d-wide" title=${this.t("furn_holo_hint")}
               ><input type="checkbox" .checked=${!!pl.holo} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ holo: (ev.target as HTMLInputElement).checked || undefined })} />
               ${this.t("furn_holo")}</label
             >`
           : nothing}
         ${this.markerSelect(pl.marker ?? null, (v) => this.updateDevice({ marker: v }))}
-        <label class="fp3d-field fp3d-wide" title=${this.t("device_name_hint")}
+        <label class="hs3d-field hs3d-wide" title=${this.t("device_name_hint")}
           >${this.t("device_name")}
           <input type="text" .value=${pl.name ?? ""} ?disabled=${!admin} maxlength="60" placeholder=${entityName(this.hass!, pl.entity_id)} @change=${(e: Event) => this.updateDevice({ name: (e.target as HTMLInputElement).value.trim() || null })}
         /></label>
-        <label class="fp3d-field fp3d-wide" title=${this.t("aliases_hint")}
+        <label class="hs3d-field hs3d-wide" title=${this.t("aliases_hint")}
           >${this.t("aliases")}
           <input type="text" maxlength="240" .value=${(pl.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateDevice({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
         /></label>
         ${pl.name
-          ? html`<label class="fp3d-check fp3d-wide"
+          ? html`<label class="hs3d-check hs3d-wide"
               ><input type="checkbox" .checked=${!!pl.show_name} ?disabled=${!admin} @change=${(ev: Event) => this.updateDevice({ show_name: (ev.target as HTMLInputElement).checked || undefined })} />
               ${this.t("show_name")}</label
             >`
@@ -13859,12 +13960,12 @@ export class Fp3dEditor extends LitElement {
         ${this.iconInput(pl.icon, (v) => this.updateDevice({ icon: v }))}
       </div>
       ${admin
-        ? html`<div class="fp3d-actions">
-            <button class="fp3d-btn" @click=${() => this.centreDevice()}>${this.t("device_centre")}</button>
-            ${pl.y !== null ? html`<button class="fp3d-btn" @click=${() => this.updateDevice({ y: null })}>${this.t("height_auto")}</button>` : nothing}
+        ? html`<div class="hs3d-actions">
+            <button class="hs3d-btn" @click=${() => this.centreDevice()}>${this.t("device_centre")}</button>
+            ${pl.y !== null ? html`<button class="hs3d-btn" @click=${() => this.updateDevice({ y: null })}>${this.t("height_auto")}</button>` : nothing}
             ${this.renderAsFurniture(pl)}
             <button
-              class="fp3d-btn fp3d-danger"
+              class="hs3d-btn hs3d-danger"
               @click=${() => {
                 this.removeDevice(pl.entity_id);
                 this._deviceId = null;
@@ -13918,16 +14019,16 @@ export class Fp3dEditor extends LitElement {
     const row = (id: string, extra = false, nameArea = areaName, sub = false) => {
       const placed = placedHere.has(id);
       const elsewhere = placed ? undefined : placedIn.get(id);
-      return html`<div class="fp3d-row fp3d-dev-row ${extra || sub ? "fp3d-dev-extra" : ""} ${hidden.has(id) ? "fp3d-dev-hidden" : ""}">
-        <button class="fp3d-dev-name ${placed ? "" : "fp3d-muted"}" ?disabled=${!placed} @click=${() => this.selectItem("device", id)}>
+      return html`<div class="hs3d-row hs3d-dev-row ${extra || sub ? "hs3d-dev-extra" : ""} ${hidden.has(id) ? "hs3d-dev-hidden" : ""}">
+        <button class="hs3d-dev-name ${placed ? "" : "hs3d-muted"}" ?disabled=${!placed} @click=${() => this.selectItem("device", id)}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d=${iconPath(kindOf(id)!)} />
           </svg>
-          <span>${entityName(hass, id, nameArea)}${elsewhere ? html`<small class="fp3d-muted"> · ${this.t("devices_placed_in", { room: elsewhere })}</small>` : nothing}</span>
+          <span>${entityName(hass, id, nameArea)}${elsewhere ? html`<small class="hs3d-muted"> · ${this.t("devices_placed_in", { room: elsewhere })}</small>` : nothing}</span>
         </button>
         ${admin && !extra
           ? html`<button
-              class="fp3d-pin ${hidden.has(id) ? "fp3d-pin-on" : ""}"
+              class="hs3d-pin ${hidden.has(id) ? "hs3d-pin-on" : ""}"
               aria-pressed=${hidden.has(id)}
               title=${this.t(hidden.has(id) ? "panel_unhide" : "panel_hide")}
               @click=${() => this.updateRoom({ hidden: hidden.has(id) ? [...hidden].filter((x) => x !== id) : [...hidden, id] })}
@@ -13937,7 +14038,7 @@ export class Fp3dEditor extends LitElement {
           : nothing}
         ${admin && !extra && !hidden.has(id)
           ? html`<button
-              class="fp3d-pin ${noState.has(id) ? "fp3d-pin-on" : ""}"
+              class="hs3d-pin ${noState.has(id) ? "hs3d-pin-on" : ""}"
               aria-pressed=${noState.has(id)}
               title=${this.t(noState.has(id) ? "panel_state_show" : "panel_state_hide")}
               @click=${() => this.updateRoom({ no_state: noState.has(id) ? [...noState].filter((x) => x !== id) : [...noState, id] })}
@@ -13947,7 +14048,7 @@ export class Fp3dEditor extends LitElement {
           : nothing}
         ${admin && !placed
           ? html`<button
-              class="fp3d-pin ${pinned.has(id) ? "fp3d-pin-on" : ""}"
+              class="hs3d-pin ${pinned.has(id) ? "hs3d-pin-on" : ""}"
               aria-pressed=${pinned.has(id)}
               title=${this.t(pinned.has(id) ? "panel_unpin" : "panel_pin")}
               @click=${() => this.updateRoom({ panel: pinned.has(id) ? [...pinned].filter((x) => x !== id) : [...pinned, id] })}
@@ -13957,8 +14058,8 @@ export class Fp3dEditor extends LitElement {
           : nothing}
         ${admin
           ? placed
-            ? html`<button class="fp3d-link" @click=${() => this.removeDevice(id)}>${this.t("devices_remove")}</button>`
-            : html`<button class="fp3d-link" @click=${() => this.placeDevices([id])}>${this.t("devices_place")}</button>`
+            ? html`<button class="hs3d-link" @click=${() => this.removeDevice(id)}>${this.t("devices_remove")}</button>`
+            : html`<button class="hs3d-link" @click=${() => this.placeDevices([id])}>${this.t("devices_place")}</button>`
           : nothing}
       </div>`;
     };
@@ -13968,7 +14069,7 @@ export class Fp3dEditor extends LitElement {
       this._deviceQuery = "";
     };
     const searchField = html`<input
-      class="fp3d-search"
+      class="hs3d-search"
       type="search"
       placeholder=${this.t("devices_search")}
       .value=${this._deviceQuery}
@@ -13979,9 +14080,9 @@ export class Fp3dEditor extends LitElement {
     };
     return html`<section>
       <h3>${this.t("devices")}</h3>
-      <p class="fp3d-sub">${this.t("devices_panel_hint")}</p>
+      <p class="hs3d-sub">${this.t("devices_panel_hint")}</p>
       ${admin
-        ? html`<div class="fp3d-seg fp3d-dev-source">
+        ? html`<div class="hs3d-seg hs3d-dev-source">
             <button aria-pressed=${source === "area"} @click=${() => setSource("area")}>${this.t("devices_src_area")}${ids.length ? ` (${groups.length})` : ""}</button>
             <button aria-pressed=${source === "other"} @click=${() => setSource("other")}>${this.t("devices_src_other")}</button>
             <button aria-pressed=${source === "none"} @click=${() => setSource("none")}>${this.t("devices_src_none")}</button>
@@ -13990,14 +14091,14 @@ export class Fp3dEditor extends LitElement {
       ${source !== "area"
         ? html`${searchField}${this.renderDeviceExtras(room, row, source)}`
         : !room.area_id
-        ? html`<p class="fp3d-sub">${this.t("devices_none_area")}</p>`
+        ? html`<p class="hs3d-sub">${this.t("devices_none_area")}</p>`
         : !ids.length
-          ? html`<p class="fp3d-sub">${this.t("devices_none")}</p>`
+          ? html`<p class="hs3d-sub">${this.t("devices_none")}</p>`
           : html`${admin && (ceilingLights ?? 0) >= 2
-                ? html`<button class="fp3d-btn fp3d-wide-btn" @click=${() => this.spreadCeilingLights(room)}>${this.t("lights_spread")}</button>`
+                ? html`<button class="hs3d-btn hs3d-wide-btn" @click=${() => this.spreadCeilingLights(room)}>${this.t("lights_spread")}</button>`
                 : nothing}
               ${ids.length > 8 ? searchField : nothing}
-              <div class="fp3d-room-list">
+              <div class="hs3d-room-list">
                 ${groups.map((g) => {
                   const others = g.others.filter(matches);
                   const open = this._expanded.has(g.primary) || (!!q && others.length > 0);
@@ -14005,7 +14106,7 @@ export class Fp3dEditor extends LitElement {
                   return html`${row(g.primary)}
                   ${g.others.length
                     ? html`<button
-                        class="fp3d-more"
+                        class="hs3d-more"
                         @click=${() => {
                           const next = new Set(this._expanded);
                           if (next.has(g.primary)) next.delete(g.primary);
@@ -14020,9 +14121,9 @@ export class Fp3dEditor extends LitElement {
                 })}
               </div>
               ${admin && unplacedMain.length > 1
-                ? html`<button class="fp3d-link fp3d-place-all" @click=${placeAll}>${this.t("devices_place_all_n", { n: unplacedMain.length })}</button>`
+                ? html`<button class="hs3d-link hs3d-place-all" @click=${placeAll}>${this.t("devices_place_all_n", { n: unplacedMain.length })}</button>`
                 : nothing}
-              <p class="fp3d-sub">${this.t("devices_hint")}</p>`}
+              <p class="hs3d-sub">${this.t("devices_hint")}</p>`}
     </section>`;
   }
 
@@ -14042,12 +14143,12 @@ export class Fp3dEditor extends LitElement {
       this.updateRoom({ hidden: [...set] });
     };
     return html`${admin && ids.length >= 5
-        ? html`<button class="fp3d-link fp3d-dev-all" @click=${toggleAll}>
+        ? html`<button class="hs3d-link hs3d-dev-all" @click=${toggleAll}>
             ${this.t(allHidden ? "devices_show_all" : "devices_hide_all", { n: ids.length })}
           </button>`
         : nothing}
       ${ids.slice(0, LIMIT).map(row)}
-      ${ids.length > LIMIT ? html`<p class="fp3d-sub">${this.t("devices_narrow", { n: ids.length - LIMIT })}</p>` : nothing}`;
+      ${ids.length > LIMIT ? html`<p class="hs3d-sub">${this.t("devices_narrow", { n: ids.length - LIMIT })}</p>` : nothing}`;
   }
 
   /** Devices from other areas or without an area, for the chosen source (computed only when shown). */
@@ -14057,7 +14158,7 @@ export class Fp3dEditor extends LitElement {
     const LIMIT = 50;
     const q = this._deviceQuery.trim().toLowerCase();
     const match = (id: string, area?: string) => !q || `${entityName(hass, id, area)} ${id} ${area ?? ""}`.toLowerCase().includes(q);
-    const more = (n: number) => (n > 0 ? html`<p class="fp3d-sub">${this.t("devices_narrow", { n })}</p>` : nothing);
+    const more = (n: number) => (n > 0 ? html`<p class="hs3d-sub">${this.t("devices_narrow", { n })}</p>` : nothing);
     if (source === "other") {
       let shown = 0;
       let hidden = 0;
@@ -14066,14 +14167,14 @@ export class Fp3dEditor extends LitElement {
         const take = ids.slice(0, Math.max(0, LIMIT - shown));
         shown += take.length;
         hidden += ids.length - take.length;
-        return take.length ? html`<div class="fp3d-dev-area">${a.name}</div>${take.map((id) => row(id, false, a.name))}` : nothing;
+        return take.length ? html`<div class="hs3d-dev-area">${a.name}</div>${take.map((id) => row(id, false, a.name))}` : nothing;
       });
-      return shown ? html`<div class="fp3d-room-list">${blocks}</div>${more(hidden)}` : html`<p class="fp3d-sub">${this.t("devices_none")}</p>`;
+      return shown ? html`<div class="hs3d-room-list">${blocks}</div>${more(hidden)}` : html`<p class="hs3d-sub">${this.t("devices_none")}</p>`;
     }
     const ids = unassignedEntities(hass).filter((id) => match(id));
     return ids.length
-      ? html`<div class="fp3d-room-list">${ids.slice(0, LIMIT).map((id) => row(id))}</div>${more(ids.length - Math.min(ids.length, LIMIT))}`
-      : html`<p class="fp3d-sub">${this.t("devices_none")}</p>`;
+      ? html`<div class="hs3d-room-list">${ids.slice(0, LIMIT).map((id) => row(id))}</div>${more(ids.length - Math.min(ids.length, LIMIT))}`
+      : html`<p class="hs3d-sub">${this.t("devices_none")}</p>`;
   }
 
   /** Room climate: temperature, humidity and CO2 from chosen sensors, or picked automatically. */
@@ -14098,21 +14199,21 @@ export class Fp3dEditor extends LitElement {
         .map(({ id, label }) => ({ id, label }));
       return this.entitySelect(label, room.climate?.[key] ?? null, auto[0] ?? null, options, (v) => set(key, v));
     };
-    return html`<details class="fp3d-points" ?open=${chosen}>
+    return html`<details class="hs3d-points" ?open=${chosen}>
       <summary>${this.t("climate")}</summary>
-      <div class="fp3d-form">
+      <div class="hs3d-form">
         ${field("temperature", this.t("climate_temperature"))} ${field("humidity", this.t("climate_humidity"))} ${field("co2", this.t("climate_co2"))}
       </div>
-      <p class="fp3d-sub">${this.t("climate_hint")}</p>
+      <p class="hs3d-sub">${this.t("climate_hint")}</p>
     </details>`;
   }
 
   private renderBackgroundForm(floor: Floor) {
     const bg = floor.background;
-    return html`<details class="fp3d-section" ?open=${this._bgOpen} @toggle=${(e: Event) => (this._bgOpen = (e.target as HTMLDetailsElement).open)}>
+    return html`<details class="hs3d-section" ?open=${this._bgOpen} @toggle=${(e: Event) => (this._bgOpen = (e.target as HTMLDetailsElement).open)}>
       <summary>${this.t("background")}</summary>
-      <div class="fp3d-form">
-        <label class="fp3d-btn fp3d-wide fp3d-upload"
+      <div class="hs3d-form">
+        <label class="hs3d-btn hs3d-wide hs3d-upload"
           >${this.t("background_upload")}<input type="file" accept="image/png,image/jpeg,image/webp" @change=${this.uploadBackground}
         /></label>
         ${bg
@@ -14122,7 +14223,7 @@ export class Fp3dEditor extends LitElement {
               ${this.num(this.t("background_rotation"), bg.rotation ?? 0, (v) => this.updateFloor({ background: { ...bg, rotation: Math.round(v * 10) / 10 } }), 0.5)}
               ${this.isAdmin
                 ? html`<button
-                      class="fp3d-btn fp3d-wide ${this._bgEdit ? "fp3d-primary" : ""}"
+                      class="hs3d-btn hs3d-wide ${this._bgEdit ? "hs3d-primary" : ""}"
                       aria-pressed=${this._bgEdit}
                       @click=${() => {
                         this._bgEdit = !this._bgEdit;
@@ -14132,24 +14233,24 @@ export class Fp3dEditor extends LitElement {
                     >
                       ${this.t(this._bgEdit ? "background_edit_done" : "background_edit")}
                     </button>
-                    <p class="fp3d-sub fp3d-wide">${this.t(this._bgEdit ? "background_handles_hint" : "background_fixed_hint")}</p>
+                    <p class="hs3d-sub hs3d-wide">${this.t(this._bgEdit ? "background_handles_hint" : "background_fixed_hint")}</p>
                   ${ownOutline(this._doc) && floor.id === surroundFloorId(this._doc)
-                    ? html`<button class="fp3d-btn fp3d-wide ${this._bgMap ? "fp3d-primary" : ""}" aria-pressed=${!!this._bgMap} @click=${() => {
+                    ? html`<button class="hs3d-btn hs3d-wide ${this._bgMap ? "hs3d-primary" : ""}" aria-pressed=${!!this._bgMap} @click=${() => {
                           this._bgMap = this._bgMap ? null : [];
                           this._bgLevel = null;
                           this._bgRuler = null;
                           this._bgEdit = false;
                         }}>🗺 ${this.t(this._bgMap ? "bg_map_cancel" : "bg_map")}</button>
-                        <p class="fp3d-sub fp3d-wide">${this.t(this._bgMap ? (`bg_map_${this._bgMap.length + 1}` as I18nKey) : "bg_map_hint")}</p>`
+                        <p class="hs3d-sub hs3d-wide">${this.t(this._bgMap ? (`bg_map_${this._bgMap.length + 1}` as I18nKey) : "bg_map_hint")}</p>`
                     : nothing}
-                  <button class="fp3d-btn fp3d-wide ${this._bgLevel ? "fp3d-primary" : ""}" aria-pressed=${!!this._bgLevel} @click=${() => {
+                  <button class="hs3d-btn hs3d-wide ${this._bgLevel ? "hs3d-primary" : ""}" aria-pressed=${!!this._bgLevel} @click=${() => {
                     this._bgLevel = this._bgLevel ? null : [];
                     this._bgMap = null;
                     this._bgRuler = null;
                     this._bgEdit = false;
                   }}>📐 ${this.t(this._bgLevel ? "bg_level_cancel" : "bg_level")}</button>
-                  ${this._bgLevel ? html`<p class="fp3d-sub fp3d-wide">${this.t(this._bgLevel.length ? "bg_level_second" : "bg_level_first")}</p>` : nothing}
-                  <button class="fp3d-btn fp3d-wide ${this._bgRuler ? "fp3d-primary" : ""}" aria-pressed=${!!this._bgRuler} @click=${() => {
+                  ${this._bgLevel ? html`<p class="hs3d-sub hs3d-wide">${this.t(this._bgLevel.length ? "bg_level_second" : "bg_level_first")}</p>` : nothing}
+                  <button class="hs3d-btn hs3d-wide ${this._bgRuler ? "hs3d-primary" : ""}" aria-pressed=${!!this._bgRuler} @click=${() => {
                     this._bgRuler = this._bgRuler ? null : [];
                     this._bgLevel = null;
                     this._bgMap = null;
@@ -14157,16 +14258,16 @@ export class Fp3dEditor extends LitElement {
                   }}>📏 ${this.t(this._bgRuler ? "bg_ruler_cancel" : "bg_ruler")}</button>
                   ${this._bgRuler
                     ? this._bgRuler.length < 2
-                      ? html`<p class="fp3d-sub fp3d-wide">${this.t(this._bgRuler.length ? "bg_ruler_second" : "bg_ruler_first")}</p>`
-                      : html`<p class="fp3d-sub fp3d-wide">${this.t("bg_ruler_length_hint", { m: this.m(Math.hypot(this._bgRuler[1][0] - this._bgRuler[0][0], this._bgRuler[1][1] - this._bgRuler[0][1])) })}</p>
-                          <label class="fp3d-field"
+                      ? html`<p class="hs3d-sub hs3d-wide">${this.t(this._bgRuler.length ? "bg_ruler_second" : "bg_ruler_first")}</p>`
+                      : html`<p class="hs3d-sub hs3d-wide">${this.t("bg_ruler_length_hint", { m: this.m(Math.hypot(this._bgRuler[1][0] - this._bgRuler[0][0], this._bgRuler[1][1] - this._bgRuler[0][1])) })}</p>
+                          <label class="hs3d-field"
                             >${unitLabel(this.t("bg_ruler_length"), this.unit)}
                             <input type=${this.unit === "imperial" ? "text" : "number"} min="0.01" step="0.01" .value=${this._bgRulerLen ? this.lenValue(this._bgRulerLen) : ""} @input=${(e: Event) => (this._bgRulerLen = this.readLen((e.target as HTMLInputElement).value) ?? 0)} @keydown=${(e: KeyboardEvent) => e.key === "Enter" && this.applyBgRuler(this._bgRulerLen)}
                           /></label>
-                          <button class="fp3d-btn fp3d-primary" ?disabled=${!(this._bgRulerLen > 0)} @click=${() => this.applyBgRuler(this._bgRulerLen)}>${this.t("bg_ruler_apply")}</button>`
+                          <button class="hs3d-btn hs3d-primary" ?disabled=${!(this._bgRulerLen > 0)} @click=${() => this.applyBgRuler(this._bgRulerLen)}>${this.t("bg_ruler_apply")}</button>`
                     : nothing}`
                 : nothing}
-              <label class="fp3d-field"
+              <label class="hs3d-field"
                 >${this.t("background_opacity")}
                 <input
                   type="range"
@@ -14176,7 +14277,7 @@ export class Fp3dEditor extends LitElement {
                   .value=${String(bg.opacity)}
                   @change=${(e: Event) => this.updateFloor({ background: { ...bg, opacity: parseFloat((e.target as HTMLInputElement).value) } })}
               /></label>
-              <button class="fp3d-btn fp3d-danger fp3d-wide" @click=${() => this.updateFloor({ background: null })}>${this.t("background_remove")}</button>`
+              <button class="hs3d-btn hs3d-danger hs3d-wide" @click=${() => this.updateFloor({ background: null })}>${this.t("background_remove")}</button>`
           : nothing}
       </div>
     </details>`;
@@ -14200,7 +14301,7 @@ export class Fp3dEditor extends LitElement {
     try {
       this._diag = action === "delete" ? await deleteDiagnostics(this.hass) : await setDiagnostics(this.hass, action === "on");
       if (action === "delete") this._diagNote = this.t("diag_deleted");
-      window.dispatchEvent(new CustomEvent("neonplan3d-diagnostics", { detail: { enabled: this._diag.enabled } }));
+      window.dispatchEvent(new CustomEvent("homestudio-diagnostics", { detail: { enabled: this._diag.enabled } }));
     } catch {
       this._diagNote = this.t(action === "delete" ? "diag_delete_failed" : "save_error");
     }
@@ -14212,33 +14313,33 @@ export class Fp3dEditor extends LitElement {
     const d = this._diag;
     const on = d !== null && d !== "error" && d.enabled;
     return html`<details
-      class="fp3d-section"
+      class="hs3d-section"
       ?open=${open}
       @toggle=${(e: Event) => {
         if ((e.target as HTMLDetailsElement).open) void this.loadDiagnostics();
       }}
     >
       <summary>${this.t("diag_title")}</summary>
-      <p class="fp3d-sub">${this.t("diag_intro")}</p>
-      <p class="fp3d-sub"><b>${this.t("diag_sent_head")}</b> ${this.t("diag_sent")}</p>
-      <p class="fp3d-sub"><b>${this.t("diag_never_head")}</b> ${this.t("diag_never")}</p>
-      <p class="fp3d-sub">
+      <p class="hs3d-sub">${this.t("diag_intro")}</p>
+      <p class="hs3d-sub"><b>${this.t("diag_sent_head")}</b> ${this.t("diag_sent")}</p>
+      <p class="hs3d-sub"><b>${this.t("diag_never_head")}</b> ${this.t("diag_never")}</p>
+      <p class="hs3d-sub">
         ${this.t("diag_voluntary")}
         <a href="https://mastershort.de/datenschutz/" target="_blank" rel="noopener noreferrer">${this.t("diag_privacy")}</a>
       </p>
       ${d === null
-        ? html`<p class="fp3d-sub">${this.t("loading")}</p>`
+        ? html`<p class="hs3d-sub">${this.t("loading")}</p>`
         : d === "error"
-          ? html`<p class="fp3d-sub">${this.t("diag_unavailable")}</p>`
-          : html`<label class="fp3d-check fp3d-wide"
+          ? html`<p class="hs3d-sub">${this.t("diag_unavailable")}</p>`
+          : html`<label class="hs3d-check hs3d-wide"
                 ><input type="checkbox" .checked=${on} ?disabled=${this._diagBusy} @change=${(e: Event) => void this.changeDiagnostics((e.target as HTMLInputElement).checked ? "on" : "off")} />
                 ${this.t("diag_switch")}</label
               >
-              <div class="fp3d-actions">
-                <button class="fp3d-btn" @click=${() => (this._diagView = true)}>${this.t("diag_view")}</button>
-                <button class="fp3d-btn" ?disabled=${this._diagBusy || (!on && !d.can_delete)} @click=${() => void this.changeDiagnostics("delete")}>${this.t("diag_delete")}</button>
+              <div class="hs3d-actions">
+                <button class="hs3d-btn" @click=${() => (this._diagView = true)}>${this.t("diag_view")}</button>
+                <button class="hs3d-btn" ?disabled=${this._diagBusy || (!on && !d.can_delete)} @click=${() => void this.changeDiagnostics("delete")}>${this.t("diag_delete")}</button>
               </div>`}
-      ${this._diagNote ? html`<p class="fp3d-sub">${this._diagNote}</p>` : nothing}
+      ${this._diagNote ? html`<p class="hs3d-sub">${this._diagNote}</p>` : nothing}
     </details>`;
   }
 
@@ -14247,12 +14348,12 @@ export class Fp3dEditor extends LitElement {
     const d = this._diag;
     if (!this._diagView || !d || d === "error") return nothing;
     const on = d.enabled;
-    return html`<div class="fp3d-wv-veil" @click=${(e: Event) => onVeil(e) && (this._diagView = false)}>
-      <div class="fp3d-wv fp3d-diag" role="dialog" aria-label=${this.t("diag_view")}>
-        <h4 class="fp3d-lib-head">${this.t("diag_view_head")}</h4>
-        <pre class="fp3d-diag-json">${JSON.stringify(d.preview, null, 2)}</pre>
-        <p class="fp3d-sub">${this.t(on ? "diag_view_hint_on" : "diag_view_hint_off")}</p>
-        <div class="fp3d-actions"><button class="fp3d-btn fp3d-primary" @click=${() => (this._diagView = false)}>${this.t("close")}</button></div>
+    return html`<div class="hs3d-wv-veil" @click=${(e: Event) => onVeil(e) && (this._diagView = false)}>
+      <div class="hs3d-wv hs3d-diag" role="dialog" aria-label=${this.t("diag_view")}>
+        <h4 class="hs3d-lib-head">${this.t("diag_view_head")}</h4>
+        <pre class="hs3d-diag-json">${JSON.stringify(d.preview, null, 2)}</pre>
+        <p class="hs3d-sub">${this.t(on ? "diag_view_hint_on" : "diag_view_hint_off")}</p>
+        <div class="hs3d-actions"><button class="hs3d-btn hs3d-primary" @click=${() => (this._diagView = false)}>${this.t("close")}</button></div>
       </div>
     </div>`;
   }
@@ -14299,7 +14400,7 @@ export class Fp3dEditor extends LitElement {
         }
       }
       const day = new Date().toISOString().slice(0, 10);
-      download(`neonplan3d-${this.t("export_name_full")}-${day}.json`, JSON.stringify({ ...base, exported_at: new Date().toISOString(), images }));
+      download(`homestudio-${this.t("export_name_full")}-${day}.json`, JSON.stringify({ ...base, exported_at: new Date().toISOString(), images }));
     } catch (err) {
       alert(this.t("backup_import_error", { error: String((err as { message?: string })?.message ?? err) }));
     } finally {
@@ -14357,7 +14458,7 @@ export class Fp3dEditor extends LitElement {
 
   private exportPlan(shareable: boolean): void {
     const day = new Date().toISOString().slice(0, 10);
-    download(`neonplan3d-${this.t(shareable ? "export_name_template" : "export_name_backup")}-${day}.json`, JSON.stringify(exportFile(this._doc, shareable), null, 2));
+    download(`homestudio-${this.t(shareable ? "export_name_template" : "export_name_backup")}-${day}.json`, JSON.stringify(exportFile(this._doc, shareable), null, 2));
   }
 
   private async importPlan(e: Event): Promise<void> {
@@ -14389,7 +14490,7 @@ export class Fp3dEditor extends LitElement {
 
   private renderBackup() {
     return html`<details
-      class="fp3d-section"
+      class="hs3d-section"
       @toggle=${(e: Event) => {
         if ((e.target as HTMLDetailsElement).open) {
           void this.loadHistory();
@@ -14398,26 +14499,26 @@ export class Fp3dEditor extends LitElement {
       }}
     >
       <summary>${this.t("backup")}</summary>
-      <h4 class="fp3d-lib-head">${this.t("backup_history")}</h4>
+      <h4 class="hs3d-lib-head">${this.t("backup_history")}</h4>
       ${this._history === null
-        ? html`<p class="fp3d-sub">${this.t("loading")}</p>`
+        ? html`<p class="hs3d-sub">${this.t("loading")}</p>`
         : this._history.length
-          ? html`<div class="fp3d-room-list">
+          ? html`<div class="hs3d-room-list">
               ${this._history.map(
-                (h) => html`<div class="fp3d-row fp3d-dev-row">
-                  <span>${this.snapshotTime(h)} <span class="fp3d-muted">· ${this.t("backup_summary", { rooms: h.rooms, furniture: h.furniture })}</span></span>
-                  <button class="fp3d-link" @click=${() => this.restoreFromHistory(h)}>${this.t("backup_restore")}</button>
+                (h) => html`<div class="hs3d-row hs3d-dev-row">
+                  <span>${this.snapshotTime(h)} <span class="hs3d-muted">· ${this.t("backup_summary", { rooms: h.rooms, furniture: h.furniture })}</span></span>
+                  <button class="hs3d-link" @click=${() => this.restoreFromHistory(h)}>${this.t("backup_restore")}</button>
                 </div>`,
               )}
             </div>`
-          : html`<p class="fp3d-sub">${this.t("backup_none")}</p>`}
-      <h4 class="fp3d-lib-head">${this.t("backup_file")}</h4>
-      <div class="fp3d-actions">
-        <button class="fp3d-btn" @click=${() => this.exportPlan(false)}>${this.t("backup_export")}</button>
-        <button class="fp3d-btn" title=${this.t("backup_export_share_hint")} @click=${() => this.exportPlan(true)}>${this.t("backup_export_share")}</button>
+          : html`<p class="hs3d-sub">${this.t("backup_none")}</p>`}
+      <h4 class="hs3d-lib-head">${this.t("backup_file")}</h4>
+      <div class="hs3d-actions">
+        <button class="hs3d-btn" @click=${() => this.exportPlan(false)}>${this.t("backup_export")}</button>
+        <button class="hs3d-btn" title=${this.t("backup_export_share_hint")} @click=${() => this.exportPlan(true)}>${this.t("backup_export_share")}</button>
         ${this._supporter && this.isAdmin
           ? html`<button
-              class="fp3d-btn"
+              class="hs3d-btn"
               @click=${() => {
                 // the same file as "Export plan"; the print site reads it
                 this.exportPlan(false);
@@ -14427,24 +14528,24 @@ export class Fp3dEditor extends LitElement {
               ${this.t("print_editor")}
             </button>`
           : nothing}
-        <label class="fp3d-btn fp3d-upload"
+        <label class="hs3d-btn hs3d-upload"
           >${this.t("backup_import")}<input type="file" accept="application/json,.json" @change=${this.importPlan}
         /></label>
       </div>
-      <p class="fp3d-sub">${this.t("backup_hint")}</p>
-      ${this._supporter && this.isAdmin ? html`<p class="fp3d-sub">${this.t("print_editor_hint")}</p>` : nothing}
-      <p class="fp3d-sub">
+      <p class="hs3d-sub">${this.t("backup_hint")}</p>
+      ${this._supporter && this.isAdmin ? html`<p class="hs3d-sub">${this.t("print_editor_hint")}</p>` : nothing}
+      <p class="hs3d-sub">
         ${this.t("backup_other_hint")}
         <a href=${`https://neonplan3d.mastershort.de/import/?lang=${(this.hass?.language ?? "en").startsWith("de") ? "de" : "en"}`} target="_blank" rel="noopener">${this.t("backup_other")}</a>
       </p>
-      <h4 class="fp3d-lib-head">${this.t("backup_full")}</h4>
-      <div class="fp3d-actions">
-        <button class="fp3d-btn" ?disabled=${this._backupBusy} @click=${() => this.exportBackup()}>${this._backupBusy ? "…" : this.t("backup_full_export")}</button>
-        <label class="fp3d-btn fp3d-upload"
+      <h4 class="hs3d-lib-head">${this.t("backup_full")}</h4>
+      <div class="hs3d-actions">
+        <button class="hs3d-btn" ?disabled=${this._backupBusy} @click=${() => this.exportBackup()}>${this._backupBusy ? "…" : this.t("backup_full_export")}</button>
+        <label class="hs3d-btn hs3d-upload"
           >${this.t("backup_full_import")}<input type="file" accept="application/json,.json" @change=${this.importBackup}
         /></label>
       </div>
-      <p class="fp3d-sub">${this.t("backup_full_hint")}</p>
+      <p class="hs3d-sub">${this.t("backup_full_hint")}</p>
     </details>`;
   }
 
@@ -14468,9 +14569,9 @@ export class Fp3dEditor extends LitElement {
       this.change((d) => (d.settings.styles_custom = [...(d.settings.styles_custom ?? []), own]));
       this._styleSel = id;
     };
-    return html`<div class="fp3d-style-studio">
-        <div class="fp3d-style-preview">
-          <fp3d-view3d
+    return html`<div class="hs3d-style-studio">
+        <div class="hs3d-style-preview">
+          <hs3d-view3d
             .walkable=${false}
             .viewKind=${"preview"}
             .hass=${this.hass}
@@ -14498,40 +14599,40 @@ export class Fp3dEditor extends LitElement {
             .alerts=${false}
             .scenes=${false}
             .central=${false}
-          ></fp3d-view3d>
+          ></hs3d-view3d>
         </div>
         ${groups
           .filter((g) => styles.some((x) => x.group === g))
           .map(
-            (g) => html`<div class="fp3d-style-group">
-              <span class="fp3d-sub">${this.t(`style_group_${g}` as I18nKey)}</span>
-              <div class="fp3d-style-tiles">
+            (g) => html`<div class="hs3d-style-group">
+              <span class="hs3d-sub">${this.t(`style_group_${g}` as I18nKey)}</span>
+              <div class="hs3d-style-tiles">
                 ${styles
                   .filter((x) => x.group === g)
                   .map(
-                    (x) => html`<button class="fp3d-style-tile" aria-pressed=${x.id === sel} @click=${() => (this._styleSel = x.id)}>
-                      <span class="fp3d-style-dot" style="background:linear-gradient(135deg, ${x.bg?.[0] ?? CLASSIC_BG[x.base][0]}, ${x.palette?.light ?? (x.natural ? "#e9e2d6" : CLASSIC_PALETTE[x.base].light)} 60%, ${x.palette?.line ?? (x.natural ? "#b3885f" : CLASSIC_PALETTE[x.base].line)})"></span>
+                    (x) => html`<button class="hs3d-style-tile" aria-pressed=${x.id === sel} @click=${() => (this._styleSel = x.id)}>
+                      <span class="hs3d-style-dot" style="background:linear-gradient(135deg, ${x.bg?.[0] ?? CLASSIC_BG[x.base][0]}, ${x.palette?.light ?? (x.natural ? "#e9e2d6" : CLASSIC_PALETTE[x.base].light)} 60%, ${x.palette?.line ?? (x.natural ? "#b3885f" : CLASSIC_PALETTE[x.base].line)})"></span>
                       ${name(x)}
                     </button>`,
                   )}
               </div>
             </div>`,
           )}
-        <div class="fp3d-actions">
-          ${admin ? html`<button class="fp3d-btn fp3d-primary" @click=${copy}>＋ ${this.t("style_new")}</button>` : nothing}
-          <button class="fp3d-btn" @click=${() => this.setStyle3d(sel)}>${this.t("style_show_beside")}</button>
+        <div class="hs3d-actions">
+          ${admin ? html`<button class="hs3d-btn hs3d-primary" @click=${copy}>＋ ${this.t("style_new")}</button>` : nothing}
+          <button class="hs3d-btn" @click=${() => this.setStyle3d(sel)}>${this.t("style_show_beside")}</button>
         </div>
-        ${def.group === "custom" ? this.renderOwnStyle(def) : html`<p class="fp3d-sub">${this.t("style_builtin_hint")}</p>`}
-        <details class="fp3d-section">
+        ${def.group === "custom" ? this.renderOwnStyle(def) : html`<p class="hs3d-sub">${this.t("style_builtin_hint")}</p>`}
+        <details class="hs3d-section">
           <summary>🕒 ${this.t("style_times")}</summary>
           ${this.renderStylePlan()}
         </details>
-        <div class="fp3d-form">
-          <label class="fp3d-field"
+        <div class="hs3d-form">
+          <label class="hs3d-field"
             >${this.t("facade_color")}
             <input type="color" ?disabled=${!admin} .value=${st.facade_color ?? "#e9e5de"} @change=${(e: Event) => this.setSettings({ facade_color: (e.target as HTMLInputElement).value })} />
           </label>
-          ${st.facade_color ? html`<button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.setSettings({ facade_color: null })}>${this.t("color_reset")}</button>` : nothing}
+          ${st.facade_color ? html`<button class="hs3d-btn" ?disabled=${!admin} @click=${() => this.setSettings({ facade_color: null })}>${this.t("color_reset")}</button>` : nothing}
         </div>
       </div>`;
   }
@@ -14549,17 +14650,17 @@ export class Fp3dEditor extends LitElement {
     const setPal = (patch: Partial<NonNullable<StyleDef["palette"]>>) => edit({ palette: { ...pal, ...patch } });
     const bg = def.bg ?? CLASSIC_BG[def.base];
     const colour = (label: I18nKey, value: string, set: (v: string) => void) =>
-      html`<label class="fp3d-field"
+      html`<label class="hs3d-field"
         >${this.t(label)}<input type="color" ?disabled=${!admin} .value=${value} @input=${(e: Event) => set((e.target as HTMLInputElement).value)}
       /></label>`;
     const slider = (label: I18nKey, value: number, min: number, max: number, step: number, set: (v: number) => void) =>
-      html`<label class="fp3d-field"
+      html`<label class="hs3d-field"
         >${this.t(label)}<input type="range" min=${min} max=${max} step=${step} ?disabled=${!admin} .value=${String(value)} @input=${(e: Event) => set(Number((e.target as HTMLInputElement).value))}
       /></label>`;
     const check = (label: I18nKey, on: boolean, set: (v: boolean) => void) =>
-      html`<label class="fp3d-check fp3d-wide"><input type="checkbox" ?disabled=${!admin} .checked=${on} @change=${(e: Event) => set((e.target as HTMLInputElement).checked)} /> ${this.t(label)}</label>`;
-    return html`<div class="fp3d-form fp3d-own-style">
-      <label class="fp3d-field fp3d-wide"
+      html`<label class="hs3d-check hs3d-wide"><input type="checkbox" ?disabled=${!admin} .checked=${on} @change=${(e: Event) => set((e.target as HTMLInputElement).checked)} /> ${this.t(label)}</label>`;
+    return html`<div class="hs3d-form hs3d-own-style">
+      <label class="hs3d-field hs3d-wide"
         >${this.t("style_name")}<input type="text" ?disabled=${!admin} .value=${def.name ?? ""} @change=${(e: Event) => edit({ name: (e.target as HTMLInputElement).value.trim() || def.name })}
       /></label>
       ${check("style_natural", !!def.natural, (v) => edit({ natural: v, palette: v ? null : pal, floors: v ? (def.floors ?? 1) : def.floors, cutDark: v ? (def.cutDark ?? true) : def.cutDark }))}
@@ -14575,9 +14676,9 @@ export class Fp3dEditor extends LitElement {
       ${check("style_shadows", !!def.shadows, (v) => edit({ shadows: v }))}
       ${colour("style_bg_top", bg[0], (v) => edit({ bg: [v, bg[1]] }))} ${colour("style_bg_bottom", bg[1], (v) => edit({ bg: [bg[0], v] }))}
       ${admin
-        ? html`<div class="fp3d-actions fp3d-wide">
+        ? html`<div class="hs3d-actions hs3d-wide">
             <button
-              class="fp3d-btn fp3d-danger"
+              class="hs3d-btn hs3d-danger"
               @click=${() => {
                 this.change((d) => (d.settings.styles_custom = (d.settings.styles_custom ?? []).filter((c) => c.id !== def.id)));
                 this._styleSel = null;
@@ -14596,7 +14697,7 @@ export class Fp3dEditor extends LitElement {
     if (!o.slat_invert && (!cover || slatTilt(this.hass?.states[cover]) === null)) return nothing;
     // the blind found by itself is written down with the option, so the sliders know whose slats are turned
     const set = (on: boolean) => this.updateOpening(on ? { slat_invert: true, ...(cover && !o.cover ? { cover } : {}) } : { slat_invert: null });
-    return html`<label class="fp3d-check fp3d-wide" title=${this.t("slat_invert_hint")}
+    return html`<label class="hs3d-check hs3d-wide" title=${this.t("slat_invert_hint")}
       ><input type="checkbox" ?disabled=${!this.isAdmin} .checked=${!!o.slat_invert} @change=${(ev: Event) => set((ev.target as HTMLInputElement).checked)} />
       ${this.t("slat_invert")}</label
     >`;
@@ -14605,22 +14706,22 @@ export class Fp3dEditor extends LitElement {
   private renderStylePlan() {
     const st = this._doc.settings;
     const pick = (key: "style_day" | "style_evening" | "style_night", label: I18nKey) =>
-      html`<label class="fp3d-field"
+      html`<label class="hs3d-field"
         >${this.t(label)}
         <select ?disabled=${!this.isAdmin} @change=${(e: Event) => this.setSettings({ [key]: (e.target as HTMLSelectElement).value || null })}>
           ${styleOptions((k) => this.t(k), st[key] ?? "", { none: true })}
         </select>
       </label>`;
     const time = (key: "style_morning_at" | "style_evening_at" | "style_night_at", label: I18nKey, fallback: string) =>
-      html`<label class="fp3d-field"
+      html`<label class="hs3d-field"
         >${this.t(label)}
         <input type="time" ?disabled=${!this.isAdmin} .value=${st[key] ?? fallback} @change=${(e: Event) => this.setSettings({ [key]: (e.target as HTMLInputElement).value || null })} />
       </label>`;
     const byTime = st.style_switch === "time";
-    return html`<p class="fp3d-sub">${this.t("styles_hint")}</p>
-      <div class="fp3d-form">
+    return html`<p class="hs3d-sub">${this.t("styles_hint")}</p>
+      <div class="hs3d-form">
         ${pick("style_day", "style_day_label")} ${pick("style_evening", "style_evening_label")} ${pick("style_night", "style_night_label")}
-        <label class="fp3d-field"
+        <label class="hs3d-field"
           >${this.t("style_switch")}
           <select ?disabled=${!this.isAdmin} @change=${(e: Event) => this.setSettings({ style_switch: (e.target as HTMLSelectElement).value === "time" ? "time" : null })}>
             <option value="sun" ?selected=${!byTime}>${this.t("style_switch_sun")}</option>
@@ -14629,12 +14730,12 @@ export class Fp3dEditor extends LitElement {
         </label>
         ${byTime ? html`${time("style_morning_at", "style_morning_at", "07:00")} ${time("style_evening_at", "style_evening_at", "18:00")}` : nothing}
         ${time("style_night_at", "style_night_at", "23:00")}
-        <p class="fp3d-sub fp3d-wide">${this.t("style_switch_hint")}</p>
-        <label class="fp3d-field fp3d-wide"
+        <p class="hs3d-sub hs3d-wide">${this.t("style_switch_hint")}</p>
+        <label class="hs3d-field hs3d-wide"
           >${this.t("style_entity")}
           <input type="text" placeholder="input_select.neonplan_stil" ?disabled=${!this.isAdmin} .value=${st.style_entity ?? ""} @change=${(e: Event) => this.setSettings({ style_entity: (e.target as HTMLInputElement).value.trim() || null })} />
         </label>
-        <p class="fp3d-sub fp3d-wide">${this.t("style_entity_hint")}</p>
+        <p class="hs3d-sub hs3d-wide">${this.t("style_entity_hint")}</p>
       </div>`;
   }
 
@@ -14645,14 +14746,14 @@ export class Fp3dEditor extends LitElement {
     const set = (patch: Partial<NonNullable<Building["settings"]["backdrop"]>>) => this.change((d) => (d.settings.backdrop = { ...(d.settings.backdrop ?? {}), ...patch }));
     const kind = bd.kind ?? "";
     const colour = (label: I18nKey, value: string | null | undefined, fallback: string, key: "color" | "color2") =>
-      html`<label class="fp3d-field"
+      html`<label class="hs3d-field"
         >${this.t(label)}
         <input type="color" .value=${value ?? fallback} @change=${(e: Event) => set({ [key]: (e.target as HTMLInputElement).value })} />
       </label>`;
-    return html`<details class="fp3d-section">
+    return html`<details class="hs3d-section">
       <summary>🖼 ${this.t("backdrop")}</summary>
-      <div class="fp3d-form">
-        <label class="fp3d-field fp3d-wide"
+      <div class="hs3d-form">
+        <label class="hs3d-field hs3d-wide"
           >${this.t("backdrop_kind")}
           <select @change=${(e: Event) => set({ kind: (((e.target as HTMLSelectElement).value || null) as "color" | "gradient" | "image" | null) })}>
             ${(["", "color", "gradient", "image"] as const).map((k) => html`<option value=${k} ?selected=${kind === k}>${this.t(`backdrop_${k || "look"}` as I18nKey)}</option>`)}
@@ -14661,18 +14762,18 @@ export class Fp3dEditor extends LitElement {
         ${kind === "color" || kind === "gradient" ? colour(kind === "gradient" ? "backdrop_top" : "backdrop_color", bd.color, "#0b1426", "color") : nothing}
         ${kind === "gradient" ? colour("backdrop_bottom", bd.color2, "#03060c", "color2") : nothing}
         ${kind === "image"
-          ? html`<label class="fp3d-field fp3d-wide"
+          ? html`<label class="hs3d-field hs3d-wide"
                 >${this.t("backdrop_image_url")}
                 <input type="text" placeholder="/local/hintergrund.jpg" .value=${bd.image ?? ""} @change=${(e: Event) => set({ image: (e.target as HTMLInputElement).value.trim() || null })}
               /></label>
-              <label class="fp3d-field fp3d-wide"
+              <label class="hs3d-field hs3d-wide"
                 >${this.t("backdrop_dim")} (${Math.round((bd.dim ?? 0.45) * 100)} %)
                 <input type="range" min="0" max="90" .value=${String(Math.round((bd.dim ?? 0.45) * 100))} @change=${(e: Event) => set({ dim: Number((e.target as HTMLInputElement).value) / 100 })}
               /></label>
-              ${bd.image && !backdropImage(bd.image) ? html`<p class="fp3d-sub fp3d-wide fp3d-pack-error">${this.t("backdrop_image_bad")}</p>` : nothing}`
+              ${bd.image && !backdropImage(bd.image) ? html`<p class="hs3d-sub hs3d-wide hs3d-pack-error">${this.t("backdrop_image_bad")}</p>` : nothing}`
           : nothing}
       </div>
-      <p class="fp3d-sub">${this.t("backdrop_hint")}</p>
+      <p class="hs3d-sub">${this.t("backdrop_hint")}</p>
     </details>`;
   }
 
@@ -14684,19 +14785,19 @@ export class Fp3dEditor extends LitElement {
       this.setDoc(next);
     };
     const low = this._doc.floors.some((f) => f.elevation < -0.3);
-    return html`<details class="fp3d-section">
+    return html`<details class="hs3d-section">
       <summary>⛰ ${this.t("terrain")}</summary>
-      <p class="fp3d-sub">${this.t("terrain_hint")}</p>
-      <div class="fp3d-form">
+      <p class="hs3d-sub">${this.t("terrain_hint")}</p>
+      <div class="hs3d-form">
         ${this.len(this.t("terrain_level"), t.level ?? -0.2, (v) => set({ level: Math.max(-20, Math.min(20, v)) }), 0.05)}
-        <label class="fp3d-check fp3d-wide" title=${this.t("terrain_earth_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("terrain_earth_hint")}
           ><input type="checkbox" .checked=${t.earth !== false} @change=${(ev: Event) => set({ earth: (ev.target as HTMLInputElement).checked })} />
           ${this.t("terrain_earth")}</label
         >
       </div>
-      <p class="fp3d-sub">${this.t(low ? "terrain_cellar_hint" : "terrain_no_cellar_hint")}</p>
+      <p class="hs3d-sub">${this.t(low ? "terrain_cellar_hint" : "terrain_no_cellar_hint")}</p>
       ${t.level != null
-        ? html`<div class="fp3d-actions"><button class="fp3d-btn" @click=${() => set({ level: null })}>${this.t("terrain_reset")}</button></div>`
+        ? html`<div class="hs3d-actions"><button class="hs3d-btn" @click=${() => set({ level: null })}>${this.t("terrain_reset")}</button></div>`
         : nothing}
     </details>`;
   }
@@ -14773,69 +14874,69 @@ export class Fp3dEditor extends LitElement {
     };
     const when = s ? new Date(s.at * 1000).toLocaleDateString(this.hass?.language) : "";
     const hidden = s ? hiddenBuildings(s, this._doc).size : 0;
-    return html`<details class="fp3d-section" open>
+    return html`<details class="hs3d-section" open>
       <summary>🗺 ${this.t("surround")}</summary>
-      <p class="fp3d-sub">${this.t("surround_hint")}</p>
-      <p class="fp3d-sub">${this.t("surround_privacy")}</p>
+      <p class="hs3d-sub">${this.t("surround_hint")}</p>
+      <p class="hs3d-sub">${this.t("surround_privacy")}</p>
       ${located
         ? nothing
-        : html`<p class="fp3d-warn">${this.t("surround_no_location")}</p>`}
-      <div class="fp3d-form">
-        <label class="fp3d-field"
+        : html`<p class="hs3d-warn">${this.t("surround_no_location")}</p>`}
+      <div class="hs3d-form">
+        <label class="hs3d-field"
           >${this.t("surround_radius")}
           <select ?disabled=${!this.isAdmin || this._surrBusy} @change=${(e: Event) => (this._surrRadius = Number((e.target as HTMLSelectElement).value))}>
             ${SURROUND_RADII.map((r) => html`<option value=${r} ?selected=${r === radius}>${this.m(r, 0)}</option>`)}
           </select></label
         >
         ${s
-          ? html`<label class="fp3d-check fp3d-wide"
+          ? html`<label class="hs3d-check hs3d-wide"
               ><input type="checkbox" .checked=${s.on} ?disabled=${!this.isAdmin} @change=${(e: Event) => edit((sur) => (sur.on = (e.target as HTMLInputElement).checked))} />
               ${this.t("surround_show")}</label
             >
-            <label class="fp3d-check fp3d-wide"
+            <label class="hs3d-check hs3d-wide"
               ><input type="checkbox" .checked=${s.flat === true} ?disabled=${!this.isAdmin} @change=${(e: Event) => edit((sur) => (sur.flat = (e.target as HTMLInputElement).checked))} />
               ${this.t("surround_flat")}</label
             >
-            <label class="fp3d-check fp3d-wide"
+            <label class="hs3d-check hs3d-wide"
               ><input type="checkbox" .checked=${s.roofs === true} ?disabled=${!this.isAdmin || s.flat === true} @change=${(e: Event) => edit((sur) => (sur.roofs = (e.target as HTMLInputElement).checked || undefined))} />
               ${this.t("surround_roofs")}</label
             >
             ${this.len(this.t("surround_y"), s.y ?? 0, (v) => edit((sur) => (sur.y = Math.round(Math.max(-30, Math.min(30, v)) * 100) / 100 || undefined)), 0.05, -30)}
-            <p class="fp3d-sub fp3d-wide">${this.t("surround_y_hint")}</p>`
+            <p class="hs3d-sub hs3d-wide">${this.t("surround_y_hint")}</p>`
           : nothing}
       </div>
-      <div class="fp3d-actions">
-        <button class="fp3d-btn fp3d-primary" ?disabled=${!this.isAdmin || !located || this._surrBusy} @click=${fetchIt}>
+      <div class="hs3d-actions">
+        <button class="hs3d-btn hs3d-primary" ?disabled=${!this.isAdmin || !located || this._surrBusy} @click=${fetchIt}>
           ${this._surrBusy ? this.t("surround_loading") : s ? `🗺 ${this.t("surround_reload")}` : `🗺 ${this.t("surround_load")}`}
         </button>
-        ${s ? html`<button class="fp3d-btn" ?disabled=${!this.isAdmin} @click=${() => this.change((d) => (d.settings.surroundings = null))}>${this.t("surround_remove")}</button>` : nothing}
+        ${s ? html`<button class="hs3d-btn" ?disabled=${!this.isAdmin} @click=${() => this.change((d) => (d.settings.surroundings = null))}>${this.t("surround_remove")}</button>` : nothing}
       </div>
-      ${this._surrError ? html`<p class="fp3d-warn">${this.t(this._surrError as I18nKey)}</p>` : nothing}
+      ${this._surrError ? html`<p class="hs3d-warn">${this.t(this._surrError as I18nKey)}</p>` : nothing}
       ${s
-        ? html`<p class="fp3d-sub">
+        ? html`<p class="hs3d-sub">
               ${this.t("surround_stats", { buildings: s.buildings.length - hidden, ways: s.ways.length, trees: s.trees.length, date: when })}
             </p>
             <h4>${this.t("surround_align")}</h4>
-            <p class="fp3d-sub">${this.t(typeof s.own === "number" ? "surround_align_hint" : "surround_no_own")}</p>
-            <div class="fp3d-actions fp3d-surr-pad">
-              <button class="fp3d-btn" title=${this.t("surround_turn_left")} ?disabled=${!this.isAdmin} @click=${() => turn(-90)}>↺ 90°</button>
-              <button class="fp3d-btn" ?disabled=${!this.isAdmin} @click=${() => turn(-1)}>↺ 1°</button>
-              <button class="fp3d-btn" ?disabled=${!this.isAdmin} @click=${() => turn(1)}>↻ 1°</button>
-              <button class="fp3d-btn" title=${this.t("surround_turn_right")} ?disabled=${!this.isAdmin} @click=${() => turn(90)}>↻ 90°</button>
+            <p class="hs3d-sub">${this.t(typeof s.own === "number" ? "surround_align_hint" : "surround_no_own")}</p>
+            <div class="hs3d-actions hs3d-surr-pad">
+              <button class="hs3d-btn" title=${this.t("surround_turn_left")} ?disabled=${!this.isAdmin} @click=${() => turn(-90)}>↺ 90°</button>
+              <button class="hs3d-btn" ?disabled=${!this.isAdmin} @click=${() => turn(-1)}>↺ 1°</button>
+              <button class="hs3d-btn" ?disabled=${!this.isAdmin} @click=${() => turn(1)}>↻ 1°</button>
+              <button class="hs3d-btn" title=${this.t("surround_turn_right")} ?disabled=${!this.isAdmin} @click=${() => turn(90)}>↻ 90°</button>
             </div>
-            <div class="fp3d-actions fp3d-surr-pad">
-              <button class="fp3d-btn" ?disabled=${!this.isAdmin} @click=${() => shift(-0.5, 0)}>←</button>
-              <button class="fp3d-btn" ?disabled=${!this.isAdmin} @click=${() => shift(0, -0.5)}>↑</button>
-              <button class="fp3d-btn" ?disabled=${!this.isAdmin} @click=${() => shift(0, 0.5)}>↓</button>
-              <button class="fp3d-btn" ?disabled=${!this.isAdmin} @click=${() => shift(0.5, 0)}>→</button>
-              <button class="fp3d-btn" ?disabled=${!this.isAdmin} @click=${realign}>${this.t("surround_realign")}</button>
+            <div class="hs3d-actions hs3d-surr-pad">
+              <button class="hs3d-btn" ?disabled=${!this.isAdmin} @click=${() => shift(-0.5, 0)}>←</button>
+              <button class="hs3d-btn" ?disabled=${!this.isAdmin} @click=${() => shift(0, -0.5)}>↑</button>
+              <button class="hs3d-btn" ?disabled=${!this.isAdmin} @click=${() => shift(0, 0.5)}>↓</button>
+              <button class="hs3d-btn" ?disabled=${!this.isAdmin} @click=${() => shift(0.5, 0)}>→</button>
+              <button class="hs3d-btn" ?disabled=${!this.isAdmin} @click=${realign}>${this.t("surround_realign")}</button>
             </div>
-            <p class="fp3d-sub">${this.t("surround_north", { deg: Math.round(north) })}</p>
+            <p class="hs3d-sub">${this.t("surround_north", { deg: Math.round(north) })}</p>
             <h4>${this.t("surround_pick")}</h4>
-            <p class="fp3d-sub">${this.t("surround_pick_hint")}</p>
+            <p class="hs3d-sub">${this.t("surround_pick_hint")}</p>
             ${this.renderSurroundPick(s)}`
         : nothing}
-      <p class="fp3d-sub fp3d-osm-credit"><a href=${OSM_COPYRIGHT} target="_blank" rel="noopener">${this.t("surround_credit")}</a></p>
+      <p class="hs3d-sub hs3d-osm-credit"><a href=${OSM_COPYRIGHT} target="_blank" rel="noopener">${this.t("surround_credit")}</a></p>
     </details>`;
   }
 
@@ -14869,12 +14970,12 @@ export class Fp3dEditor extends LitElement {
         if (!sur.hide.length) delete sur.hide;
         if (!sur.show.length) delete sur.show;
       });
-    return html`<svg class="fp3d-osm-pick" viewBox="${x0} ${z0} ${span} ${span}" role="img" aria-label=${this.t("surround_pick")}>
-      ${s.ways.filter((w) => near(w.p)).map((w) => svg`<polyline class=${`fp3d-osm-w fp3d-osm-${w.k}`} points=${pts(w.p)} stroke-width=${Math.max(0.6, w.w)} />`)}
-      ${(gf?.rooms ?? []).filter((r) => !r.outdoor).map((r) => svg`<polygon class="fp3d-osm-room" points=${r.points.map((q) => q.join(",")).join(" ")} />`)}
+    return html`<svg class="hs3d-osm-pick" viewBox="${x0} ${z0} ${span} ${span}" role="img" aria-label=${this.t("surround_pick")}>
+      ${s.ways.filter((w) => near(w.p)).map((w) => svg`<polyline class=${`hs3d-osm-w hs3d-osm-${w.k}`} points=${pts(w.p)} stroke-width=${Math.max(0.6, w.w)} />`)}
+      ${(gf?.rooms ?? []).filter((r) => !r.outdoor).map((r) => svg`<polygon class="hs3d-osm-room" points=${r.points.map((q) => q.join(",")).join(" ")} />`)}
       ${s.buildings.map((b, i) =>
         near(b.p)
-          ? svg`<polygon class=${hidden.has(i) ? "fp3d-osm-own" : "fp3d-osm-b"} points=${pts(b.p)} @click=${() => this.isAdmin && toggle(i)}><title>${this.t(hidden.has(i) ? "surround_pick_show" : "surround_pick_hide")}</title></polygon>`
+          ? svg`<polygon class=${hidden.has(i) ? "hs3d-osm-own" : "hs3d-osm-b"} points=${pts(b.p)} @click=${() => this.isAdmin && toggle(i)}><title>${this.t(hidden.has(i) ? "surround_pick_show" : "surround_pick_hide")}</title></polygon>`
           : nothing,
       )}
     </svg>`;
@@ -14888,10 +14989,10 @@ export class Fp3dEditor extends LitElement {
     const hidden = hiddenBuildings(s, this._doc);
     const pts = (ring: Vec2[]) => ring.map((q) => this.toScreen(mapToPlan(s, north, q)).join(",")).join(" ");
     const k = this._view.scale;
-    return svg`<g class="fp3d-osm">
-      ${s.areas.map((a) => svg`<polygon class=${`fp3d-osm-a fp3d-osm-${a.k}`} points=${pts(a.p)} />`)}
-      ${s.ways.map((w) => svg`<polyline class=${`fp3d-osm-w fp3d-osm-${w.k}`} points=${pts(w.p)} stroke-width=${Math.max(1, w.w * k)} />`)}
-      ${s.buildings.map((b, i) => svg`<polygon class=${hidden.has(i) ? "fp3d-osm-own" : "fp3d-osm-b"} points=${pts(b.p)} />`)}
+    return svg`<g class="hs3d-osm">
+      ${s.areas.map((a) => svg`<polygon class=${`hs3d-osm-a hs3d-osm-${a.k}`} points=${pts(a.p)} />`)}
+      ${s.ways.map((w) => svg`<polyline class=${`hs3d-osm-w hs3d-osm-${w.k}`} points=${pts(w.p)} stroke-width=${Math.max(1, w.w * k)} />`)}
+      ${s.buildings.map((b, i) => svg`<polygon class=${hidden.has(i) ? "hs3d-osm-own" : "hs3d-osm-b"} points=${pts(b.p)} />`)}
     </g>`;
   }
 
@@ -14905,13 +15006,13 @@ export class Fp3dEditor extends LitElement {
   private renderHouseSettings() {
     const s = this._doc.settings;
     const set = (patch: Partial<Building["settings"]>) => this.setSettings(patch);
-    return html`<details class="fp3d-section">
+    return html`<details class="hs3d-section">
       <summary>${this.t("settings_house")}</summary>
-      <div class="fp3d-form">
+      <div class="hs3d-form">
         ${this.len(this.t("wall_exterior"), s.wall_exterior, (v) => set({ wall_exterior: Math.min(1, Math.max(0.02, v)) }), 0.01, 0.02)}
         ${this.len(this.t("wall_interior"), s.wall_interior, (v) => set({ wall_interior: Math.min(1, Math.max(0.02, v)) }), 0.01, 0.02)}
         ${this.len(this.t("grid"), s.grid, (v) => set({ grid: Math.min(1, Math.max(0.01, v)) }), 0.01, 0.01)}
-        <label class="fp3d-field" title=${this.t("units_hint")}
+        <label class="hs3d-field" title=${this.t("units_hint")}
           >${this.t("units")}
           <select @change=${(e: Event) => {
             const v = (e.target as HTMLSelectElement).value;
@@ -14923,7 +15024,7 @@ export class Fp3dEditor extends LitElement {
           </select></label
         >
         ${this.num(this.t("north"), s.north, (v) => set({ north: ((Math.round(v) % 360) + 360) % 360 }), 1)}
-        <label class="fp3d-field fp3d-wide" title=${this.t("editor_floor_hint")}
+        <label class="hs3d-field hs3d-wide" title=${this.t("editor_floor_hint")}
           >${this.t("editor_floor")}
           <select @change=${(e: Event) => set({ editor_floor: (e.target as HTMLSelectElement).value || null })}>
             <option value="" ?selected=${!s.editor_floor}>${this.t("editor_floor_auto")}</option>
@@ -14931,9 +15032,9 @@ export class Fp3dEditor extends LitElement {
           </select></label
         >
         ${this.entitySelect(this.t("hh_notes"), s.household?.notes ?? null, undefined, this.entityOptions((id) => /^(input_text|text|sensor)\./.test(id)), (v) => this.setHousehold({ notes: v === "none" ? null : v }))}
-        <p class="fp3d-sub fp3d-wide">${this.t("hh_notes_hint")}</p>
+        <p class="hs3d-sub hs3d-wide">${this.t("hh_notes_hint")}</p>
         ${this.renderHouseholdCalendars()}
-        <label class="fp3d-field fp3d-wide" title=${this.t("label_scale_hint")}
+        <label class="hs3d-field hs3d-wide" title=${this.t("label_scale_hint")}
           >${this.t("label_scale")} · ${Math.round((s.label_scale ?? 1) * 100)} %
           <input type="range" min="50" max="200" step="10" .value=${String(Math.round((s.label_scale ?? 1) * 100))} ?disabled=${!this.isAdmin}
             @change=${(e: Event) => {
@@ -14942,7 +15043,7 @@ export class Fp3dEditor extends LitElement {
             }}
         /></label>
       </div>
-      <p class="fp3d-sub">${this.t("north_hint")}</p>
+      <p class="hs3d-sub">${this.t("north_hint")}</p>
     </details>`;
   }
 
@@ -14955,17 +15056,17 @@ export class Fp3dEditor extends LitElement {
       const next = on ? [...new Set([...chosen, id])] : chosen.filter((c) => c !== id);
       this.setHousehold({ calendars: next.length ? next.slice(0, 10) : null });
     };
-    return html`<fieldset class="fp3d-field fp3d-wide fp3d-hh-cals">
+    return html`<fieldset class="hs3d-field hs3d-wide hs3d-hh-cals">
         <legend>${this.t("hh_calendars")}</legend>
         ${all.map(
           (id) =>
-            html`<label class="fp3d-check"
+            html`<label class="hs3d-check"
               ><input type="checkbox" .checked=${chosen.includes(id)} ?disabled=${!this.isAdmin} @change=${(e: Event) => toggle(id, (e.target as HTMLInputElement).checked)} />
               ${entityName(this.hass, id)}</label
             >`,
         )}
       </fieldset>
-      <p class="fp3d-sub fp3d-wide">${this.t("hh_calendars_hint")}</p>`;
+      <p class="hs3d-sub hs3d-wide">${this.t("hh_calendars_hint")}</p>`;
   }
 
   /** The roof's basics – its kind, ridge, pitch and overhang – in the roof tool (sections and windows live there too). */
@@ -14974,8 +15075,8 @@ export class Fp3dEditor extends LitElement {
     const set = (patch: Partial<Building["settings"]>) => this.setSettings(patch);
     return html`<section>
       <h3>${this.t("roof_basics")}</h3>
-      <div class="fp3d-form">
-        <label class="fp3d-field fp3d-wide"
+      <div class="hs3d-form">
+        <label class="hs3d-field hs3d-wide"
           >${this.t("roof")}
           <select
             @change=${(e: Event) => {
@@ -14991,7 +15092,7 @@ export class Fp3dEditor extends LitElement {
           </select></label
         >
         ${s.roof.type === "gable"
-          ? html`<label class="fp3d-field fp3d-wide"
+          ? html`<label class="hs3d-field hs3d-wide"
               >${this.t("roof_ridge")}
               <select @change=${(e: Event) => set({ roof: { ...s.roof, ridge: (e.target as HTMLSelectElement).value === "short" ? "short" : null } })}>
                 <option value="long" ?selected=${s.roof.ridge !== "short"}>${this.t("roof_ridge_long")}</option>
@@ -15009,16 +15110,16 @@ export class Fp3dEditor extends LitElement {
   private renderWeatherSettings() {
     const s = this._doc.settings;
     const set = (patch: Partial<Building["settings"]>) => this.setSettings(patch);
-    return html`<details class="fp3d-section">
+    return html`<details class="hs3d-section">
       <summary>${this.t("settings_weather")}</summary>
-      <div class="fp3d-form">
+      <div class="hs3d-form">
         ${this.hass
           ? this.entitySelect(this.t("weather_entity"), s.weather_entity ?? null, weatherEntity(this.hass, null), this.entityOptions((id) => id.startsWith("weather.")), (v) => set({ weather_entity: v }))
           : nothing}
-        <div class="fp3d-sub fp3d-wide">${this.t("weather_effects")}</div>
+        <div class="hs3d-sub hs3d-wide">${this.t("weather_effects")}</div>
         ${WEATHER_EFFECTS.map((effect) => {
           const current = s.weather_effects ?? DEFAULT_WEATHER_EFFECTS;
-          return html`<label class="fp3d-check"
+          return html`<label class="hs3d-check"
             ><input
               type="checkbox"
               .checked=${current.includes(effect)}
@@ -15030,19 +15131,19 @@ export class Fp3dEditor extends LitElement {
             ${this.t(`weather_effect_${effect}` as I18nKey)}</label
           >`;
         })}
-        <label class="fp3d-check fp3d-wide"
+        <label class="hs3d-check hs3d-wide"
           ><input type="checkbox" .checked=${s.rain_warning !== false} @change=${(ev: Event) => set({ rain_warning: (ev.target as HTMLInputElement).checked })} />
           ${this.t("rain_warning")}</label
         >
         ${this.hass
           ? html`${this.entitySelect(this.t("rain_entity"), s.rain_entity ?? null, undefined, this.entityOptions((id) => isRainSource(this.hass!, id)), (v) => set({ rain_entity: v === "none" ? null : v }))}
-              <p class="fp3d-sub fp3d-wide">${this.t("rain_entity_hint")}</p>`
+              <p class="hs3d-sub hs3d-wide">${this.t("rain_entity_hint")}</p>`
           : nothing}
-        <label class="fp3d-check fp3d-wide" title=${this.t("alert_names_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("alert_names_hint")}
           ><input type="checkbox" .checked=${s.alert_names !== false} @change=${(ev: Event) => set({ alert_names: (ev.target as HTMLInputElement).checked })} />
           ${this.t("alert_names")}</label
         >
-        <label class="fp3d-check fp3d-wide" title=${this.t("alert_unavailable_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("alert_unavailable_hint")}
           ><input type="checkbox" .checked=${!!s.alert_unavailable} @change=${(ev: Event) => set({ alert_unavailable: (ev.target as HTMLInputElement).checked })} />
           ${this.t("alert_unavailable")}</label
         >
@@ -15054,26 +15155,26 @@ export class Fp3dEditor extends LitElement {
                 this.entityOptions(this.isOutageChoice),
                 (v) => set({ outage_entity: v === "none" ? null : v }),
               )}
-              <p class="fp3d-sub fp3d-wide">${this.t("outage_entity_hint")}</p>`
+              <p class="hs3d-sub hs3d-wide">${this.t("outage_entity_hint")}</p>`
           : nothing}
-        <label class="fp3d-check fp3d-wide" title=${this.t("sun_patches_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("sun_patches_hint")}
           ><input type="checkbox" .checked=${s.sun_patches !== false} @change=${(ev: Event) => set({ sun_patches: (ev.target as HTMLInputElement).checked })} />
           ${this.t("sun_patches")}</label
         >
-        <label class="fp3d-check fp3d-wide" title=${this.t("sky_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("sky_hint")}
           ><input type="checkbox" .checked=${s.sky !== false} @change=${(ev: Event) => set({ sky: (ev.target as HTMLInputElement).checked })} />
           ${this.t("sky")}</label
         >
-        <label class="fp3d-check fp3d-wide" title=${this.t("flyin_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("flyin_hint")}
           ><input type="checkbox" .checked=${!!s.flyin} @change=${(ev: Event) => set({ flyin: (ev.target as HTMLInputElement).checked || undefined })} />
           ${this.t("flyin")}</label
         >
-        <label class="fp3d-check fp3d-wide" title=${this.t("sun_shadow_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("sun_shadow_hint")}
           ><input type="checkbox" .checked=${s.sun_shadow !== false} @change=${(ev: Event) => set({ sun_shadow: (ev.target as HTMLInputElement).checked })} />
           ${this.t("sun_shadow")}</label
         >
         ${s.sun_shadow !== false
-          ? html`<label class="fp3d-field fp3d-wide" title=${this.t("sun_arc_hint")}
+          ? html`<label class="hs3d-field hs3d-wide" title=${this.t("sun_arc_hint")}
               >${this.t("sun_arc")}
               <select @change=${(e: Event) => set({ sun_arc: (e.target as HTMLSelectElement).value === "plot" ? "plot" : null })}>
                 <option value="house" ?selected=${s.sun_arc !== "plot"}>${this.t("sun_arc_house")}</option>
@@ -15081,16 +15182,16 @@ export class Fp3dEditor extends LitElement {
               </select></label
             >`
           : nothing}
-        <label class="fp3d-check fp3d-wide" title=${this.t("tap_in_room_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("tap_in_room_hint")}
           ><input type="checkbox" .checked=${!!s.tap_in_room} @change=${(ev: Event) => set({ tap_in_room: (ev.target as HTMLInputElement).checked })} />
           ${this.t("tap_in_room")}</label
         >
-        <label class="fp3d-check fp3d-wide" title=${this.t("window_glow_hint")}
+        <label class="hs3d-check hs3d-wide" title=${this.t("window_glow_hint")}
           ><input type="checkbox" .checked=${s.window_glow !== false} @change=${(ev: Event) => set({ window_glow: (ev.target as HTMLInputElement).checked })} />
           ${this.t("window_glow")}</label
         >
       </div>
-      <p class="fp3d-sub">${this.t("weather_entity_hint")}</p>
+      <p class="hs3d-sub">${this.t("weather_entity_hint")}</p>
     </details>`;
   }
 
@@ -15102,80 +15203,80 @@ export class Fp3dEditor extends LitElement {
         display: block;
         height: 100%;
       }
-      .fp3d-editor {
+      .hs3d-editor {
         position: relative;
         display: grid;
-        grid-template-columns: 1fr var(--fp3d-side-w, 320px);
+        grid-template-columns: 1fr var(--hs3d-side-w, 320px);
         height: 100%;
         min-height: 0;
       }
-      .fp3d-editor:has(> .fp3d-side-strip) {
+      .hs3d-editor:has(> .hs3d-side-strip) {
         grid-template-columns: 1fr 52px;
       }
-      .fp3d-side-strip {
+      .hs3d-side-strip {
         padding: 10px 6px;
         gap: 8px;
         align-items: center;
       }
-      .fp3d-strip-btn {
+      .hs3d-strip-btn {
         width: 40px;
         height: 40px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 12px;
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
         font-size: 18px;
         cursor: pointer;
       }
-      .fp3d-strip-hot {
-        border-color: var(--fp3d-accent);
-        color: var(--fp3d-accent);
+      .hs3d-strip-hot {
+        border-color: var(--hs3d-accent);
+        color: var(--hs3d-accent);
       }
-      .fp3d-side-overlay {
+      .hs3d-side-overlay {
         position: absolute;
         top: 0;
         right: 0;
         bottom: 0;
-        width: min(var(--fp3d-side-w, 340px), 60%);
+        width: min(var(--hs3d-side-w, 340px), 60%);
         /* open over the 3D pane: above the toolbar too, so its buttons never sit on the sidebar's */
         z-index: 30;
         box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
       }
-      .fp3d-pin-row {
+      .hs3d-pin-row {
         display: flex;
         gap: 8px;
         justify-content: flex-end;
       }
-      .fp3d-3d-size {
+      .hs3d-3d-size {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-size: 12px;
       }
-      .fp3d-3d-size input {
+      .hs3d-3d-size input {
         width: 58px;
         padding: 4px 6px;
         font: inherit;
-        color: var(--fp3d-text);
-        background: var(--fp3d-chrome-solid);
-        border: 1px solid var(--fp3d-line);
+        color: var(--hs3d-text);
+        background: var(--hs3d-chrome-solid);
+        border: 1px solid var(--hs3d-line);
         border-radius: 8px;
       }
-      .fp3d-3d-select {
+      .hs3d-3d-select {
         font: inherit;
-        color: var(--fp3d-text);
-        background: var(--fp3d-chrome-solid);
-        border: 1px solid var(--fp3d-line);
+        color: var(--hs3d-text);
+        background: var(--hs3d-chrome-solid);
+        border: 1px solid var(--hs3d-line);
         border-radius: 999px;
         padding: 4px 10px;
       }
-      .fp3d-editor.fp3d-narrow {
+      .hs3d-editor.hs3d-narrow {
         grid-template-columns: 1fr;
         grid-template-rows: minmax(360px, 62vh) auto;
         height: auto;
       }
-      .fp3d-main {
+      .hs3d-main {
         /* nothing of the plan column reaches over the sidebar (its menus still hang down) */
         overflow-x: clip;
         display: grid;
@@ -15185,7 +15286,7 @@ export class Fp3dEditor extends LitElement {
         min-height: 0;
         min-width: 0;
       }
-      .fp3d-toolbar {
+      .hs3d-toolbar {
         position: relative;
         /* its menus open over the plan below */
         z-index: 20;
@@ -15195,22 +15296,22 @@ export class Fp3dEditor extends LitElement {
         align-items: center;
         padding: 10px 12px;
       }
-      .fp3d-pick-tip {
+      .hs3d-pick-tip {
         position: absolute;
         z-index: 5;
         transform: translateX(-50%);
         white-space: nowrap;
         padding: 8px 12px;
         border-radius: 10px;
-        background: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
+        background: var(--hs3d-accent);
+        color: var(--hs3d-accent-text);
         font-weight: 700;
         font-size: 13px;
         box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), 0 0 16px rgba(55, 224, 255, 0.45);
         cursor: pointer;
-        animation: fp3d-tip-in 0.18s ease-out;
+        animation: hs3d-tip-in 0.18s ease-out;
       }
-      .fp3d-pick-tip::before {
+      .hs3d-pick-tip::before {
         content: "";
         position: absolute;
         left: 50%;
@@ -15218,31 +15319,31 @@ export class Fp3dEditor extends LitElement {
         margin-left: -6px;
         border: 6px solid transparent;
         border-top: 0;
-        border-bottom-color: var(--fp3d-accent);
+        border-bottom-color: var(--hs3d-accent);
       }
-      @keyframes fp3d-tip-in {
+      @keyframes hs3d-tip-in {
         from {
           opacity: 0;
           transform: translate(-50%, -4px);
         }
       }
       /* the tool row scrolls sideways when it is wider than the plan (it must never push into the sidebar) */
-      .fp3d-toolbar > .fp3d-seg {
+      .hs3d-toolbar > .hs3d-seg {
         max-width: 100%;
         overflow-x: auto;
         scrollbar-width: none;
       }
-      .fp3d-toolbar > .fp3d-seg::-webkit-scrollbar {
+      .hs3d-toolbar > .hs3d-seg::-webkit-scrollbar {
         display: none;
       }
-      .fp3d-toolbar > .fp3d-seg > button {
+      .hs3d-toolbar > .hs3d-seg > button {
         flex: none;
       }
-      .fp3d-warn {
-        color: var(--fp3d-warm);
+      .hs3d-warn {
+        color: var(--hs3d-warm);
         font-size: 12.5px;
       }
-      .fp3d-warn-btn {
+      .hs3d-warn-btn {
         border: none;
         background: none;
         padding: 0;
@@ -15252,225 +15353,225 @@ export class Fp3dEditor extends LitElement {
         cursor: pointer;
         text-decoration: underline dotted;
       }
-      .fp3d-picture-group {
+      .hs3d-picture-group {
         display: grid;
         gap: 6px;
         margin: 6px 0 10px;
         padding: 8px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
       }
-      .fp3d-picture-group > select {
+      .hs3d-picture-group > select {
         min-width: 0;
       }
-      .fp3d-picture-row {
+      .hs3d-picture-row {
         display: grid;
         grid-template-columns: 1fr auto auto;
         gap: 6px;
         align-items: center;
         padding: 6px;
         border-radius: 8px;
-        background: color-mix(in srgb, var(--fp3d-line) 40%, transparent);
+        background: color-mix(in srgb, var(--hs3d-line) 40%, transparent);
       }
-      .fp3d-picture-row input[type="url"] {
+      .hs3d-picture-row input[type="url"] {
         grid-column: 1 / -1;
         min-width: 0;
       }
-      .fp3d-picture-row > .fp3d-sub,
-      .fp3d-picture-row > .fp3d-picture-camera {
+      .hs3d-picture-row > .hs3d-sub,
+      .hs3d-picture-row > .hs3d-picture-camera {
         grid-column: 1 / -1;
       }
-      .fp3d-picture-row.fp3d-rule-hit {
-        outline: 1px solid var(--fp3d-accent);
+      .hs3d-picture-row.hs3d-rule-hit {
+        outline: 1px solid var(--hs3d-accent);
       }
-      .fp3d-rule-now {
+      .hs3d-rule-now {
         grid-column: 1 / -1;
       }
-      .fp3d-rule-hit {
-        color: var(--fp3d-accent);
+      .hs3d-rule-hit {
+        color: var(--hs3d-accent);
       }
-      .fp3d-picture-reuse {
+      .hs3d-picture-reuse {
         grid-column: 1 / -1;
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
       }
-      .fp3d-picture-reuse-btn {
+      .hs3d-picture-reuse-btn {
         padding: 2px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 6px;
-        background: var(--fp3d-chrome-solid);
+        background: var(--hs3d-chrome-solid);
         cursor: pointer;
       }
-      .fp3d-picture-reuse-btn img {
+      .hs3d-picture-reuse-btn img {
         display: block;
         height: 28px;
         max-width: 60px;
         object-fit: contain;
       }
-      .fp3d-picture-reuse-btn:hover {
-        border-color: var(--fp3d-accent);
+      .hs3d-picture-reuse-btn:hover {
+        border-color: var(--hs3d-accent);
       }
-      .fp3d-picture-thumb {
+      .hs3d-picture-thumb {
         max-height: 60px;
         max-width: 100%;
         border-radius: 6px;
         justify-self: start;
       }
-      .fp3d-picture-pick {
+      .hs3d-picture-pick {
         justify-self: start;
       }
-      .fp3d-parking-row {
+      .hs3d-parking-row {
         display: flex;
         gap: 6px;
         align-items: center;
         margin: 4px 0;
       }
-      .fp3d-parking-row input,
-      .fp3d-parking-row select {
+      .hs3d-parking-row input,
+      .hs3d-parking-row select {
         flex: 1;
         min-width: 0;
       }
-      .fp3d-stage-pair {
+      .hs3d-stage-pair {
         display: flex;
         min-height: 0;
         min-width: 0;
       }
-      .fp3d-stage-pair > .fp3d-canvas-wrap {
-        flex: 1 1 var(--fp3d-split, 55%);
+      .hs3d-stage-pair > .hs3d-canvas-wrap {
+        flex: 1 1 var(--hs3d-split, 55%);
         min-width: 0;
       }
-      .fp3d-split > .fp3d-canvas-wrap {
-        flex: 0 0 var(--fp3d-split, 55%);
+      .hs3d-split > .hs3d-canvas-wrap {
+        flex: 0 0 var(--hs3d-split, 55%);
       }
-      .fp3d-split-handle {
+      .hs3d-split-handle {
         flex: 0 0 8px;
         cursor: col-resize;
-        background: var(--fp3d-line);
+        background: var(--hs3d-line);
         touch-action: none;
       }
-      .fp3d-split-handle:hover {
-        background: var(--fp3d-accent);
+      .hs3d-split-handle:hover {
+        background: var(--hs3d-accent);
       }
-      .fp3d-editor-3d {
+      .hs3d-editor-3d {
         position: relative;
         overflow: hidden;
         flex: 1 1 0;
         min-width: 240px;
         min-height: 0;
-        border-left: 1px solid var(--fp3d-line);
+        border-left: 1px solid var(--hs3d-line);
         container-type: size;
         container-name: fp3d;
       }
-      .fp3d-editor-3d fp3d-view3d {
+      .hs3d-editor-3d hs3d-view3d {
         display: block;
         height: 100%;
       }
-      .fp3d-3d-walls {
+      .hs3d-3d-walls {
         position: absolute;
         top: 10px;
         left: 10px;
         z-index: 3;
       }
-      .fp3d-style-studio {
+      .hs3d-style-studio {
         display: grid;
         gap: 12px;
       }
-      .fp3d-style-preview {
+      .hs3d-style-preview {
         position: relative;
         height: 280px;
         border-radius: 12px;
         overflow: hidden;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
       }
-      .fp3d-style-preview fp3d-view3d {
+      .hs3d-style-preview hs3d-view3d {
         position: absolute;
         inset: 0;
       }
-      .fp3d-style-group {
+      .hs3d-style-group {
         display: grid;
         gap: 4px;
       }
-      .fp3d-style-tiles {
+      .hs3d-style-tiles {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
       }
-      .fp3d-style-tile {
+      .hs3d-style-tile {
         display: inline-flex;
         align-items: center;
         gap: 6px;
         padding: 6px 10px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: rgba(255, 255, 255, 0.04);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font: inherit;
         font-size: 13px;
         cursor: pointer;
       }
-      .fp3d-style-tile[aria-pressed="true"] {
-        border-color: var(--fp3d-accent);
+      .hs3d-style-tile[aria-pressed="true"] {
+        border-color: var(--hs3d-accent);
         background: rgba(55, 224, 255, 0.12);
       }
-      .fp3d-style-dot {
+      .hs3d-style-dot {
         width: 16px;
         height: 16px;
         border-radius: 50%;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
       }
-      .fp3d-style3d {
+      .hs3d-style3d {
         margin-left: 6px;
-        background: var(--fp3d-chrome-solid);
-        color: var(--fp3d-text);
-        border: 1px solid var(--fp3d-line);
+        background: var(--hs3d-chrome-solid);
+        color: var(--hs3d-text);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
         padding: 4px 6px;
         font: inherit;
         font-size: 12px;
         max-width: 170px;
       }
-      .fp3d-wall-all {
+      .hs3d-wall-all {
         display: flex;
         align-items: center;
         gap: 8px;
         margin: 2px 0 4px;
       }
-      .fp3d-wall-all span {
+      .hs3d-wall-all span {
         flex: 1;
       }
-      .fp3d-wall-all input[type="color"],
-      .fp3d-wall-colour input[type="color"] {
+      .hs3d-wall-all input[type="color"],
+      .hs3d-wall-colour input[type="color"] {
         width: 40px;
         height: 30px;
         padding: 0;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 8px;
         background: none;
         cursor: pointer;
       }
-      .fp3d-wall-colour {
+      .hs3d-wall-colour {
         display: inline-flex;
         align-items: center;
         gap: 4px;
       }
-      .fp3d-wall-colour-own input[type="color"] {
-        border-color: var(--fp3d-accent);
+      .hs3d-wall-colour-own input[type="color"] {
+        border-color: var(--hs3d-accent);
       }
-      .fp3d-swatches {
+      .hs3d-swatches {
         display: flex;
         flex-wrap: wrap;
         gap: 5px;
         margin: 2px 0 6px;
       }
-      .fp3d-swatch {
+      .hs3d-swatch {
         width: 28px;
         height: 22px;
         border-radius: 6px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         cursor: pointer;
       }
-      .fp3d-3d-bar {
+      .hs3d-3d-bar {
         position: absolute;
         left: 50%;
         bottom: 12px;
@@ -15484,32 +15585,32 @@ export class Fp3dEditor extends LitElement {
         max-width: calc(100% - 24px);
         padding: 6px 8px 6px 14px;
         border-radius: 999px;
-        background: var(--fp3d-chrome);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome);
+        box-shadow: var(--hs3d-shadow);
         font-size: 13px;
       }
-      .fp3d-danger-chip {
-        color: var(--fp3d-danger, #ff6b7a);
+      .hs3d-danger-chip {
+        color: var(--hs3d-danger, #ff6b7a);
       }
-      .fp3d-narrow .fp3d-stage-pair.fp3d-split {
+      .hs3d-narrow .hs3d-stage-pair.hs3d-split {
         flex-direction: column;
       }
-      .fp3d-narrow .fp3d-split > .fp3d-canvas-wrap {
+      .hs3d-narrow .hs3d-split > .hs3d-canvas-wrap {
         flex: 1 1 auto;
       }
-      .fp3d-narrow .fp3d-editor-3d {
+      .hs3d-narrow .hs3d-editor-3d {
         flex: 0 0 42%;
         min-width: 0;
         border-left: none;
-        border-top: 1px solid var(--fp3d-line);
+        border-top: 1px solid var(--hs3d-line);
       }
-      .fp3d-canvas-wrap {
+      .hs3d-canvas-wrap {
         position: relative;
         min-height: 0;
         overflow: hidden;
-        background: radial-gradient(ellipse at 50% 35%, var(--fp3d-bg2), var(--fp3d-bg) 75%);
+        background: radial-gradient(ellipse at 50% 35%, var(--hs3d-bg2), var(--hs3d-bg) 75%);
       }
-      svg.fp3d-plan {
+      svg.hs3d-plan {
         position: absolute;
         inset: 0;
         width: 100%;
@@ -15519,141 +15620,141 @@ export class Fp3dEditor extends LitElement {
         -webkit-user-select: none;
         cursor: default;
       }
-      svg.fp3d-tool-rect,
-      svg.fp3d-tool-polygon {
+      svg.hs3d-tool-rect,
+      svg.hs3d-tool-polygon {
         cursor: crosshair;
       }
-      .fp3d-grid-minor {
+      .hs3d-grid-minor {
         stroke: rgba(55, 224, 255, 0.05);
         stroke-width: 1;
       }
-      .fp3d-grid-major {
+      .hs3d-grid-major {
         stroke: rgba(91, 124, 255, 0.16);
         stroke-width: 1;
       }
-      .fp3d-origin {
+      .hs3d-origin {
         fill: rgba(91, 124, 255, 0.5);
       }
-      .fp3d-ghost {
+      .hs3d-ghost {
         fill: none;
         stroke: rgba(138, 155, 184, 0.35);
         stroke-dasharray: 4 4;
       }
-      .fp3d-wall {
+      .hs3d-wall {
         fill: #1b2a47;
       }
-      .fp3d-wall-ext {
+      .hs3d-wall-ext {
         fill: #22345a;
       }
-      .fp3d-room {
+      .hs3d-room {
         fill: rgba(55, 224, 255, 0.05);
         stroke: rgba(55, 224, 255, 0.75);
         stroke-width: 1.5;
         stroke-linejoin: round;
         cursor: pointer;
       }
-      .fp3d-room:hover {
+      .hs3d-room:hover {
         fill: rgba(55, 224, 255, 0.09);
       }
-      .fp3d-room-sel {
+      .hs3d-room-sel {
         fill: rgba(55, 224, 255, 0.14);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 2.5;
       }
-      .fp3d-room-name {
-        fill: var(--fp3d-text);
-        font: 600 13px var(--fp3d-title-font);
+      .hs3d-room-name {
+        fill: var(--hs3d-text);
+        font: 600 13px var(--hs3d-title-font);
         text-anchor: middle;
       }
-      .fp3d-label-grip {
+      .hs3d-label-grip {
         cursor: move;
       }
-      .fp3d-label-grip circle:not(.fp3d-hit) {
-        fill: var(--fp3d-accent);
+      .hs3d-label-grip circle:not(.hs3d-hit) {
+        fill: var(--hs3d-accent);
         stroke: none;
       }
-      .fp3d-label-grip path {
-        stroke: var(--fp3d-accent-text, #001);
+      .hs3d-label-grip path {
+        stroke: var(--hs3d-accent-text, #001);
         stroke-width: 1.6;
       }
-      .fp3d-room-area {
-        fill: var(--fp3d-muted);
-        font: 500 11.5px var(--fp3d-font);
+      .hs3d-room-area {
+        fill: var(--hs3d-muted);
+        font: 500 11.5px var(--hs3d-font);
         text-anchor: middle;
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-dim {
-        fill: var(--fp3d-accent);
-        font: 600 11.5px var(--fp3d-font);
+      .hs3d-dim {
+        fill: var(--hs3d-accent);
+        font: 600 11.5px var(--hs3d-font);
         text-anchor: middle;
         font-variant-numeric: tabular-nums;
         paint-order: stroke;
-        stroke: var(--fp3d-bg);
+        stroke: var(--hs3d-bg);
         stroke-width: 3px;
       }
-      .fp3d-vertex circle:not(.fp3d-hit) {
-        fill: var(--fp3d-bg);
-        stroke: var(--fp3d-accent);
+      .hs3d-vertex circle:not(.hs3d-hit) {
+        fill: var(--hs3d-bg);
+        stroke: var(--hs3d-accent);
         stroke-width: 2;
       }
-      .fp3d-vertex-sel circle:not(.fp3d-hit) {
-        fill: var(--fp3d-accent);
+      .hs3d-vertex-sel circle:not(.hs3d-hit) {
+        fill: var(--hs3d-accent);
       }
-      .fp3d-vertex,
-      .fp3d-mid {
+      .hs3d-vertex,
+      .hs3d-mid {
         cursor: grab;
       }
-      .fp3d-hit {
+      .hs3d-hit {
         fill: transparent;
       }
-      .fp3d-mid circle:not(.fp3d-hit) {
+      .hs3d-mid circle:not(.hs3d-hit) {
         fill: rgba(91, 124, 255, 0.35);
-        stroke: var(--fp3d-soft);
+        stroke: var(--hs3d-soft);
       }
-      .fp3d-mid path {
-        stroke: var(--fp3d-text);
+      .hs3d-mid path {
+        stroke: var(--hs3d-text);
         stroke-width: 1.5;
       }
-      .fp3d-draft {
+      .hs3d-draft {
         fill: rgba(255, 181, 71, 0.08);
-        stroke: var(--fp3d-warm);
+        stroke: var(--hs3d-warm);
         stroke-width: 2;
         stroke-dasharray: 6 4;
       }
-      polyline.fp3d-draft {
+      polyline.hs3d-draft {
         fill: none;
       }
-      .fp3d-draft-pt {
-        fill: var(--fp3d-warm);
+      .hs3d-draft-pt {
+        fill: var(--hs3d-warm);
       }
-      .fp3d-draft-first {
+      .hs3d-draft-first {
         fill: transparent;
-        stroke: var(--fp3d-warm);
+        stroke: var(--hs3d-warm);
         stroke-width: 2;
       }
-      .fp3d-cursor {
-        fill: var(--fp3d-warm);
+      .hs3d-cursor {
+        fill: var(--hs3d-warm);
       }
-      .fp3d-guide {
+      .hs3d-guide {
         stroke: rgba(255, 95, 210, 0.55);
         stroke-dasharray: 3 5;
       }
-      .fp3d-snap {
+      .hs3d-snap {
         fill: none;
         stroke: #ff5fd2;
         stroke-width: 2;
       }
-      .fp3d-hint {
+      .hs3d-hint {
         position: absolute;
         left: 12px;
         right: 12px;
         bottom: 8px;
         margin: 0;
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         pointer-events: none;
       }
-      .fp3d-side-grip {
+      .hs3d-side-grip {
         position: absolute;
         left: 0;
         top: 0;
@@ -15663,12 +15764,12 @@ export class Fp3dEditor extends LitElement {
         touch-action: none;
         z-index: 2;
       }
-      .fp3d-side-grip:hover {
+      .hs3d-side-grip:hover {
         background: linear-gradient(90deg, rgba(55, 224, 255, 0.35), transparent);
       }
-      .fp3d-side {
-        border-left: 1px solid var(--fp3d-line);
-        background: var(--fp3d-chrome-solid);
+      .hs3d-side {
+        border-left: 1px solid var(--hs3d-line);
+        background: var(--hs3d-chrome-solid);
         overflow-y: auto;
         padding: 12px 14px 24px;
         display: flex;
@@ -15678,13 +15779,13 @@ export class Fp3dEditor extends LitElement {
       }
       /* the grip's containing block; the overlay keeps its absolute position (#658: "position: relative" on
          every side bar made the unpinned bar a third grid cell, which pushed the plan and the 3D pane aside) */
-      .fp3d-side:not(.fp3d-side-overlay) {
+      .hs3d-side:not(.hs3d-side-overlay) {
         position: relative;
         z-index: 7;
       }
-      .fp3d-narrow .fp3d-side {
+      .hs3d-narrow .hs3d-side {
         border-left: none;
-        border-top: 1px solid var(--fp3d-line);
+        border-top: 1px solid var(--hs3d-line);
       }
       h3,
       summary {
@@ -15692,7 +15793,7 @@ export class Fp3dEditor extends LitElement {
         font-size: 11.5px;
         text-transform: uppercase;
         letter-spacing: 0.06em;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-weight: 600;
       }
       summary {
@@ -15702,65 +15803,65 @@ export class Fp3dEditor extends LitElement {
       details[open] > summary {
         margin-bottom: 8px;
       }
-      .fp3d-floor-list,
-      .fp3d-actions {
+      .hs3d-floor-list,
+      .hs3d-actions {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
       }
-      .fp3d-floor-list .fp3d-chip {
+      .hs3d-floor-list .hs3d-chip {
         box-shadow: none;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
       }
-      .fp3d-form {
+      .hs3d-form {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 10px;
         margin-top: 10px;
       }
-      .fp3d-wide {
+      .hs3d-wide {
         grid-column: 1 / -1;
       }
-      .fp3d-room-list {
+      .hs3d-room-list {
         display: grid;
         gap: 2px;
       }
-      .fp3d-row {
+      .hs3d-row {
         display: flex;
         justify-content: space-between;
         gap: 8px;
         font: inherit;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: none;
         border: none;
-        border-bottom: 1px solid var(--fp3d-line);
+        border-bottom: 1px solid var(--hs3d-line);
         padding: 9px 2px;
         cursor: pointer;
         text-align: left;
       }
-      .fp3d-row:hover {
-        color: var(--fp3d-accent);
+      .hs3d-row:hover {
+        color: var(--hs3d-accent);
       }
-      .fp3d-finish {
+      .hs3d-finish {
         margin: 6px 0;
       }
-      .fp3d-finish summary {
+      .hs3d-finish summary {
         cursor: pointer;
         font-weight: 600;
       }
-      .fp3d-finish-row {
+      .hs3d-finish-row {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 5px;
         margin: 6px 0;
       }
-      .fp3d-finish-label {
+      .hs3d-finish-label {
         width: 64px;
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-swatch {
+      .hs3d-swatch {
         width: 22px;
         height: 22px;
         padding: 0;
@@ -15768,167 +15869,167 @@ export class Fp3dEditor extends LitElement {
         border: 2px solid rgba(255, 255, 255, 0.18);
         cursor: pointer;
       }
-      .fp3d-swatch.on {
-        border-color: var(--fp3d-accent);
+      .hs3d-swatch.on {
+        border-color: var(--hs3d-accent);
         box-shadow: 0 0 0 2px rgba(55, 224, 255, 0.35);
       }
-      .fp3d-swatch-own {
+      .hs3d-swatch-own {
         background: conic-gradient(#8e97a5 0 25%, #a67a52 0 50%, #edebe7 0 75%, #4a4f58 0);
       }
-      .fp3d-swatch-pick {
+      .hs3d-swatch-pick {
         width: 26px;
         height: 24px;
         padding: 0;
         border: 0;
         background: none;
       }
-      .fp3d-check {
+      .hs3d-check {
         display: flex;
         align-items: center;
         gap: 8px;
         font-size: 13px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-check.fp3d-indent {
+      .hs3d-check.hs3d-indent {
         padding-left: 22px;
       }
-      .fp3d-check input {
-        accent-color: var(--fp3d-accent);
+      .hs3d-check input {
+        accent-color: var(--hs3d-accent);
       }
-      .fp3d-meter rect {
+      .hs3d-meter rect {
         fill: #2a2a10;
         stroke: #ffc633;
         stroke-width: 1.5;
       }
-      .fp3d-meter path {
+      .hs3d-meter path {
         fill: #ffc633;
       }
-      .fp3d-packages {
+      .hs3d-packages {
         display: grid;
         gap: 6px;
         margin-top: 10px;
       }
-      .fp3d-packages .fp3d-btn {
+      .hs3d-packages .hs3d-btn {
         display: grid;
         text-align: left;
         gap: 2px;
       }
-      .fp3d-packages .fp3d-btn span {
+      .hs3d-packages .hs3d-btn span {
         font-weight: 400;
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-arrows {
+      .hs3d-arrows {
         display: grid;
         grid-template-columns: repeat(3, 52px);
         grid-template-areas: ". up ." "left . right" ". down .";
         gap: 6px;
         justify-content: center;
       }
-      .fp3d-arrows .fp3d-btn {
+      .hs3d-arrows .hs3d-btn {
         font-size: 20px;
         padding: 6px 0;
       }
-      .fp3d-arrow-up {
+      .hs3d-arrow-up {
         grid-area: up;
       }
-      .fp3d-arrow-left {
+      .hs3d-arrow-left {
         grid-area: left;
       }
-      .fp3d-arrow-right {
+      .hs3d-arrow-right {
         grid-area: right;
       }
-      .fp3d-arrow-down {
+      .hs3d-arrow-down {
         grid-area: down;
       }
-      .fp3d-measure-list {
+      .hs3d-measure-list {
         margin: 8px 0;
         padding-left: 22px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-size: 13px;
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-library {
+      .hs3d-library {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
         gap: 6px;
         margin-top: 8px;
       }
-      .fp3d-library .fp3d-btn {
+      .hs3d-library .hs3d-btn {
         font-weight: 500;
         font-size: 13px;
       }
       /* the background picture while it is edited: a dashed frame and a corner handle */
-      .fp3d-bg-frame {
+      .hs3d-bg-frame {
         fill: none;
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 1.5;
         stroke-dasharray: 6 4;
         pointer-events: none;
       }
-      .fp3d-bg-handle {
-        fill: var(--fp3d-accent);
+      .hs3d-bg-handle {
+        fill: var(--hs3d-accent);
         stroke: #041018;
         stroke-width: 2;
         cursor: nwse-resize;
       }
-      .fp3d-furn-body {
+      .hs3d-furn-body {
         fill: rgba(91, 124, 255, 0.1);
         stroke: rgba(91, 124, 255, 0.55);
         stroke-width: 1.2;
         vector-effect: non-scaling-stroke;
         cursor: grab;
       }
-      .fp3d-furn-sym * {
+      .hs3d-furn-sym * {
         fill: none;
         stroke: rgba(150, 175, 255, 0.55);
         stroke-width: 1;
         vector-effect: non-scaling-stroke;
         pointer-events: none;
       }
-      .fp3d-furn-sym .fp3d-sym-fill {
+      .hs3d-furn-sym .hs3d-sym-fill {
         fill: rgba(91, 124, 255, 0.28);
       }
-      .fp3d-furn-sym .fp3d-sym-strong {
-        stroke: var(--fp3d-accent);
+      .hs3d-furn-sym .hs3d-sym-strong {
+        stroke: var(--hs3d-accent);
         stroke-width: 2;
       }
-      .fp3d-out polygon {
+      .hs3d-out polygon {
         fill: rgba(91, 124, 255, 0.06);
         stroke: rgba(91, 124, 255, 0.4);
         stroke-width: 1;
         stroke-dasharray: 4 3;
         cursor: grab;
       }
-      .fp3d-out-lawn polygon,
-      .fp3d-out-bed polygon,
-      .fp3d-out-wild polygon,
-      .fp3d-out-hedge polygon {
+      .hs3d-out-lawn polygon,
+      .hs3d-out-bed polygon,
+      .hs3d-out-wild polygon,
+      .hs3d-out-hedge polygon {
         fill: rgba(61, 224, 160, 0.1);
         stroke: rgba(61, 224, 160, 0.5);
       }
-      .fp3d-out-pool polygon {
+      .hs3d-out-pool polygon {
         fill: rgba(55, 224, 255, 0.18);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
       }
-      .fp3d-out-terrace polygon {
+      .hs3d-out-terrace polygon {
         fill: rgba(150, 130, 255, 0.12);
       }
-      .fp3d-free-wall {
+      .hs3d-free-wall {
         cursor: grab;
       }
-      .fp3d-vertex-no {
-        fill: var(--fp3d-accent);
+      .hs3d-vertex-no {
+        fill: var(--hs3d-accent);
         font-size: 11px;
         font-weight: 700;
         pointer-events: none;
       }
       /* the opt-in reports: the exact JSON they send */
-      .fp3d-wv.fp3d-diag {
+      .hs3d-wv.hs3d-diag {
         width: min(640px, 100%);
         grid-template-rows: auto minmax(0, 1fr) auto auto;
       }
-      .fp3d-diag-json {
+      .hs3d-diag-json {
         margin: 0;
         overflow: auto;
         padding: 10px;
@@ -15939,7 +16040,7 @@ export class Fp3dEditor extends LitElement {
         white-space: pre;
       }
       /* the wall view: a room's wall from the front, furniture on it to slide along and up */
-      .fp3d-wv-veil {
+      .hs3d-wv-veil {
         position: fixed;
         inset: 0;
         z-index: 60;
@@ -15948,7 +16049,7 @@ export class Fp3dEditor extends LitElement {
         padding: 16px;
         background: rgba(3, 6, 12, 0.6);
       }
-      .fp3d-wv {
+      .hs3d-wv {
         width: min(1100px, 100%);
         max-height: calc(100vh - 32px);
         display: grid;
@@ -15956,64 +16057,64 @@ export class Fp3dEditor extends LitElement {
         gap: 10px;
         padding: 14px 16px;
         border-radius: 16px;
-        background: var(--fp3d-chrome-solid);
-        border: 1px solid var(--fp3d-line);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome-solid);
+        border: 1px solid var(--hs3d-line);
+        box-shadow: var(--hs3d-shadow);
         outline: none;
       }
-      .fp3d-wv-head,
-      .fp3d-wv-foot {
+      .hs3d-wv-head,
+      .hs3d-wv-foot {
         display: flex;
         align-items: center;
         gap: 10px;
         flex-wrap: wrap;
       }
-      .fp3d-wv-foot .fp3d-field {
+      .hs3d-wv-foot .hs3d-field {
         width: 170px;
       }
-      .fp3d-wv-grow {
+      .hs3d-wv-grow {
         flex: 1;
       }
-      .fp3d-pipe-end circle:not(.fp3d-hit) {
+      .hs3d-pipe-end circle:not(.hs3d-hit) {
         fill: none;
-        stroke: var(--fp3d-warm);
+        stroke: var(--hs3d-warm);
         stroke-width: 2;
         stroke-dasharray: 3 2;
       }
-      .fp3d-pipe-end {
+      .hs3d-pipe-end {
         cursor: pointer;
       }
-      .fp3d-pool-joint {
+      .hs3d-pool-joint {
         fill: #8a929c;
-        stroke: var(--fp3d-bg, #0b1220);
+        stroke: var(--hs3d-bg, #0b1220);
         stroke-width: 1.5;
         pointer-events: none;
       }
-      .fp3d-wv-node circle {
+      .hs3d-wv-node circle {
         fill: rgba(55, 224, 255, 0.12);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 0.012;
         stroke-dasharray: 0.03 0.02;
       }
-      .fp3d-wv-node text {
-        fill: var(--fp3d-accent);
+      .hs3d-wv-node text {
+        fill: var(--hs3d-accent);
         font-size: 0.055px;
         font-weight: 700;
         text-anchor: middle;
       }
-      .fp3d-wv-hole-mark circle {
+      .hs3d-wv-hole-mark circle {
         fill: #0b1220;
-        stroke: var(--fp3d-warm);
+        stroke: var(--hs3d-warm);
         stroke-dasharray: none;
         stroke-width: 0.02;
       }
-      .fp3d-wv-hole-mark text {
-        fill: var(--fp3d-warm);
+      .hs3d-wv-hole-mark text {
+        fill: var(--hs3d-warm);
       }
-      .fp3d-pc-veil {
+      .hs3d-pc-veil {
         z-index: 70;
       }
-      .fp3d-pc {
+      .hs3d-pc {
         width: min(760px, 100%);
         max-height: calc(100vh - 32px);
         overflow: auto;
@@ -16021,323 +16122,323 @@ export class Fp3dEditor extends LitElement {
         gap: 12px;
         padding: 14px 16px;
         border-radius: 16px;
-        background: var(--fp3d-chrome-solid);
-        border: 1px solid var(--fp3d-line);
-        box-shadow: var(--fp3d-shadow);
+        background: var(--hs3d-chrome-solid);
+        border: 1px solid var(--hs3d-line);
+        box-shadow: var(--hs3d-shadow);
         outline: none;
       }
-      .fp3d-pc-title {
+      .hs3d-pc-title {
         font-size: 17px;
       }
-      .fp3d-pc-name {
+      .hs3d-pc-name {
         font: inherit;
         font-size: 17px;
         font-weight: 700;
         padding: 4px 8px;
         border-radius: 8px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: transparent;
         color: inherit;
         min-width: 0;
         flex: 1;
         max-width: 320px;
       }
-      .fp3d-pc-body {
+      .hs3d-pc-body {
         display: grid;
         grid-template-columns: 220px minmax(0, 1fr);
         gap: 14px;
         align-items: start;
       }
       @media (max-width: 640px) {
-        .fp3d-pc-body {
+        .hs3d-pc-body {
           grid-template-columns: 1fr;
         }
       }
-      .fp3d-pc-draw {
+      .hs3d-pc-draw {
         width: 100%;
         border-radius: 12px;
         background: rgba(120, 170, 255, 0.05);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
       }
-      .fp3d-pc-body-shape {
+      .hs3d-pc-body-shape {
         fill: #2a313a;
         stroke: #8a929c;
         stroke-width: 2;
       }
-      .fp3d-pc-fan {
+      .hs3d-pc-fan {
         fill: none;
         stroke: #8a929c;
         stroke-width: 2;
         stroke-dasharray: 6 4;
       }
-      .fp3d-pc-wall {
+      .hs3d-pc-wall {
         fill: rgba(120, 170, 255, 0.18);
-        stroke: var(--fp3d-line);
+        stroke: var(--hs3d-line);
       }
-      .fp3d-pc-side {
-        fill: var(--fp3d-muted);
+      .hs3d-pc-side {
+        fill: var(--hs3d-muted);
         font-size: 11px;
         text-anchor: middle;
       }
-      .fp3d-pc-stub line {
+      .hs3d-pc-stub line {
         stroke: #8a929c;
         stroke-width: 10;
         stroke-dasharray: 6 4;
       }
-      .fp3d-pc-stub circle {
+      .hs3d-pc-stub circle {
         fill: #0b1220;
-        stroke: var(--fp3d-warm);
+        stroke: var(--hs3d-warm);
         stroke-width: 2;
         stroke-dasharray: 3 2;
       }
-      .fp3d-pc-stub {
+      .hs3d-pc-stub {
         cursor: pointer;
       }
-      .fp3d-pc-stub.fp3d-on line {
+      .hs3d-pc-stub.hs3d-on line {
         stroke: #8a929c;
         stroke-dasharray: none;
       }
-      .fp3d-pc-stub.fp3d-on circle {
-        fill: var(--fp3d-accent);
-        stroke: var(--fp3d-accent);
+      .hs3d-pc-stub.hs3d-on circle {
+        fill: var(--hs3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-dasharray: none;
       }
-      .fp3d-pc-label {
-        fill: var(--fp3d-text, #dfe7f5);
+      .hs3d-pc-label {
+        fill: var(--hs3d-text, #dfe7f5);
         font-size: 11px;
         font-weight: 700;
         text-anchor: middle;
       }
-      .fp3d-pc-rows {
+      .hs3d-pc-rows {
         display: grid;
         gap: 8px;
       }
-      .fp3d-pc-row {
+      .hs3d-pc-row {
         display: grid;
         grid-template-columns: 110px minmax(0, 1fr);
         gap: 8px;
         padding: 8px 10px;
         border-radius: 10px;
-        border: 1px dashed var(--fp3d-line);
+        border: 1px dashed var(--hs3d-line);
       }
-      .fp3d-pc-row.fp3d-on {
+      .hs3d-pc-row.hs3d-on {
         border-style: solid;
         border-color: rgba(55, 224, 255, 0.45);
       }
-      .fp3d-pc-conns,
-      .fp3d-pc-join {
+      .hs3d-pc-conns,
+      .hs3d-pc-join {
         display: grid;
         gap: 6px;
       }
-      .fp3d-pc-conn {
+      .hs3d-pc-conn {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 6px;
       }
-      .fp3d-pc-tools {
+      .hs3d-pc-tools {
         display: inline-flex;
         gap: 6px;
         margin-left: auto;
       }
-      .fp3d-pc-chain {
+      .hs3d-pc-chain {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 6px;
       }
-      .fp3d-pc-arrow {
-        color: var(--fp3d-accent);
+      .hs3d-pc-arrow {
+        color: var(--hs3d-accent);
         font-weight: 800;
       }
-      .fp3d-pc-tile {
+      .hs3d-pc-tile {
         font: inherit;
         font-size: 13px;
         padding: 6px 10px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: rgba(255, 255, 255, 0.05);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
       }
-      button.fp3d-pc-tile {
+      button.hs3d-pc-tile {
         cursor: pointer;
       }
-      .fp3d-pc-tile i {
+      .hs3d-pc-tile i {
         font-style: normal;
         opacity: 0.6;
         margin-left: 4px;
       }
-      .fp3d-pc-start {
-        border-color: var(--fp3d-accent);
-        color: var(--fp3d-accent);
+      .hs3d-pc-start {
+        border-color: var(--hs3d-accent);
+        color: var(--hs3d-accent);
         font-weight: 700;
       }
-      .fp3d-pc-stop {
+      .hs3d-pc-stop {
         border-color: #2f8cff;
       }
-      .fp3d-pc-end {
-        background: var(--fp3d-accent);
-        border-color: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
+      .hs3d-pc-end {
+        background: var(--hs3d-accent);
+        border-color: var(--hs3d-accent);
+        color: var(--hs3d-accent-text);
         font-weight: 700;
       }
-      .fp3d-pc-next {
+      .hs3d-pc-next {
         border-style: dashed;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-pc-steps {
+      .hs3d-pc-steps {
         display: grid;
         gap: 6px;
         padding-top: 4px;
-        border-top: 1px solid var(--fp3d-line);
+        border-top: 1px solid var(--hs3d-line);
       }
-      .fp3d-pc-target {
+      .hs3d-pc-target {
         border-color: rgba(55, 224, 255, 0.45);
       }
-      .fp3d-pc-join {
+      .hs3d-pc-join {
         padding: 10px;
         border-radius: 10px;
         background: rgba(120, 170, 255, 0.05);
       }
-      .fp3d-pc-step {
+      .hs3d-pc-step {
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 0.06em;
         text-transform: uppercase;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         margin-top: 4px;
       }
-      .fp3d-pc-group {
+      .hs3d-pc-group {
         display: grid;
         gap: 4px;
       }
-      .fp3d-pc-glabel {
+      .hs3d-pc-glabel {
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-pc-picks {
+      .hs3d-pc-picks {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
       }
-      .fp3d-pc-pick {
+      .hs3d-pc-pick {
         font: inherit;
         font-size: 13px;
         padding: 6px 10px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: rgba(255, 255, 255, 0.04);
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         cursor: pointer;
       }
-      .fp3d-pc-pick:hover {
-        border-color: var(--fp3d-accent);
+      .hs3d-pc-pick:hover {
+        border-color: var(--hs3d-accent);
       }
-      .fp3d-pc-pick.fp3d-on {
-        background: var(--fp3d-accent);
-        border-color: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
+      .hs3d-pc-pick.hs3d-on {
+        background: var(--hs3d-accent);
+        border-color: var(--hs3d-accent);
+        color: var(--hs3d-accent-text);
         font-weight: 700;
       }
-      .fp3d-pc-hole {
+      .hs3d-pc-hole {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 6px;
         font-size: 13px;
       }
-      .fp3d-pc-hole > span {
+      .hs3d-pc-hole > span {
         min-width: 120px;
       }
-      .fp3d-pc-via {
+      .hs3d-pc-via {
         border-style: dashed;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-pc-open {
+      .hs3d-pc-open {
         border-style: dashed;
       }
-      .fp3d-joint-name {
+      .hs3d-joint-name {
         flex: 1;
         min-width: 90px;
         font: inherit;
         font-size: 13px;
         padding: 3px 6px;
         border-radius: 6px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: transparent;
         color: inherit;
       }
-      .fp3d-ports {
+      .hs3d-ports {
         display: inline-flex;
         flex-wrap: wrap;
         gap: 3px;
       }
-      .fp3d-ports i {
+      .hs3d-ports i {
         font-style: normal;
         font-size: 10px;
         padding: 1px 5px;
         border-radius: 6px;
-        border: 1px dashed var(--fp3d-line);
-        color: var(--fp3d-muted);
+        border: 1px dashed var(--hs3d-line);
+        color: var(--hs3d-muted);
       }
-      .fp3d-ports i.fp3d-on {
+      .hs3d-ports i.hs3d-on {
         border-style: solid;
-        border-color: var(--fp3d-accent);
-        color: var(--fp3d-accent);
+        border-color: var(--hs3d-accent);
+        color: var(--hs3d-accent);
       }
-      .fp3d-chips {
+      .hs3d-chips {
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
         margin-top: 4px;
       }
-      .fp3d-chip {
+      .hs3d-chip {
         font: inherit;
         font-size: 12px;
         padding: 3px 8px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-accent);
+        border: 1px solid var(--hs3d-accent);
         background: transparent;
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
         cursor: pointer;
       }
-      .fp3d-wv-node {
+      .hs3d-wv-node {
         pointer-events: none;
       }
-      .fp3d-wv-joint {
+      .hs3d-wv-joint {
         pointer-events: auto;
         cursor: move;
       }
-      .fp3d-wv-run line {
+      .hs3d-wv-run line {
         stroke: #8a929c;
         stroke-width: 0.05;
         stroke-linecap: round;
         cursor: pointer;
       }
-      .fp3d-wv-run line.fp3d-wv-under {
+      .hs3d-wv-run line.hs3d-wv-under {
         stroke: #5a616b;
         stroke-dasharray: 0.06 0.05;
       }
-      .fp3d-wv-run-sel line {
-        stroke: var(--fp3d-accent);
+      .hs3d-wv-run-sel line {
+        stroke: var(--hs3d-accent);
       }
-      .fp3d-wv-runpt {
-        fill: var(--fp3d-bg, #0b1220);
-        stroke: var(--fp3d-accent);
+      .hs3d-wv-runpt {
+        fill: var(--hs3d-bg, #0b1220);
+        stroke: var(--hs3d-accent);
         stroke-width: 0.012;
         cursor: move;
       }
-      .fp3d-wv-runpt.fp3d-on {
-        fill: var(--fp3d-accent);
+      .hs3d-wv-runpt.hs3d-on {
+        fill: var(--hs3d-accent);
       }
-      .fp3d-wv-fitmode .fp3d-wv-run line {
+      .hs3d-wv-fitmode .hs3d-wv-run line {
         cursor: copy;
         stroke-width: 0.05 !important;
       }
-      .fp3d-wv-fitmode .fp3d-wv-run line:hover {
+      .hs3d-wv-fitmode .hs3d-wv-run line:hover {
         stroke: #ffb547 !important;
       }
-      .fp3d-tech-step {
+      .hs3d-tech-step {
         border: 1px solid #ffb547;
         background: rgba(255, 181, 71, 0.1);
         border-radius: 10px;
@@ -16345,7 +16446,7 @@ export class Fp3dEditor extends LitElement {
         font-size: 12.5px;
         line-height: 1.35;
       }
-      .fp3d-tech-step b {
+      .hs3d-tech-step b {
         display: block;
         color: #ffb547;
         font-size: 11px;
@@ -16353,37 +16454,37 @@ export class Fp3dEditor extends LitElement {
         text-transform: uppercase;
         margin-bottom: 2px;
       }
-      .fp3d-tech-step.fp3d-done {
+      .hs3d-tech-step.hs3d-done {
         border-color: #4dff9a;
         background: rgba(77, 255, 154, 0.08);
       }
-      .fp3d-tech-step.fp3d-done b {
+      .hs3d-tech-step.hs3d-done b {
         color: #4dff9a;
       }
-      .fp3d-wv-dry line {
+      .hs3d-wv-dry line {
         stroke-dasharray: 0.04 0.03;
       }
-      .fp3d-wv-erase {
+      .hs3d-wv-erase {
         cursor: not-allowed;
       }
-      .fp3d-wv-erase .fp3d-wv-run:hover line,
-      .fp3d-wv-erase .fp3d-wv-valve:hover circle,
-      .fp3d-wv-erase .fp3d-wv-sight:hover,
-      .fp3d-wv-erase .fp3d-wv-joint:hover circle {
+      .hs3d-wv-erase .hs3d-wv-run:hover line,
+      .hs3d-wv-erase .hs3d-wv-valve:hover circle,
+      .hs3d-wv-erase .hs3d-wv-sight:hover,
+      .hs3d-wv-erase .hs3d-wv-joint:hover circle {
         stroke: #ff4d6d;
       }
-      .fp3d-tech-step.fp3d-tech-erasing {
+      .hs3d-tech-step.hs3d-tech-erasing {
         border-color: #ff4d6d;
         background: rgba(255, 77, 109, 0.12);
       }
-      .fp3d-tech-undo {
+      .hs3d-tech-undo {
         justify-self: start;
       }
-      .fp3d-tech-kit .fp3d-tech-pen {
+      .hs3d-tech-kit .hs3d-tech-pen {
         display: grid;
         grid-template-columns: 1fr 1fr 1fr;
       }
-      .fp3d-tech-kit .fp3d-tech-pen button {
+      .hs3d-tech-kit .hs3d-tech-pen button {
         display: grid;
         justify-items: center;
         gap: 2px;
@@ -16391,152 +16492,152 @@ export class Fp3dEditor extends LitElement {
         font-size: 0.82em;
         white-space: nowrap;
       }
-      .fp3d-tech-feed {
+      .hs3d-tech-feed {
         display: flex;
         gap: 8px;
         align-items: center;
       }
-      .fp3d-tech-feed i {
+      .hs3d-tech-feed i {
         font-style: normal;
       }
-      .fp3d-tech-feed small {
+      .hs3d-tech-feed small {
         margin-left: auto;
         color: #4dff9a;
       }
-      .fp3d-tech-feed.fp3d-on {
+      .hs3d-tech-feed.hs3d-on {
         opacity: 0.75;
       }
-      .fp3d-tech-ok {
+      .hs3d-tech-ok {
         color: #4dff9a;
         font-weight: 600;
       }
-      .fp3d-tech-issues {
+      .hs3d-tech-issues {
         color: #ffb547;
         font-size: 12.5px;
       }
-      .fp3d-wv-end {
+      .hs3d-wv-end {
         fill: none;
-        stroke: var(--fp3d-warm);
+        stroke: var(--hs3d-warm);
         stroke-width: 0.012;
         stroke-dasharray: 0.02 0.015;
       }
-      .fp3d-wv-valve circle {
+      .hs3d-wv-valve circle {
         fill: #3c4148;
         stroke: #2f8cff;
         stroke-width: 0.012;
         cursor: grab;
       }
-      .fp3d-wv-valve line {
+      .hs3d-wv-valve line {
         stroke: #2f8cff;
         stroke-width: 0.025;
         stroke-linecap: round;
         pointer-events: none;
       }
-      .fp3d-wv-shut circle {
+      .hs3d-wv-shut circle {
         stroke: #ff5a6e;
       }
-      .fp3d-wv-sight {
+      .hs3d-wv-sight {
         fill: rgba(140, 220, 255, 0.55);
         stroke: #4a4f56;
         stroke-width: 0.012;
         cursor: pointer;
       }
-      .fp3d-wv-stroke {
+      .hs3d-wv-stroke {
         stroke-dasharray: 0.08 0.05;
         opacity: 0.55;
       }
-      .fp3d-tech-ask {
+      .hs3d-tech-ask {
         display: grid;
         gap: 4px;
         padding: 8px;
         margin-bottom: 6px;
-        border: 1px solid var(--fp3d-accent);
+        border: 1px solid var(--hs3d-accent);
         border-radius: 8px;
         background: rgba(91, 124, 255, 0.08);
       }
-      .fp3d-tech-ask b {
+      .hs3d-tech-ask b {
         font-size: 12.5px;
       }
-      .fp3d-wv-draft {
+      .hs3d-wv-draft {
         fill: none;
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 0.05;
         stroke-linecap: round;
         stroke-linejoin: round;
         opacity: 0.8;
         pointer-events: none;
       }
-      .fp3d-wv-rubber {
+      .hs3d-wv-rubber {
         stroke-dasharray: 0.05 0.04;
         opacity: 0.5;
       }
-      .fp3d-wv-drawing {
+      .hs3d-wv-drawing {
         cursor: crosshair;
       }
-      .fp3d-wv-drawing .fp3d-wv-item {
+      .hs3d-wv-drawing .hs3d-wv-item {
         pointer-events: none;
       }
-      .fp3d-wv-svg {
+      .hs3d-wv-svg {
         width: 100%;
         height: min(62vh, 560px);
         touch-action: none;
         user-select: none;
-        font-family: var(--fp3d-font);
+        font-family: var(--hs3d-font);
       }
-      .fp3d-wv-wall {
+      .hs3d-wv-wall {
         fill: rgba(120, 170, 255, 0.06);
-        stroke: var(--fp3d-soft);
+        stroke: var(--hs3d-soft);
         stroke-width: 0.015;
       }
-      .fp3d-wv-grid {
-        stroke: var(--fp3d-line);
+      .hs3d-wv-grid {
+        stroke: var(--hs3d-line);
         stroke-width: 0.006;
       }
-      .fp3d-wv-scale {
-        fill: var(--fp3d-muted);
+      .hs3d-wv-scale {
+        fill: var(--hs3d-muted);
         font-size: 0.09px;
         text-anchor: end;
       }
-      .fp3d-wv-floor {
-        stroke: var(--fp3d-accent);
+      .hs3d-wv-floor {
+        stroke: var(--hs3d-accent);
         stroke-width: 0.02;
       }
-      .fp3d-wv-hole {
-        fill: var(--fp3d-bg);
-        stroke: var(--fp3d-muted);
+      .hs3d-wv-hole {
+        fill: var(--hs3d-bg);
+        stroke: var(--hs3d-muted);
         stroke-width: 0.01;
         stroke-dasharray: 0.04 0.03;
       }
-      .fp3d-wv-window {
+      .hs3d-wv-window {
         fill: rgba(55, 224, 255, 0.12);
       }
-      .fp3d-wv-item {
+      .hs3d-wv-item {
         cursor: grab;
       }
-      .fp3d-wv-item rect {
+      .hs3d-wv-item rect {
         fill: rgba(91, 124, 255, 0.28);
-        stroke: var(--fp3d-soft);
+        stroke: var(--hs3d-soft);
         stroke-width: 0.012;
       }
-      .fp3d-wv-item text {
-        fill: var(--fp3d-text);
+      .hs3d-wv-item text {
+        fill: var(--hs3d-text);
         text-anchor: middle;
         pointer-events: none;
       }
-      .fp3d-wv-open {
+      .hs3d-wv-open {
         width: 100%;
         justify-content: center;
         margin: 2px 0 10px;
       }
-      .fp3d-wv-turn {
+      .hs3d-wv-turn {
         display: inline-flex;
         align-items: end;
         gap: 6px;
       }
-      .fp3d-wv-turn .fp3d-field {
+      .hs3d-wv-turn .hs3d-field {
         width: 76px;
       }
-      .fp3d-wv-lift {
+      .hs3d-wv-lift {
         position: absolute;
         left: 0;
         top: 0;
@@ -16549,48 +16650,48 @@ export class Fp3dEditor extends LitElement {
         touch-action: none;
         user-select: none;
       }
-      .fp3d-wv-lift[hidden] {
+      .hs3d-wv-lift[hidden] {
         display: none;
       }
-      .fp3d-wv-lift span {
+      .hs3d-wv-lift span {
         width: 44px;
         height: 44px;
         border-radius: 50%;
         display: grid;
         place-items: center;
-        background: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
+        background: var(--hs3d-accent);
+        color: var(--hs3d-accent-text);
         font-size: 24px;
         font-weight: 800;
         box-shadow: 0 0 18px rgba(55, 224, 255, 0.55);
       }
-      .fp3d-wv-lift b {
+      .hs3d-wv-lift b {
         font-size: 12px;
-        color: var(--fp3d-warm);
+        color: var(--hs3d-warm);
         background: rgba(7, 11, 20, 0.85);
         padding: 1px 6px;
         border-radius: 8px;
       }
-      .fp3d-wv-3d {
+      .hs3d-wv-3d {
         display: block;
         width: 100%;
         height: min(62vh, 560px);
         border-radius: 12px;
         overflow: hidden;
       }
-      .fp3d-wv-pic rect {
+      .hs3d-wv-pic rect {
         fill: transparent;
         stroke: transparent;
       }
-      .fp3d-wv-pic:hover rect {
-        stroke: var(--fp3d-soft);
+      .hs3d-wv-pic:hover rect {
+        stroke: var(--hs3d-soft);
       }
-      .fp3d-wv-body {
+      .hs3d-wv-body {
         display: flex;
         gap: 8px;
         min-height: 0;
       }
-      .fp3d-wv-kit {
+      .hs3d-wv-kit {
         flex: none;
         width: 236px;
         display: flex;
@@ -16599,89 +16700,89 @@ export class Fp3dEditor extends LitElement {
         overflow-y: auto;
         max-height: min(62vh, 560px);
       }
-      .fp3d-wv-kit h4 {
+      .hs3d-wv-kit h4 {
         margin: 4px 0 0;
         font-size: 11px;
         letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-wv-kit .fp3d-btn {
+      .hs3d-wv-kit .hs3d-btn {
         justify-content: flex-start;
         text-align: left;
       }
-      .fp3d-wv-cats {
+      .hs3d-wv-cats {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 4px;
       }
-      .fp3d-wv-cat {
+      .hs3d-wv-cat {
         display: flex;
         align-items: center;
         gap: 6px;
         padding: 6px 8px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line, rgba(91, 124, 255, 0.25));
+        border: 1px solid var(--hs3d-line, rgba(91, 124, 255, 0.25));
         background: rgba(255, 255, 255, 0.03);
-        color: var(--fp3d-text, #d6ecff);
+        color: var(--hs3d-text, #d6ecff);
         font: inherit;
         font-size: 12px;
         text-align: left;
         cursor: pointer;
         line-height: 1.15;
       }
-      .fp3d-wv-cat span {
+      .hs3d-wv-cat span {
         font-size: 15px;
         width: 18px;
         text-align: center;
         flex: none;
       }
-      .fp3d-wv-cat.fp3d-on {
-        border-color: var(--fp3d-accent);
+      .hs3d-wv-cat.hs3d-on {
+        border-color: var(--hs3d-accent);
         background: rgba(55, 224, 255, 0.14);
         color: #fff;
       }
-      .fp3d-wv-tiles {
+      .hs3d-wv-tiles {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 6px;
       }
-      .fp3d-wv-tile {
+      .hs3d-wv-tile {
         display: grid;
         grid-template-rows: auto auto auto;
         justify-items: center;
         gap: 2px;
         padding: 6px 4px;
         border-radius: 12px;
-        border: 1px solid var(--fp3d-line, rgba(91, 124, 255, 0.25));
+        border: 1px solid var(--hs3d-line, rgba(91, 124, 255, 0.25));
         background: rgba(255, 255, 255, 0.03);
-        color: var(--fp3d-text, #d6ecff);
+        color: var(--hs3d-text, #d6ecff);
         font: inherit;
         cursor: pointer;
         text-align: center;
       }
-      .fp3d-wv-tile:hover {
-        border-color: var(--fp3d-accent);
+      .hs3d-wv-tile:hover {
+        border-color: var(--hs3d-accent);
         background: rgba(55, 224, 255, 0.08);
       }
-      .fp3d-wv-tile-pic {
+      .hs3d-wv-tile-pic {
         width: 72px;
         height: 60px;
         display: grid;
         place-items: center;
       }
-      .fp3d-wv-tile-pic img {
+      .hs3d-wv-tile-pic img {
         max-width: 72px;
         max-height: 60px;
       }
-      .fp3d-wv-tile-pic i {
+      .hs3d-wv-tile-pic i {
         width: 36px;
         height: 28px;
         border-radius: 6px;
-        border: 1px dashed var(--fp3d-muted);
+        border: 1px dashed var(--hs3d-muted);
         opacity: 0.4;
       }
-      .fp3d-wv-tile-name {
+      .hs3d-wv-tile-name {
         font-size: 11.5px;
         font-weight: 600;
         line-height: 1.15;
@@ -16690,18 +16791,18 @@ export class Fp3dEditor extends LitElement {
         -webkit-box-orient: vertical;
         overflow: hidden;
       }
-      .fp3d-wv-tile small {
+      .hs3d-wv-tile small {
         font-size: 10.5px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-wv-tile small.fp3d-wv-fit {
-        color: var(--fp3d-accent);
+      .hs3d-wv-tile small.hs3d-wv-fit {
+        color: var(--hs3d-accent);
       }
-      .fp3d-wv-kit .fp3d-search {
+      .hs3d-wv-kit .hs3d-search {
         width: 100%;
         box-sizing: border-box;
       }
-      .fp3d-wv-kit .fp3d-wv-pick {
+      .hs3d-wv-kit .hs3d-wv-pick {
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -16711,91 +16812,91 @@ export class Fp3dEditor extends LitElement {
         line-height: 1.2;
         font-size: 12.5px;
       }
-      .fp3d-wv-pick small {
-        color: var(--fp3d-muted);
+      .hs3d-wv-pick small {
+        color: var(--hs3d-muted);
         white-space: nowrap;
       }
-      .fp3d-wv-gapnote {
-        color: var(--fp3d-accent);
+      .hs3d-wv-gapnote {
+        color: var(--hs3d-accent);
       }
-      .fp3d-wv-setframe rect {
+      .hs3d-wv-setframe rect {
         fill: none;
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 0.012;
         stroke-dasharray: 0.05 0.03;
         pointer-events: none;
       }
-      .fp3d-wv-setblock rect {
+      .hs3d-wv-setblock rect {
         stroke: #ffb547;
       }
-      .fp3d-wv-setframe text {
-        fill: var(--fp3d-accent);
+      .hs3d-wv-setframe text {
+        fill: var(--hs3d-accent);
         pointer-events: none;
       }
-      .fp3d-wv-setblock text {
+      .hs3d-wv-setblock text {
         fill: #ffb547;
       }
-      .fp3d-wv-gap rect {
+      .hs3d-wv-gap rect {
         fill: rgba(55, 224, 255, 0.1);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 0.01;
         stroke-dasharray: 0.04 0.03;
         pointer-events: none;
       }
-      .fp3d-wv-gap text {
-        fill: var(--fp3d-accent);
+      .hs3d-wv-gap text {
+        fill: var(--hs3d-accent);
         text-anchor: middle;
         pointer-events: none;
       }
-      .fp3d-wv-handle {
-        fill: var(--fp3d-accent);
+      .hs3d-wv-handle {
+        fill: var(--hs3d-accent);
         stroke: #06101c;
         stroke-width: 0.006;
         cursor: ew-resize;
       }
-      .fp3d-wv-handle.fp3d-wv-ns {
+      .hs3d-wv-handle.hs3d-wv-ns {
         cursor: ns-resize;
       }
-      .fp3d-wv-size {
-        fill: var(--fp3d-accent);
+      .hs3d-wv-size {
+        fill: var(--hs3d-accent);
         text-anchor: middle;
         font-weight: 600;
         pointer-events: none;
       }
-      .fp3d-wv-fixnote {
+      .hs3d-wv-fixnote {
         color: #ffb547;
         font-size: 12.5px;
       }
-      .fp3d-pool-depth {
+      .hs3d-pool-depth {
         display: inline-flex;
         align-items: center;
         gap: 4px;
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-pool-depth input {
+      .hs3d-pool-depth input {
         width: 58px;
         padding: 3px 5px;
       }
-      .fp3d-wv-marquee {
+      .hs3d-wv-marquee {
         fill: rgba(55, 224, 255, 0.08);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 0.008;
         stroke-dasharray: 0.03 0.02;
         pointer-events: none;
       }
       @media (max-width: 700px) {
-        .fp3d-wv-body {
+        .hs3d-wv-body {
           flex-direction: column;
         }
-        .fp3d-wv-kit {
+        .hs3d-wv-kit {
           width: auto;
           flex-direction: row;
           flex-wrap: wrap;
           max-height: none;
         }
       }
-      .fp3d-wv-stage {
+      .hs3d-wv-stage {
         flex: 1;
         min-width: 0;
         position: relative;
@@ -16803,44 +16904,44 @@ export class Fp3dEditor extends LitElement {
         padding: 0 60px;
       }
       /* a group with a menu lets it hang out below (the others scroll sideways on a narrow screen) */
-      .fp3d-seg.fp3d-seg-menu {
+      .hs3d-seg.hs3d-seg-menu {
         overflow: visible;
         /* too narrow for a group: its buttons wrap (they never reach over the sidebar) */
         flex-wrap: wrap;
         max-width: 100%;
       }
-      .fp3d-seg > button.fp3d-undo {
+      .hs3d-seg > button.hs3d-undo {
         font-size: 20px;
         line-height: 1;
         padding-inline: 12px;
       }
-      .fp3d-menu-wrap {
+      .hs3d-menu-wrap {
         position: relative;
         display: inline-flex;
       }
-      .fp3d-voice-list {
+      .hs3d-voice-list {
         margin: 0 0 8px;
         padding-left: 18px;
         font-size: 13px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         columns: 2;
         column-gap: 18px;
       }
-      .fp3d-voice-list li {
+      .hs3d-voice-list li {
         break-inside: avoid;
         margin: 2px 0;
       }
-      .fp3d-seg-settings {
+      .hs3d-seg-settings {
         margin-left: auto;
       }
-      .fp3d-menu-right {
+      .hs3d-menu-right {
         right: 0;
         left: auto;
       }
-      .fp3d-narrow .fp3d-settings-word {
+      .hs3d-narrow .hs3d-settings-word {
         display: none;
       }
-      .fp3d-dialog-veil {
+      .hs3d-dialog-veil {
         position: fixed;
         inset: 0;
         z-index: 30;
@@ -16849,56 +16950,56 @@ export class Fp3dEditor extends LitElement {
         padding: 16px;
         background: rgba(2, 6, 14, 0.55);
       }
-      .fp3d-dialog {
+      .hs3d-dialog {
         width: min(640px, 100%);
         max-height: calc(100% - 16px);
         overflow: auto;
         padding: 14px 18px 18px;
         border-radius: 18px;
-        border: 1px solid var(--fp3d-accent, #22d3ee);
-        background: var(--fp3d-panel, #0d1628);
+        border: 1px solid var(--hs3d-accent, #22d3ee);
+        background: var(--hs3d-panel, #0d1628);
         box-shadow: 0 0 40px rgba(34, 211, 238, 0.2);
         outline: none;
       }
-      .fp3d-dialog-head {
+      .hs3d-dialog-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
         margin-bottom: 6px;
       }
-      .fp3d-dialog-head h3 {
+      .hs3d-dialog-head h3 {
         margin: 0;
       }
-      .fp3d-dialog details.fp3d-section > summary {
+      .hs3d-dialog details.hs3d-section > summary {
         display: none;
       }
-      .fp3d-dialog details.fp3d-section {
+      .hs3d-dialog details.hs3d-section {
         border: 0;
         padding: 0;
         margin: 0;
       }
-      .fp3d-narrow .fp3d-dialog-veil {
+      .hs3d-narrow .hs3d-dialog-veil {
         padding: 0;
       }
       /* card templates: the preview next to the form */
-      .fp3d-shift-axis {
+      .hs3d-shift-axis {
         display: inline-grid;
         gap: 2px;
         font-size: 11px;
-        color: var(--fp3d-soft);
+        color: var(--hs3d-soft);
       }
-      .fp3d-dialog.fp3d-dialog-wide {
+      .hs3d-dialog.hs3d-dialog-wide {
         width: min(1560px, 100%);
       }
-      .fp3d-narrow .fp3d-dialog {
+      .hs3d-narrow .hs3d-dialog {
         width: 100%;
         max-height: 100%;
         border-radius: 0;
       }
       /* ⚙ Settings: one dialog for all topics – they stand in groups on the left, the chosen one on the right. It keeps
          its size from topic to topic, so nothing jumps */
-      .fp3d-dialog.fp3d-set {
+      .hs3d-dialog.hs3d-set {
         display: grid;
         box-sizing: border-box;
         grid-template-rows: auto minmax(0, 1fr);
@@ -16907,130 +17008,130 @@ export class Fp3dEditor extends LitElement {
         overflow: hidden;
         padding: 14px 18px 0;
       }
-      .fp3d-dialog.fp3d-set.fp3d-set-slim {
+      .hs3d-dialog.hs3d-set.hs3d-set-slim {
         width: min(1800px, 100%);
         height: min(1000px, 100% - 16px);
       }
-      .fp3d-set-fold {
+      .hs3d-set-fold {
         margin-right: auto;
       }
-      .fp3d-set-folded .fp3d-set-layout {
+      .hs3d-set-folded .hs3d-set-layout {
         grid-template-columns: minmax(0, 1fr);
       }
-      .fp3d-set-folded .fp3d-set-nav {
+      .hs3d-set-folded .hs3d-set-nav {
         display: none;
       }
-      .fp3d-set-head {
+      .hs3d-set-head {
         margin-bottom: 12px;
         padding-bottom: 10px;
-        border-bottom: 1px solid var(--fp3d-line);
+        border-bottom: 1px solid var(--hs3d-line);
       }
-      .fp3d-set-layout {
+      .hs3d-set-layout {
         display: grid;
         grid-template-columns: 200px minmax(0, 1fr);
         gap: 20px;
         min-height: 0;
       }
-      .fp3d-set-nav {
+      .hs3d-set-nav {
         display: grid;
         align-content: start;
         gap: 10px;
         padding: 0 12px 12px 0;
         overflow: auto;
-        border-right: 1px solid var(--fp3d-line);
+        border-right: 1px solid var(--hs3d-line);
       }
-      .fp3d-set-group {
+      .hs3d-set-group {
         display: grid;
         gap: 2px;
       }
-      .fp3d-set-group h4 {
+      .hs3d-set-group h4 {
         margin: 0 0 4px;
         padding: 0 10px;
         font-size: 12px;
         letter-spacing: 0.06em;
         text-transform: uppercase;
-        color: var(--fp3d-soft);
+        color: var(--hs3d-soft);
       }
-      .fp3d-set-item {
+      .hs3d-set-item {
         padding: 6px 10px;
         border: 1px solid transparent;
         border-radius: 8px;
         background: none;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font: inherit;
         font-size: 14px;
         text-align: left;
         cursor: pointer;
       }
-      .fp3d-set-item:hover {
+      .hs3d-set-item:hover {
         background: rgba(55, 224, 255, 0.08);
       }
-      .fp3d-set-item[aria-current="true"] {
+      .hs3d-set-item[aria-current="true"] {
         background: rgba(55, 224, 255, 0.14);
-        border-color: var(--fp3d-accent);
+        border-color: var(--hs3d-accent);
         font-weight: 600;
       }
-      .fp3d-set-main {
+      .hs3d-set-main {
         min-width: 0;
         overflow: auto;
         padding: 0 6px 20px 0;
       }
-      h3.fp3d-set-title {
+      h3.hs3d-set-title {
         margin: 0 0 12px;
         font-size: 18px;
         letter-spacing: 0;
         text-transform: none;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
       }
-      .fp3d-set-pick {
+      .hs3d-set-pick {
         display: none;
         padding: 10px 12px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: #0a1324;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         font: inherit;
       }
       /* card templates bring a list of their own: in a window too narrow for both, the topics become the choice on top */
       @media (max-width: 1350px) {
-        .fp3d-set-slim .fp3d-set-layout {
+        .hs3d-set-slim .hs3d-set-layout {
           grid-template-columns: 1fr;
           grid-template-rows: auto minmax(0, 1fr);
           gap: 12px;
         }
-        .fp3d-set-slim .fp3d-set-nav {
+        .hs3d-set-slim .hs3d-set-nav {
           display: none;
         }
-        .fp3d-set-slim .fp3d-set-pick {
+        .hs3d-set-slim .hs3d-set-pick {
           display: block;
         }
-        .fp3d-set-fold {
+        .hs3d-set-fold {
           display: none;
         }
       }
       @media (max-width: 800px) {
-        .fp3d-set-layout {
+        .hs3d-set-layout {
           grid-template-columns: 1fr;
           grid-template-rows: auto minmax(0, 1fr);
           gap: 12px;
         }
-        .fp3d-set-nav {
+        .hs3d-set-nav {
           display: none;
         }
-        .fp3d-set-pick {
+        .hs3d-set-pick {
           display: block;
         }
-        .fp3d-dialog.fp3d-set {
+        .hs3d-dialog.hs3d-set {
           height: 100%;
           padding: 10px 12px 0;
         }
       }
-      .fp3d-menu-veil {
+      .hs3d-menu-veil {
         position: fixed;
         inset: 0;
         z-index: 29;
       }
-      .fp3d-menu {
+      .hs3d-menu {
         position: absolute;
         top: calc(100% + 6px);
         left: 0;
@@ -17043,15 +17144,15 @@ export class Fp3dEditor extends LitElement {
         gap: 2px;
         padding: 6px;
         border-radius: 14px;
-        background: var(--fp3d-chrome-solid, #0d1628);
-        box-shadow: var(--fp3d-shadow);
-        border: 1px solid var(--fp3d-line, rgba(120, 190, 255, 0.22));
+        background: var(--hs3d-chrome-solid, #0d1628);
+        box-shadow: var(--hs3d-shadow);
+        border: 1px solid var(--hs3d-line, rgba(120, 190, 255, 0.22));
       }
-      .fp3d-menu-right {
+      .hs3d-menu-right {
         left: auto;
         right: 0;
       }
-      .fp3d-seg .fp3d-menu .fp3d-menu-item {
+      .hs3d-seg .hs3d-menu .hs3d-menu-item {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -17061,53 +17162,53 @@ export class Fp3dEditor extends LitElement {
         font-weight: 600;
         padding: 9px 12px;
         border-radius: 10px;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: none;
       }
-      .fp3d-seg .fp3d-menu .fp3d-menu-item:hover {
+      .hs3d-seg .hs3d-menu .hs3d-menu-item:hover {
         background: rgba(120, 190, 255, 0.12);
       }
-      .fp3d-seg .fp3d-menu .fp3d-menu-on {
-        color: var(--fp3d-accent);
+      .hs3d-seg .hs3d-menu .hs3d-menu-on {
+        color: var(--hs3d-accent);
         font-weight: 700;
       }
-      .fp3d-menu-icon {
+      .hs3d-menu-icon {
         width: 22px;
         text-align: center;
       }
-      .fp3d-menu-more {
+      .hs3d-menu-more {
         margin-left: auto;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-caret {
+      .hs3d-caret {
         font-size: 0.8em;
         opacity: 0.7;
       }
-      .fp3d-menu-label {
-        color: var(--fp3d-muted);
+      .hs3d-menu-label {
+        color: var(--hs3d-muted);
         font-weight: 500;
       }
-      .fp3d-menu-sep {
+      .hs3d-menu-sep {
         height: 1px;
         margin: 4px 6px;
-        background: var(--fp3d-line, rgba(120, 190, 255, 0.22));
+        background: var(--hs3d-line, rgba(120, 190, 255, 0.22));
       }
-      .fp3d-menu-sub {
+      .hs3d-menu-sub {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
         padding: 2px 8px 8px 16px;
       }
-      .fp3d-seg .fp3d-menu-sub .fp3d-chip {
+      .hs3d-seg .hs3d-menu-sub .hs3d-chip {
         min-height: 30px;
         padding: 5px 11px;
         font-size: 0.92em;
       }
-      .fp3d-seg .fp3d-menu-sub .fp3d-menu-on {
-        background: var(--fp3d-accent);
-        color: var(--fp3d-accent-text);
+      .hs3d-seg .hs3d-menu-sub .hs3d-menu-on {
+        background: var(--hs3d-accent);
+        color: var(--hs3d-accent-text);
       }
-      .fp3d-news-veil {
+      .hs3d-news-veil {
         position: fixed;
         inset: 0;
         z-index: 40;
@@ -17116,33 +17217,33 @@ export class Fp3dEditor extends LitElement {
         padding: 16px;
         background: rgba(2, 6, 14, 0.55);
       }
-      .fp3d-news {
+      .hs3d-news {
         max-width: 420px;
         padding: 22px 22px 18px;
         border-radius: 18px;
-        border: 1px solid var(--fp3d-accent, #22d3ee);
-        background: var(--fp3d-panel, #0d1628);
+        border: 1px solid var(--hs3d-accent, #22d3ee);
+        background: var(--hs3d-panel, #0d1628);
         box-shadow: 0 0 40px rgba(34, 211, 238, 0.25);
         text-align: center;
       }
-      .fp3d-news-pic {
+      .hs3d-news-pic {
         font-size: 34px;
         letter-spacing: 6px;
       }
-      .fp3d-news h3 {
+      .hs3d-news h3 {
         margin: 10px 0 6px;
       }
-      .fp3d-news p {
+      .hs3d-news p {
         margin: 0 0 14px;
-        color: var(--fp3d-muted, #a9b8d4);
+        color: var(--hs3d-muted, #a9b8d4);
       }
-      .fp3d-news-actions {
+      .hs3d-news-actions {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
         justify-content: center;
       }
-      .fp3d-wv-zoom {
+      .hs3d-wv-zoom {
         position: absolute;
         right: 64px;
         bottom: 6px;
@@ -17150,11 +17251,11 @@ export class Fp3dEditor extends LitElement {
         display: flex;
         gap: 4px;
       }
-      .fp3d-wv-zoom .fp3d-btn {
+      .hs3d-wv-zoom .hs3d-btn {
         min-width: 34px;
         padding: 4px 8px;
       }
-      .fp3d-wv-side {
+      .hs3d-wv-side {
         position: absolute;
         top: 50%;
         transform: translateY(-50%);
@@ -17165,80 +17266,80 @@ export class Fp3dEditor extends LitElement {
         width: 54px;
         padding: 10px 0;
         border-radius: 14px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         background: rgba(14, 21, 38, 0.82);
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
         font-size: 30px;
         line-height: 1;
         cursor: pointer;
       }
-      .fp3d-wv-side small {
+      .hs3d-wv-side small {
         font-size: 10px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-wv-side:hover {
-        border-color: var(--fp3d-accent);
+      .hs3d-wv-side:hover {
+        border-color: var(--hs3d-accent);
       }
-      .fp3d-wv-left {
+      .hs3d-wv-left {
         left: 0;
       }
-      .fp3d-wv-right {
+      .hs3d-wv-right {
         right: 0;
       }
-      .fp3d-wv-sel rect {
+      .hs3d-wv-sel rect {
         fill: rgba(55, 224, 255, 0.3);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 0.02;
       }
-      .fp3d-wv-pic.fp3d-wv-sel rect {
+      .hs3d-wv-pic.hs3d-wv-sel rect {
         fill: rgba(55, 224, 255, 0.08);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
       }
-      .fp3d-wv-dims line {
-        stroke: var(--fp3d-warm);
+      .hs3d-wv-dims line {
+        stroke: var(--hs3d-warm);
         stroke-width: 0.012;
         stroke-dasharray: 0.03 0.02;
       }
-      .fp3d-wv-dims text {
-        fill: var(--fp3d-warm);
+      .hs3d-wv-dims text {
+        fill: var(--hs3d-warm);
         font-size: 0.11px;
         font-weight: 700;
         text-anchor: middle;
         paint-order: stroke;
-        stroke: var(--fp3d-chrome-solid);
+        stroke: var(--hs3d-chrome-solid);
         stroke-width: 0.035px;
       }
-      .fp3d-wv-item text,
-      .fp3d-wv-hole-label {
+      .hs3d-wv-item text,
+      .hs3d-wv-hole-label {
         paint-order: stroke;
-        stroke: var(--fp3d-chrome-solid);
+        stroke: var(--hs3d-chrome-solid);
         stroke-width: 0.025px;
       }
-      .fp3d-wv-hole-label {
-        fill: var(--fp3d-muted);
+      .hs3d-wv-hole-label {
+        fill: var(--hs3d-muted);
         text-anchor: middle;
         pointer-events: none;
       }
-      .fp3d-wv-dims text.fp3d-wv-up {
+      .hs3d-wv-dims text.hs3d-wv-up {
         text-anchor: start;
       }
-      .fp3d-edge-box {
+      .hs3d-edge-box {
         margin: 12px 0;
         padding: 10px 12px;
-        border: 1px solid color-mix(in srgb, var(--fp3d-accent) 45%, transparent);
+        border: 1px solid color-mix(in srgb, var(--hs3d-accent) 45%, transparent);
         border-radius: 12px;
-        background: color-mix(in srgb, var(--fp3d-accent) 6%, transparent);
+        background: color-mix(in srgb, var(--hs3d-accent) 6%, transparent);
       }
-      .fp3d-edge-box h4 {
+      .hs3d-edge-box h4 {
         margin: 0 0 4px;
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
         font-size: 13px;
         letter-spacing: 0.06em;
         text-transform: uppercase;
       }
       /* a wall row: name and length, the height, then the buttons (full height, no wall, cut) in one line;
          a split point gets a line of its own below */
-      .fp3d-edge-height {
+      .hs3d-edge-height {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
@@ -17247,47 +17348,47 @@ export class Fp3dEditor extends LitElement {
         margin: 0 -6px;
         border-radius: 8px;
       }
-      .fp3d-edge-height > span:first-child {
+      .hs3d-edge-height > span:first-child {
         flex: 1 1 84px;
         min-width: 84px;
       }
-      .fp3d-edge-height > .fp3d-field {
+      .hs3d-edge-height > .hs3d-field {
         flex: 1 1 90px;
         min-width: 0;
       }
-      .fp3d-edge-height > .fp3d-muted {
+      .hs3d-edge-height > .hs3d-muted {
         flex: 1 1 90px;
         align-self: center;
       }
-      .fp3d-edge-height > .fp3d-btn {
+      .hs3d-edge-height > .hs3d-btn {
         flex: 0 0 auto;
         white-space: nowrap;
         padding-left: 10px;
         padding-right: 10px;
       }
-      .fp3d-edge-height > .fp3d-split-row {
+      .hs3d-edge-height > .hs3d-split-row {
         flex: 1 1 100%;
         display: flex;
         gap: 6px;
         align-items: end;
       }
-      .fp3d-edge-height > .fp3d-split-row > .fp3d-field {
+      .hs3d-edge-height > .hs3d-split-row > .hs3d-field {
         flex: 1;
       }
-      .fp3d-edge-on {
-        background: color-mix(in srgb, var(--fp3d-accent) 14%, transparent);
+      .hs3d-edge-on {
+        background: color-mix(in srgb, var(--hs3d-accent) 14%, transparent);
       }
-      .fp3d-edge-low b {
-        color: var(--fp3d-accent);
+      .hs3d-edge-low b {
+        color: var(--hs3d-accent);
       }
-      .fp3d-wall-low {
+      .hs3d-wall-low {
         opacity: 0.55;
       }
-      .fp3d-dev-source {
+      .hs3d-dev-source {
         display: flex;
         margin: 8px 0;
       }
-      .fp3d-dev-source button {
+      .hs3d-dev-source button {
         flex: 1 1 0;
         min-width: 0;
         padding: 6px 4px;
@@ -17297,79 +17398,79 @@ export class Fp3dEditor extends LitElement {
         text-align: center;
         border-radius: 10px;
       }
-      .fp3d-place-all {
+      .hs3d-place-all {
         margin: 10px 0 0;
       }
-      .fp3d-roof-sec polygon {
+      .hs3d-roof-sec polygon {
         fill: color-mix(in srgb, #ffb547 10%, transparent);
         stroke: #ffb547;
         stroke-width: 2;
         stroke-dasharray: 8 6;
         cursor: move;
       }
-      .fp3d-roof-sel polygon {
-        fill: color-mix(in srgb, var(--fp3d-accent) 14%, transparent);
-        stroke: var(--fp3d-accent);
+      .hs3d-roof-sel polygon {
+        fill: color-mix(in srgb, var(--hs3d-accent) 14%, transparent);
+        stroke: var(--hs3d-accent);
         stroke-dasharray: none;
       }
       /* solar modules: dark blue panes with a light frame, so they do not look like a selected room */
-      .fp3d-roofwin polygon {
+      .hs3d-roofwin polygon {
         fill: color-mix(in srgb, #2b6b8f 70%, transparent);
         stroke: #e3e9f5;
         stroke-width: 2;
         cursor: move;
       }
-      .fp3d-roofwin-sel polygon {
+      .hs3d-roofwin-sel polygon {
         stroke: #ffd75a;
       }
-      .fp3d-tool-energy .fp3d-roof-layer {
+      .hs3d-tool-energy .hs3d-roof-layer {
         opacity: 0.45;
       }
-      .fp3d-tool-energy .fp3d-energy-item {
+      .hs3d-tool-energy .hs3d-energy-item {
         pointer-events: auto;
       }
       /* the cables in the energy tool: faint automatic ways, solid laid ones */
-      .fp3d-cable line {
+      .hs3d-cable line {
         stroke: #ffd75a;
         stroke-width: 2;
         stroke-dasharray: 5 4;
         opacity: 0.8;
         pointer-events: none;
       }
-      .fp3d-cable-bat line {
+      .hs3d-cable-bat line {
         stroke: #5dffb0;
       }
-      .fp3d-cable-grid line {
+      .hs3d-cable-grid line {
         stroke: #4ff6ff;
       }
-      .fp3d-cable-hit line {
+      .hs3d-cable-hit line {
         stroke-width: 12;
         opacity: 0;
         pointer-events: stroke;
         cursor: pointer;
       }
-      .fp3d-cable-laid line {
+      .hs3d-cable-laid line {
         stroke-dasharray: none;
         opacity: 0.9;
       }
-      .fp3d-cable-sel line {
+      .hs3d-cable-sel line {
         stroke-width: 2.5;
         opacity: 1;
         filter: drop-shadow(0 0 4px currentColor);
       }
-      .fp3d-cable-sel .fp3d-cable-piece {
+      .hs3d-cable-sel .hs3d-cable-piece {
         stroke-width: 14;
         opacity: 0;
         pointer-events: stroke;
         cursor: copy;
       }
-      .fp3d-cable .fp3d-vertex circle {
+      .hs3d-cable .hs3d-vertex circle {
         pointer-events: auto;
       }
-      .fp3d-energy-marker {
+      .hs3d-energy-marker {
         cursor: move;
       }
-      .fp3d-checklist .fp3d-chk {
+      .hs3d-checklist .hs3d-chk {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -17385,41 +17486,41 @@ export class Fp3dEditor extends LitElement {
         text-decoration: none;
         cursor: pointer;
       }
-      .fp3d-checklist .fp3d-chk:hover {
+      .hs3d-checklist .hs3d-chk:hover {
         background: rgba(127, 127, 127, 0.12);
       }
-      .fp3d-checklist .fp3d-chk span {
+      .hs3d-checklist .hs3d-chk span {
         width: 18px;
         text-align: center;
         font-weight: 700;
       }
-      .fp3d-chk-ok span {
+      .hs3d-chk-ok span {
         color: #59ff8c;
       }
-      .fp3d-chk-todo span {
+      .hs3d-chk-todo span {
         color: #ffc633;
       }
-      .fp3d-chk-opt {
+      .hs3d-chk-opt {
         opacity: 0.75;
       }
-      .fp3d-teaser-on {
+      .hs3d-teaser-on {
         border-color: rgba(89, 255, 140, 0.5);
       }
-      .fp3d-teaser {
+      .hs3d-teaser {
         margin-top: 12px;
         padding: 12px;
         border-radius: 14px;
         border: 1px solid color-mix(in srgb, #ffd75a 45%, transparent);
         background: linear-gradient(160deg, color-mix(in srgb, #ffd75a 10%, transparent), transparent 60%);
       }
-      .fp3d-teaser-head {
+      .hs3d-teaser-head {
         display: flex;
         justify-content: space-between;
         align-items: center;
         gap: 8px;
         margin-bottom: 8px;
       }
-      .fp3d-teaser-soon {
+      .hs3d-teaser-soon {
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 0.06em;
@@ -17430,23 +17531,23 @@ export class Fp3dEditor extends LitElement {
         padding: 2px 8px;
         white-space: nowrap;
       }
-      .fp3d-teaser img {
+      .hs3d-teaser img {
         display: block;
         width: 100%;
         border-radius: 10px;
-        border: 1px solid color-mix(in srgb, var(--fp3d-accent) 40%, transparent);
+        border: 1px solid color-mix(in srgb, var(--hs3d-accent) 40%, transparent);
       }
-      .fp3d-teaser ul {
+      .hs3d-teaser ul {
         margin: 8px 0 4px;
         padding-left: 18px;
         font-size: 13px;
       }
       /* the roof and energy tools say what can be moved there (everything else is locked) */
-      .fp3d-phone-hint {
+      .hs3d-phone-hint {
         display: none;
       }
       @media (max-width: 600px) {
-        .fp3d-phone-hint {
+        .hs3d-phone-hint {
           position: absolute;
           top: 8px;
           left: 8px;
@@ -17459,12 +17560,12 @@ export class Fp3dEditor extends LitElement {
           gap: 8px;
           padding: 6px 6px 6px 12px;
           border-radius: 12px;
-          background: var(--fp3d-chrome-solid);
-          border: 1px solid var(--fp3d-accent);
+          background: var(--hs3d-chrome-solid);
+          border: 1px solid var(--hs3d-accent);
           font-size: 13px;
         }
       }
-      .fp3d-diag-invite {
+      .hs3d-diag-invite {
         position: absolute;
         bottom: 12px;
         left: 50%;
@@ -17478,19 +17579,19 @@ export class Fp3dEditor extends LitElement {
         gap: 8px 12px;
         padding: 10px 12px;
         border-radius: 14px;
-        background: var(--fp3d-chrome-solid);
-        border: 1px solid var(--fp3d-accent);
+        background: var(--hs3d-chrome-solid);
+        border: 1px solid var(--hs3d-accent);
         font-size: 13px;
         line-height: 1.4;
       }
-      .fp3d-diag-invite > span:first-child {
+      .hs3d-diag-invite > span:first-child {
         flex: 1 1 260px;
       }
-      .fp3d-diag-invite-buttons {
+      .hs3d-diag-invite-buttons {
         display: flex;
         gap: 6px;
       }
-      .fp3d-tool-note {
+      .hs3d-tool-note {
         position: absolute;
         top: 8px;
         left: 50%;
@@ -17506,31 +17607,31 @@ export class Fp3dEditor extends LitElement {
         text-align: center;
         pointer-events: none;
       }
-      .fp3d-energy-marker circle {
+      .hs3d-energy-marker circle {
         fill: color-mix(in srgb, #0b1426 80%, transparent);
         stroke: #ffd75a;
         stroke-width: 2;
       }
-      .fp3d-holo-pt circle {
+      .hs3d-holo-pt circle {
         stroke: #c9a4ff;
         cursor: grab;
       }
-      .fp3d-holo-pt .fp3d-energy-name {
+      .hs3d-holo-pt .hs3d-energy-name {
         fill: #c9a4ff;
       }
-      .fp3d-energy-marker-sel circle {
-        stroke: var(--fp3d-accent);
+      .hs3d-energy-marker-sel circle {
+        stroke: var(--hs3d-accent);
         stroke-width: 3;
-        fill: color-mix(in srgb, var(--fp3d-accent) 25%, #0b1426);
+        fill: color-mix(in srgb, var(--hs3d-accent) 25%, #0b1426);
       }
-      .fp3d-energy-marker text {
+      .hs3d-energy-marker text {
         text-anchor: middle;
         pointer-events: none;
       }
-      .fp3d-energy-icon {
+      .hs3d-energy-icon {
         font-size: 17px;
       }
-      .fp3d-energy-name {
+      .hs3d-energy-name {
         font-size: 11px;
         font-weight: 700;
         fill: #ffd75a;
@@ -17538,34 +17639,34 @@ export class Fp3dEditor extends LitElement {
         stroke: rgba(0, 0, 0, 0.65);
         stroke-width: 3px;
       }
-      .fp3d-solar polygon {
+      .hs3d-solar polygon {
         fill: color-mix(in srgb, #1b3a8f 75%, transparent);
         stroke: #9fb8ff;
         stroke-width: 1.5;
         cursor: move;
       }
-      .fp3d-solar-sel polygon {
+      .hs3d-solar-sel polygon {
         fill: color-mix(in srgb, #1b3a8f 80%, transparent);
         stroke: #ffd75a;
         stroke-width: 2;
       }
-      .fp3d-solar polygon.fp3d-solar-off {
+      .hs3d-solar polygon.hs3d-solar-off {
         fill: transparent;
         stroke-dasharray: 4 4;
         stroke-width: 1.5;
       }
-      .fp3d-solar-pick polygon {
+      .hs3d-solar-pick polygon {
         cursor: pointer;
       }
-      .fp3d-roof-ridge line {
+      .hs3d-roof-ridge line {
         stroke: #ffb547;
         stroke-width: 2.5;
         pointer-events: none;
       }
-      .fp3d-roof-sel .fp3d-roof-ridge line {
-        stroke: var(--fp3d-accent);
+      .hs3d-roof-sel .hs3d-roof-ridge line {
+        stroke: var(--hs3d-accent);
       }
-      .fp3d-roof-sec text {
+      .hs3d-roof-sec text {
         fill: #ffd28a;
         font-size: 12px;
         font-weight: 700;
@@ -17575,91 +17676,91 @@ export class Fp3dEditor extends LitElement {
         stroke-width: 3px;
         pointer-events: none;
       }
-      .fp3d-tool-energy .fp3d-room,
-      .fp3d-tool-energy [data-furniture],
-      .fp3d-tool-energy [data-device],
-      .fp3d-tool-energy [data-opening],
-      .fp3d-tool-energy [data-free-wall],
-      .fp3d-tool-energy [data-outdoor],
-      .fp3d-tool-energy .fp3d-roof-layer,
-      .fp3d-tool-roof .fp3d-room,
-      .fp3d-tool-roof [data-furniture],
-      .fp3d-tool-roof [data-device],
-      .fp3d-tool-roof [data-opening],
-      .fp3d-tool-roof [data-free-wall],
-      .fp3d-tool-roof [data-outdoor] {
+      .hs3d-tool-energy .hs3d-room,
+      .hs3d-tool-energy [data-furniture],
+      .hs3d-tool-energy [data-device],
+      .hs3d-tool-energy [data-opening],
+      .hs3d-tool-energy [data-free-wall],
+      .hs3d-tool-energy [data-outdoor],
+      .hs3d-tool-energy .hs3d-roof-layer,
+      .hs3d-tool-roof .hs3d-room,
+      .hs3d-tool-roof [data-furniture],
+      .hs3d-tool-roof [data-device],
+      .hs3d-tool-roof [data-opening],
+      .hs3d-tool-roof [data-free-wall],
+      .hs3d-tool-roof [data-outdoor] {
         pointer-events: none;
       }
-      .fp3d-dev-area {
+      .hs3d-dev-area {
         margin: 10px 0 2px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         font-size: 12px;
         letter-spacing: 0.06em;
         text-transform: uppercase;
       }
-      .fp3d-h3row {
+      .hs3d-h3row {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
       }
-      .fp3d-h3row h3 {
+      .hs3d-h3row h3 {
         margin-bottom: 0;
       }
-      .fp3d-fix {
+      .hs3d-fix {
         min-height: 30px;
         padding: 4px 10px;
         font-size: 13px;
       }
-      .fp3d-pipe,
-      .fp3d-pipe-hit {
+      .hs3d-pipe,
+      .hs3d-pipe-hit {
         fill: none;
         stroke-linecap: round;
         stroke-linejoin: round;
       }
-      .fp3d-pipe {
+      .hs3d-pipe {
         stroke: #37a8ff;
         stroke-width: 3;
         opacity: 0.85;
         pointer-events: none;
       }
-      .fp3d-pipe-sel {
+      .hs3d-pipe-sel {
         stroke-width: 5;
         opacity: 1;
         filter: drop-shadow(0 0 4px #37a8ff);
       }
-      .fp3d-pipe-draft {
+      .hs3d-pipe-draft {
         stroke-dasharray: 6 5;
       }
-      .fp3d-pipe-hit {
+      .hs3d-pipe-hit {
         stroke: transparent;
         stroke-width: 16;
         cursor: pointer;
       }
-      .fp3d-pipe-seg {
+      .hs3d-pipe-seg {
         stroke: transparent;
         stroke-width: 14;
         cursor: copy;
       }
-      .fp3d-pipe-arrow {
+      .hs3d-pipe-arrow {
         fill: #37a8ff;
         pointer-events: none;
       }
-      .fp3d-pool-node {
+      .hs3d-pool-node {
         cursor: grab;
       }
-      .fp3d-pool-node circle:not(.fp3d-hit) {
+      .hs3d-pool-node circle:not(.hs3d-hit) {
         fill: #0b1a2e;
         stroke: #37e0ff;
         stroke-width: 2;
       }
-      .fp3d-pool-node.fp3d-pool-dev circle:not(.fp3d-hit) {
+      .hs3d-pool-node.hs3d-pool-dev circle:not(.hs3d-hit) {
         stroke: #5b7cff;
       }
-      .fp3d-pool-node.fp3d-pool-closed circle:not(.fp3d-hit) {
+      .hs3d-pool-node.hs3d-pool-closed circle:not(.hs3d-hit) {
         stroke: #ff4d40;
       }
-      .fp3d-pool-node text {
+      .hs3d-pool-node text {
         fill: #e6f6ff;
         font-size: 10px;
         font-weight: 700;
@@ -17667,13 +17768,13 @@ export class Fp3dEditor extends LitElement {
         dominant-baseline: central;
         pointer-events: none;
       }
-      .fp3d-conn {
+      .hs3d-conn {
         grid-template-columns: 1fr;
       }
-      .fp3d-conn select {
+      .hs3d-conn select {
         width: 100%;
       }
-      .fp3d-pool-row {
+      .hs3d-pool-row {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -17681,59 +17782,59 @@ export class Fp3dEditor extends LitElement {
         margin: 4px 0;
         font-size: 13px;
       }
-      .fp3d-pool-row > span,
-      .fp3d-pool-row > .fp3d-link {
+      .hs3d-pool-row > span,
+      .hs3d-pool-row > .hs3d-link {
         flex: 1;
         text-align: left;
       }
-      .fp3d-pool-row-sel {
+      .hs3d-pool-row-sel {
         background: rgba(55, 224, 255, 0.1);
         border-radius: 8px;
-        box-shadow: inset 3px 0 0 var(--fp3d-accent);
+        box-shadow: inset 3px 0 0 var(--hs3d-accent);
         padding-left: 6px;
       }
-      .fp3d-outdoor-type {
+      .hs3d-outdoor-type {
         display: inline-flex;
         align-items: center;
         gap: 6px;
         font-size: 13px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-outdoor-type select {
+      .hs3d-outdoor-type select {
         min-height: 34px;
         padding: 0 12px;
         border-radius: 999px;
-        border: 1px solid var(--fp3d-line, rgba(160, 200, 255, 0.25));
-        background: var(--fp3d-chrome);
-        color: var(--fp3d-text);
+        border: 1px solid var(--hs3d-line, rgba(160, 200, 255, 0.25));
+        background: var(--hs3d-chrome);
+        color: var(--hs3d-text);
         font: inherit;
         font-weight: 600;
       }
-      .fp3d-fix[aria-pressed="true"] {
-        border-color: var(--fp3d-accent);
-        color: var(--fp3d-accent);
+      .hs3d-fix[aria-pressed="true"] {
+        border-color: var(--hs3d-accent);
+        color: var(--hs3d-accent);
       }
-      .fp3d-lock {
+      .hs3d-lock {
         font-size: 13px;
         text-anchor: middle;
         pointer-events: none;
       }
-      .fp3d-hint-fixed {
-        color: var(--fp3d-accent);
+      .hs3d-hint-fixed {
+        color: var(--hs3d-accent);
       }
-      .fp3d-ctx {
+      .hs3d-ctx {
         position: absolute;
         z-index: 5;
         display: flex;
         flex-direction: column;
         min-width: 170px;
         padding: 4px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 10px;
-        background: var(--fp3d-panel, #111a2e);
+        background: var(--hs3d-panel, #111a2e);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
       }
-      .fp3d-ctx button {
+      .hs3d-ctx button {
         padding: 8px 12px;
         border: none;
         border-radius: 7px;
@@ -17743,90 +17844,90 @@ export class Fp3dEditor extends LitElement {
         text-align: left;
         cursor: pointer;
       }
-      .fp3d-ctx button:hover:not(:disabled) {
-        background: color-mix(in srgb, var(--fp3d-accent) 16%, transparent);
+      .hs3d-ctx button:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--hs3d-accent) 16%, transparent);
       }
-      .fp3d-ctx button:disabled {
+      .hs3d-ctx button:disabled {
         opacity: 0.45;
         cursor: default;
       }
-      .fp3d-ctx-danger {
-        color: var(--fp3d-danger, #ff6b7a) !important;
+      .hs3d-ctx-danger {
+        color: var(--hs3d-danger, #ff6b7a) !important;
       }
-      .fp3d-edge-hi {
-        stroke: var(--fp3d-accent);
+      .hs3d-edge-hi {
+        stroke: var(--hs3d-accent);
         stroke-width: 6;
         stroke-linecap: round;
-        filter: drop-shadow(0 0 6px var(--fp3d-accent));
+        filter: drop-shadow(0 0 6px var(--hs3d-accent));
       }
-      .fp3d-room-id code {
+      .hs3d-room-id code {
         user-select: all;
         cursor: copy;
       }
-      .fp3d-open .fp3d-open-hit {
+      .hs3d-open .hs3d-open-hit {
         stroke: transparent;
         stroke-width: 26;
       }
-      .fp3d-free-wall .fp3d-hit {
+      .hs3d-free-wall .hs3d-hit {
         stroke: transparent;
         stroke-width: 18;
       }
-      .fp3d-free-wall-line {
+      .hs3d-free-wall-line {
         stroke: transparent;
         stroke-width: 1;
       }
-      .fp3d-free-wall-sel .fp3d-free-wall-line {
-        stroke: var(--fp3d-accent);
+      .hs3d-free-wall-sel .hs3d-free-wall-line {
+        stroke: var(--hs3d-accent);
         stroke-width: 2;
         stroke-dasharray: 6 4;
       }
-      .fp3d-draft-wall {
+      .hs3d-draft-wall {
         stroke-width: 4;
       }
-      .fp3d-open-passage {
+      .hs3d-open-passage {
         stroke-dasharray: 4 4;
       }
-      .fp3d-out-sel polygon {
-        stroke: var(--fp3d-accent);
+      .hs3d-out-sel polygon {
+        stroke: var(--hs3d-accent);
         stroke-width: 2;
         stroke-dasharray: none;
       }
-      .fp3d-osm {
+      .hs3d-osm {
         pointer-events: none;
       }
-      .fp3d-osm-b {
+      .hs3d-osm-b {
         fill: rgba(91, 124, 255, 0.08);
         stroke: rgba(91, 124, 255, 0.45);
         stroke-width: 1;
       }
-      .fp3d-osm-own {
+      .hs3d-osm-own {
         fill: none;
         stroke: #ffd166;
         stroke-width: 2;
         stroke-dasharray: 6 4;
       }
-      .fp3d-osm-w {
+      .hs3d-osm-w {
         fill: none;
         stroke: rgba(150, 160, 190, 0.16);
         stroke-linecap: round;
         stroke-linejoin: round;
       }
-      .fp3d-osm-w.fp3d-osm-water,
-      .fp3d-osm-a.fp3d-osm-water {
+      .hs3d-osm-w.hs3d-osm-water,
+      .hs3d-osm-a.hs3d-osm-water {
         stroke: rgba(55, 160, 255, 0.25);
         fill: rgba(55, 160, 255, 0.12);
       }
-      .fp3d-osm-w.fp3d-osm-water {
+      .hs3d-osm-w.hs3d-osm-water {
         fill: none;
       }
-      .fp3d-osm-a {
+      .hs3d-osm-a {
         fill: rgba(61, 224, 160, 0.06);
         stroke: none;
       }
-      .fp3d-surr-pad {
+      .hs3d-surr-pad {
         flex-wrap: wrap;
       }
-      .fp3d-osm-pick {
+      .hs3d-osm-pick {
         display: block;
         width: 100%;
         max-width: 360px;
@@ -17834,122 +17935,122 @@ export class Fp3dEditor extends LitElement {
         border-radius: 8px;
         background: #0a0e1c;
       }
-      .fp3d-osm-pick polygon {
+      .hs3d-osm-pick polygon {
         vector-effect: non-scaling-stroke;
         cursor: pointer;
       }
-      .fp3d-osm-pick .fp3d-osm-b {
+      .hs3d-osm-pick .hs3d-osm-b {
         stroke: #5b7cff;
       }
-      .fp3d-osm-room {
+      .hs3d-osm-room {
         fill: rgba(55, 224, 255, 0.25);
         stroke: #37e0ff;
         pointer-events: none;
       }
-      .fp3d-gate {
+      .hs3d-gate {
         stroke: #ffd166;
         stroke-width: 5;
         stroke-linecap: round;
         pointer-events: none;
       }
-      .fp3d-gate-box {
-        border: 1px solid var(--fp3d-border, rgba(127, 127, 127, 0.3));
+      .hs3d-gate-box {
+        border: 1px solid var(--hs3d-border, rgba(127, 127, 127, 0.3));
         border-radius: 8px;
         margin: 6px 0;
         padding: 4px 8px 8px;
       }
-      .fp3d-out text {
-        fill: var(--fp3d-muted);
+      .hs3d-out text {
+        fill: var(--hs3d-muted);
         font-size: 11px;
         text-anchor: middle;
         pointer-events: none;
       }
-      .fp3d-furn-lit .fp3d-furn-body {
+      .hs3d-furn-lit .hs3d-furn-body {
         fill: rgba(255, 181, 71, 0.35);
-        stroke: var(--fp3d-warm);
+        stroke: var(--hs3d-warm);
       }
-      .fp3d-rotate {
+      .hs3d-rotate {
         cursor: grab;
       }
-      .fp3d-preview {
+      .hs3d-preview {
         position: fixed;
         z-index: 20;
         width: 180px;
         padding: 8px 8px 10px;
         border-radius: 16px;
         background: radial-gradient(circle at 50% 40%, #1d2c4d, #0b1222 75%);
-        box-shadow: var(--fp3d-shadow), 0 0 0 1px var(--fp3d-line);
+        box-shadow: var(--hs3d-shadow), 0 0 0 1px var(--hs3d-line);
         text-align: center;
         pointer-events: none;
-        animation: fp3d-pop 120ms ease-out;
+        animation: hs3d-pop 120ms ease-out;
       }
-      @keyframes fp3d-pop {
+      @keyframes hs3d-pop {
         from {
           opacity: 0;
           transform: translateX(8px);
         }
       }
-      .fp3d-preview img,
-      .fp3d-preview-wait {
+      .hs3d-preview img,
+      .hs3d-preview-wait {
         display: block;
         width: 164px;
         height: 164px;
       }
-      .fp3d-preview-wait {
+      .hs3d-preview-wait {
         margin: 0 auto;
         border-radius: 12px;
         background: rgba(127, 127, 127, 0.1);
       }
-      .fp3d-preview b {
+      .hs3d-preview b {
         display: block;
         margin-top: 2px;
         font-size: 13px;
         color: #e8eeff;
       }
-      .fp3d-lib-badge {
+      .hs3d-lib-badge {
         margin-left: 4px;
         color: #37e0ff;
         vertical-align: -2px;
       }
-      .fp3d-ext-teaser {
+      .hs3d-ext-teaser {
         display: grid;
         gap: 6px;
         margin: 12px 0;
         padding: 12px;
-        border: 1px solid var(--fp3d-accent);
+        border: 1px solid var(--hs3d-accent);
         border-radius: 12px;
         background: linear-gradient(135deg, rgba(55, 224, 255, 0.08), rgba(91, 124, 255, 0.08));
       }
-      .fp3d-pin {
+      .hs3d-pin {
         border: 0;
         background: none;
         padding: 2px 6px;
         font-size: 17px;
         line-height: 1;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         cursor: pointer;
       }
-      .fp3d-pin-on {
-        color: var(--fp3d-warm);
+      .hs3d-pin-on {
+        color: var(--hs3d-warm);
       }
-      .fp3d-back {
+      .hs3d-back {
         margin-bottom: 12px;
       }
-      .fp3d-presets {
+      .hs3d-presets {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
         margin-bottom: 10px;
       }
-      .fp3d-resize {
+      .hs3d-resize {
         cursor: nwse-resize;
       }
-      .fp3d-resize rect {
-        fill: var(--fp3d-accent);
+      .hs3d-resize rect {
+        fill: var(--hs3d-accent);
         stroke: #0b1222;
         stroke-width: 1.5;
       }
-      .fp3d-code {
+      .hs3d-code {
         display: block;
         font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
         padding: 6px 8px;
@@ -17958,33 +18059,33 @@ export class Fp3dEditor extends LitElement {
         user-select: all;
         word-break: break-all;
       }
-      .fp3d-shift {
+      .hs3d-shift {
         display: flex;
         align-items: center;
         gap: 6px;
         flex-wrap: wrap;
       }
-      .fp3d-shift input {
+      .hs3d-shift input {
         width: 5.5em;
       }
-      .fp3d-headroom {
+      .hs3d-headroom {
         stroke: rgba(255, 214, 90, 0.55);
         stroke-width: 1;
         stroke-dasharray: 6 4;
         pointer-events: none;
       }
-      .fp3d-headroom-label {
+      .hs3d-headroom-label {
         font-size: 10px;
         fill: rgba(255, 214, 90, 0.75);
         text-anchor: middle;
         pointer-events: none;
       }
-      .fp3d-split-mark {
+      .hs3d-split-mark {
         stroke: rgba(55, 224, 255, 0.9);
         stroke-width: 2;
         pointer-events: none;
       }
-      .fp3d-floor-menu {
+      .hs3d-floor-menu {
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -17995,42 +18096,42 @@ export class Fp3dEditor extends LitElement {
         max-width: 100%;
         box-sizing: border-box;
       }
-      .fp3d-icon-row {
+      .hs3d-icon-row {
         display: flex;
         align-items: center;
         gap: 8px;
       }
-      .fp3d-icon-row input {
+      .hs3d-icon-row input {
         flex: 1;
         min-width: 0;
       }
-      .fp3d-icon-row ha-icon {
+      .hs3d-icon-row ha-icon {
         --mdc-icon-size: 22px;
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
       }
-      .fp3d-floor-menu .fp3d-btn {
+      .hs3d-floor-menu .hs3d-btn {
         text-align: left;
         width: 100%;
         min-width: 0;
         white-space: normal;
         overflow-wrap: anywhere;
       }
-      .fp3d-rotate line {
-        stroke: var(--fp3d-accent);
+      .hs3d-rotate line {
+        stroke: var(--hs3d-accent);
         stroke-dasharray: 3 3;
       }
-      .fp3d-rotate circle:not(.fp3d-hit) {
+      .hs3d-rotate circle:not(.hs3d-hit) {
         fill: #0b1222;
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 2;
       }
-      .fp3d-rotate path {
+      .hs3d-rotate path {
         fill: none;
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 1.5;
         stroke-linecap: round;
       }
-      .fp3d-lib-toggle {
+      .hs3d-lib-toggle {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -18042,280 +18143,280 @@ export class Fp3dEditor extends LitElement {
         cursor: pointer;
         text-align: left;
       }
-      .fp3d-lib-toggle:hover {
-        color: var(--fp3d-text);
+      .hs3d-lib-toggle:hover {
+        color: var(--hs3d-text);
       }
-      .fp3d-lib-caret {
+      .hs3d-lib-caret {
         width: 12px;
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
       }
-      .fp3d-lib-count {
+      .hs3d-lib-count {
         margin-left: auto;
         font-weight: 500;
         letter-spacing: 0;
         text-transform: none;
         opacity: 0.7;
       }
-      .fp3d-lib-head {
+      .hs3d-lib-head {
         margin: 10px 0 0;
         font-size: 11px;
         font-weight: 600;
         letter-spacing: 0.05em;
         text-transform: uppercase;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-furn-front {
-        stroke: var(--fp3d-accent);
+      .hs3d-furn-front {
+        stroke: var(--hs3d-accent);
         stroke-width: 2.5;
         vector-effect: non-scaling-stroke;
         opacity: 0.8;
         pointer-events: none;
       }
-      .fp3d-furn text {
-        fill: var(--fp3d-muted);
+      .hs3d-furn text {
+        fill: var(--hs3d-muted);
         font-size: 11px;
         text-anchor: middle;
         pointer-events: none;
       }
       /* "only show while …": its own box among the piece's fields */
-      .fp3d-showif {
+      .hs3d-showif {
         margin: 12px 0;
         padding: 10px 12px 4px;
-        border: 1px solid var(--fp3d-line);
-        border-left: 3px solid var(--fp3d-accent);
+        border: 1px solid var(--hs3d-line);
+        border-left: 3px solid var(--hs3d-accent);
         border-radius: 12px;
         background: rgba(55, 224, 255, 0.05);
       }
-      .fp3d-showif-off {
-        border-left-color: var(--fp3d-warm);
+      .hs3d-showif-off {
+        border-left-color: var(--hs3d-warm);
       }
-      .fp3d-showif-head {
+      .hs3d-showif-head {
         display: flex;
         align-items: center;
         gap: 8px;
         font-size: 14px;
       }
-      .fp3d-showif-head svg {
+      .hs3d-showif-head svg {
         width: 18px;
         height: 18px;
         fill: none;
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 1.8;
       }
-      .fp3d-showif-head b,
-      .fp3d-showif-badge {
+      .hs3d-showif-head b,
+      .hs3d-showif-badge {
         white-space: nowrap;
       }
-      .fp3d-showif-badge {
+      .hs3d-showif-badge {
         margin-left: auto;
         padding: 1px 8px;
         border-radius: 999px;
         font-size: 11px;
         background: rgba(55, 224, 255, 0.16);
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
       }
-      .fp3d-showif-off .fp3d-showif-badge {
+      .hs3d-showif-off .hs3d-showif-badge {
         background: rgba(255, 181, 71, 0.18);
-        color: var(--fp3d-warm);
+        color: var(--hs3d-warm);
       }
-      .fp3d-showif .fp3d-sub {
+      .hs3d-showif .hs3d-sub {
         margin: 6px 0 8px;
       }
       /* "only show while …" and the condition is false: the piece is not in 3D right now */
-      .fp3d-furn-away {
+      .hs3d-furn-away {
         opacity: 0.4;
       }
-      .fp3d-furn-sel .fp3d-furn-body {
+      .hs3d-furn-sel .hs3d-furn-body {
         fill: rgba(55, 224, 255, 0.16);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 2;
       }
       /* furniture blocks and multi selections: a dashed frame with its name, the frame being drawn */
-      .fp3d-selframe rect {
+      .hs3d-selframe rect {
         fill: none;
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 1.5;
         stroke-dasharray: 6 4;
         pointer-events: none;
       }
-      .fp3d-selframe-block rect {
+      .hs3d-selframe-block rect {
         stroke: #ffb547;
       }
-      .fp3d-selframe text {
-        fill: var(--fp3d-accent);
+      .hs3d-selframe text {
+        fill: var(--hs3d-accent);
         font-size: 11px;
         font-weight: 600;
         pointer-events: none;
       }
-      .fp3d-selframe-block text {
+      .hs3d-selframe-block text {
         fill: #ffb547;
       }
-      .fp3d-marquee {
+      .hs3d-marquee {
         fill: rgba(55, 224, 255, 0.08);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
         stroke-width: 1;
         stroke-dasharray: 4 3;
         pointer-events: none;
       }
-      .fp3d-block-parts {
+      .hs3d-block-parts {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
         margin: 6px 0 10px;
       }
-      .fp3d-block-note {
+      .hs3d-block-note {
         display: flex;
         gap: 6px;
         align-items: center;
         flex-wrap: wrap;
       }
-      .fp3d-multi-toggle {
+      .hs3d-multi-toggle {
         margin-top: 8px;
       }
-      .fp3d-open {
+      .hs3d-open {
         cursor: grab;
       }
-      .fp3d-open-gap {
+      .hs3d-open-gap {
         fill: #0b1222;
         stroke: none;
       }
-      .fp3d-open path,
-      .fp3d-open line {
+      .hs3d-open path,
+      .hs3d-open line {
         fill: none;
         stroke-width: 1.6;
         stroke-linecap: round;
       }
-      .fp3d-open-door path {
-        stroke: var(--fp3d-warm);
+      .hs3d-open-door path {
+        stroke: var(--hs3d-warm);
         stroke-dasharray: 3 3;
       }
-      .fp3d-open-front path,
-      .fp3d-open-door line {
-        stroke: var(--fp3d-warm);
+      .hs3d-open-front path,
+      .hs3d-open-door line {
+        stroke: var(--hs3d-warm);
         stroke-width: 3;
         stroke-dasharray: none;
       }
-      .fp3d-open-door line.fp3d-open-pane {
-        stroke: var(--fp3d-accent);
+      .hs3d-open-door line.hs3d-open-pane {
+        stroke: var(--hs3d-accent);
         stroke-width: 2;
       }
-      .fp3d-open-garage line {
-        stroke: var(--fp3d-warm);
+      .hs3d-open-garage line {
+        stroke: var(--hs3d-warm);
         stroke-width: 3;
       }
-      .fp3d-open-track {
-        stroke: var(--fp3d-warm);
+      .hs3d-open-track {
+        stroke: var(--hs3d-warm);
         stroke-dasharray: 4 4;
         opacity: 0.6;
       }
-      .fp3d-open-window line {
-        stroke: var(--fp3d-accent);
+      .hs3d-open-window line {
+        stroke: var(--hs3d-accent);
         stroke-width: 2;
       }
-      .fp3d-open-sel .fp3d-open-gap {
+      .hs3d-open-sel .hs3d-open-gap {
         fill: rgba(55, 224, 255, 0.25);
       }
-      .fp3d-open-sel path,
-      .fp3d-open-sel line {
+      .hs3d-open-sel path,
+      .hs3d-open-sel line {
         stroke-width: 2.4;
       }
-      .fp3d-bg-rotate {
+      .hs3d-bg-rotate {
         cursor: grab;
       }
-      .fp3d-bg-ruler line {
+      .hs3d-bg-ruler line {
         stroke: #ffb020;
         stroke-width: 2.5;
         stroke-dasharray: 6 4;
       }
-      .fp3d-bg-ruler circle {
+      .hs3d-bg-ruler circle {
         fill: #ffb020;
         stroke: #1a1000;
         stroke-width: 1.5;
       }
-      .fp3d-own-button {
+      .hs3d-own-button {
         padding: 10px 0;
-        border-top: 1px solid var(--fp3d-line);
+        border-top: 1px solid var(--hs3d-line);
       }
-      .fp3d-own-button textarea {
+      .hs3d-own-button textarea {
         font: 12px/1.4 ui-monospace, monospace;
         width: 100%;
         box-sizing: border-box;
         padding: 6px 8px;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: rgba(255, 255, 255, 0.04);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 8px;
       }
-      .fp3d-search {
+      .hs3d-search {
         position: sticky;
         top: 0;
         z-index: 2;
-        background-color: var(--fp3d-panel, #0d1424);
+        background-color: var(--hs3d-panel, #0d1424);
         width: 100%;
         box-sizing: border-box;
         font: inherit;
         font-size: 14px;
-        color: var(--fp3d-text);
+        color: var(--hs3d-text);
         background: rgba(255, 255, 255, 0.04);
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 8px;
         padding: 7px 9px;
         margin: 2px 0 6px;
       }
-      .fp3d-dev-all {
+      .hs3d-dev-all {
         display: block;
         padding: 2px 26px 6px;
         font-size: 12px;
       }
-      .fp3d-more {
+      .hs3d-more {
         font: inherit;
         font-size: 12px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
         background: none;
         border: none;
         text-align: left;
         padding: 2px 26px 8px;
         cursor: pointer;
       }
-      .fp3d-more:hover {
-        color: var(--fp3d-accent);
+      .hs3d-more:hover {
+        color: var(--hs3d-accent);
       }
-      .fp3d-dev-hidden .fp3d-dev-name {
+      .hs3d-dev-hidden .hs3d-dev-name {
         opacity: 0.45;
         text-decoration: line-through;
       }
-      .fp3d-dev-extra {
+      .hs3d-dev-extra {
         padding-left: 18px;
         font-size: 13px;
       }
-      .fp3d-dev-title {
+      .hs3d-dev-title {
         display: flex;
         align-items: center;
         gap: 8px;
         margin: 0 0 8px;
         font-weight: 600;
       }
-      .fp3d-notice {
-        color: var(--fp3d-accent);
+      .hs3d-notice {
+        color: var(--hs3d-accent);
       }
-      .fp3d-device-sel circle:not(.fp3d-hit) {
-        stroke: var(--fp3d-accent);
+      .hs3d-device-sel circle:not(.hs3d-hit) {
+        stroke: var(--hs3d-accent);
         stroke-width: 3;
       }
-      .fp3d-dev-row {
+      .hs3d-dev-row {
         align-items: center;
         cursor: default;
       }
-      .fp3d-room-btn {
+      .hs3d-room-btn {
         flex: 1;
         min-width: 0;
         border-bottom: none;
         padding: 0;
       }
-      .fp3d-dev-row:hover {
-        color: var(--fp3d-text);
+      .hs3d-dev-row:hover {
+        color: var(--hs3d-text);
       }
-      .fp3d-dev-name {
+      .hs3d-dev-name {
         display: inline-flex;
         align-items: center;
         gap: 8px;
@@ -18328,143 +18429,145 @@ export class Fp3dEditor extends LitElement {
         text-align: left;
         cursor: pointer;
       }
-      .fp3d-dev-name:disabled {
+      .hs3d-dev-name:disabled {
         cursor: default;
       }
-      .fp3d-dev-name span {
+      .hs3d-dev-name span {
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      .fp3d-dev-name svg {
+      .hs3d-dev-name svg {
         flex: none;
       }
-      .fp3d-link {
+      .hs3d-link {
         font: inherit;
         font-size: 13px;
         font-weight: 600;
-        color: var(--fp3d-accent);
+        color: var(--hs3d-accent);
         background: none;
         border: none;
         padding: 4px 2px;
         cursor: pointer;
         white-space: nowrap;
       }
-      .fp3d-wide-btn {
+      .hs3d-wide-btn {
         width: 100%;
         margin-bottom: 6px;
       }
-      .fp3d-device {
+      .hs3d-device {
         cursor: grab;
       }
-      .fp3d-wedge path,
-      .fp3d-wedge circle:not(.fp3d-hit) {
+      .hs3d-wedge path,
+      .hs3d-wedge circle:not(.hs3d-hit) {
         fill: rgba(55, 224, 255, 0.12);
         stroke: rgba(55, 224, 255, 0.45);
         stroke-width: 1;
         pointer-events: none;
       }
-      .fp3d-wedge-sel path,
-      .fp3d-wedge-sel > circle {
+      .hs3d-wedge-sel path,
+      .hs3d-wedge-sel > circle {
         fill: rgba(55, 224, 255, 0.2);
-        stroke: var(--fp3d-accent);
+        stroke: var(--hs3d-accent);
       }
-      .fp3d-wedge .fp3d-rotate circle {
+      .hs3d-wedge .hs3d-rotate circle {
         pointer-events: auto;
       }
-      .fp3d-device circle:not(.fp3d-hit) {
+      .hs3d-device circle:not(.hs3d-hit) {
         fill: #111a2e;
-        stroke: var(--fp3d-soft);
+        stroke: var(--hs3d-soft);
         stroke-width: 1.5;
         vector-effect: non-scaling-stroke;
       }
-      .fp3d-device path {
+      .hs3d-device path {
         fill: none;
-        stroke: var(--fp3d-text);
+        stroke: var(--hs3d-text);
         stroke-width: 2.6;
         stroke-linecap: round;
         stroke-linejoin: round;
       }
-      .fp3d-device-on circle:not(.fp3d-hit) {
-        fill: var(--fp3d-warm);
-        stroke: var(--fp3d-warm);
+      .hs3d-device-on circle:not(.hs3d-hit) {
+        fill: var(--hs3d-warm);
+        stroke: var(--hs3d-warm);
       }
-      .fp3d-device-on path {
+      .hs3d-device-on path {
         stroke: #2a1a00;
       }
-      .fp3d-muted {
-        color: var(--fp3d-muted);
+      .hs3d-muted {
+        color: var(--hs3d-muted);
         font-variant-numeric: tabular-nums;
       }
-      .fp3d-points {
+      .hs3d-points {
         margin: 12px 0;
       }
-      .fp3d-point {
+      .hs3d-point {
         display: grid;
         grid-template-columns: 18px 1fr 1fr auto;
         gap: 6px;
         align-items: end;
         padding: 4px 0;
       }
-      .fp3d-point-sel .fp3d-muted {
-        color: var(--fp3d-accent);
+      .hs3d-point-sel .hs3d-muted {
+        color: var(--hs3d-accent);
       }
-      .fp3d-point .fp3d-btn {
+      .hs3d-point .hs3d-btn {
         min-height: 34px;
         padding: 4px 10px;
       }
-      .fp3d-thumbs {
+      .hs3d-thumbs {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
       }
-      .fp3d-thumbwrap {
+      .hs3d-thumbwrap {
         position: relative;
         display: inline-block;
       }
-      .fp3d-thumbwrap .fp3d-chip {
+      .hs3d-thumbwrap .hs3d-chip {
         position: absolute;
         top: 2px;
         right: 2px;
       }
-      .fp3d-thumb-empty {
+      .hs3d-thumb-empty {
         display: inline-block;
         width: 80px;
         height: 60px;
         background: rgba(255, 255, 255, 0.08);
       }
-      .fp3d-thumb {
+      .hs3d-thumb {
         max-width: 160px;
         max-height: 110px;
         border-radius: 8px;
         margin: 4px 0;
       }
-      .fp3d-upload {
+      .hs3d-upload {
         position: relative;
         text-align: center;
         overflow: hidden;
       }
-      .fp3d-upload input {
+      .hs3d-upload input {
         position: absolute;
         inset: 0;
         opacity: 0;
         cursor: pointer;
       }
-      .fp3d-sub {
+      .hs3d-sub {
         margin: 8px 0 0;
         font-size: 12.5px;
-        color: var(--fp3d-muted);
+        color: var(--hs3d-muted);
       }
-      .fp3d-note {
+      .hs3d-note {
         margin: 0;
         font-size: 12.5px;
-        color: var(--fp3d-warm);
+        color: var(--hs3d-warm);
       }
     `,
   ];
 }
 
-installArchitectureEditor(Fp3dEditor, {html, svg, storeImage, uid, prefix:"fp3d", viewTag:"fp3d-view3d", mainUrl:new URL("./neonplan3d.js", import.meta.url).href});
-if (!customElements.get("fp3d-editor")) customElements.define("fp3d-editor", Fp3dEditor);
+Object.assign(Fp3dEditor.prototype, floorHeatingEditorMethods({html,svg,nothing,bounds}));
+Object.assign(Fp3dEditor.prototype, localThermalMethods({html,svg,nothing,uid,roofFaces}));
+installArchitectureEditor(Fp3dEditor, {html, svg, storeImage, uid, prefix:"hs3d", viewTag:"hs3d-view3d", mainUrl:new URL("./homestudio.js", import.meta.url).href});
+if (!customElements.get("hs3d-editor")) customElements.define("hs3d-editor", Fp3dEditor);
 
 // the extensions page is part of this bundle: the panel loads it the same way as the editor
 import "./extensions.ts";

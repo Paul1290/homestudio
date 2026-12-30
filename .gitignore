@@ -15,3 +15,6 @@ private/
 frontend/_*.mjs
 frontend/_*.mts
 frontend/_*.ts
+
+# Staged frontend rebuild (not an installable release).
+frontend/.build/

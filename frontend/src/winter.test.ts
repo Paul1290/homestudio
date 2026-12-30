@@ -75,7 +75,7 @@ test("winter: when it last snowed comes from the weather entity's history, the s
   // a device that remembers snow of its own follows the history too: none in it, no snow
   const none = { ...hass({ "weather.other": { state: "cloudy", attributes: { temperature: -2 } } }), callWS: async () => ({ "weather.other": [{ s: "cloudy", lu: at(-30) }] }) };
   const mine = memory();
-  mine.setItem("neonplan3d.winter_last_snow", String(t0 - 3600_000));
+  mine.setItem("homestudio.winter_last_snow", String(t0 - 3600_000));
   assert.equal(snowLevel(none as never, plan(), "weather.other", t0, mine), 1);
   await loadSnowHistory(none as never, "weather.other", t0);
   assert.equal(snowLevel(none as never, plan(), "weather.other", t0, mine), 0);

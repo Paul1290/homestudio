@@ -200,7 +200,7 @@ export class Fp3dPhoneNav extends LitElement {
     :host {
       display: block;
       color: #e8f0ff;
-      font: 14px/1.3 var(--fp3d-font, system-ui, sans-serif);
+      font: 14px/1.3 var(--hs3d-font, system-ui, sans-serif);
     }
     button {
       font: inherit;
@@ -503,4 +503,4 @@ export class Fp3dPhoneNav extends LitElement {
   `;
 }
 
-if (!customElements.get("fp3d-phone-nav")) customElements.define("fp3d-phone-nav", Fp3dPhoneNav);
+if (!customElements.get("hs3d-phone-nav")) customElements.define("hs3d-phone-nav", Fp3dPhoneNav);

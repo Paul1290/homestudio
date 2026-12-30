@@ -12,7 +12,7 @@ export type SaveState = "idle" | "saving" | "saved" | "error";
 
 const SAVE_DELAY = 700;
 /** Edits that could not be saved are kept here, so a reload does not lose them. */
-const DRAFT_KEY = "neonplan3d.unsaved";
+const DRAFT_KEY = "homestudio.unsaved";
 
 /**
  * The plans and packs this page loaded last, per plan: a card put up anew (a wall tablet's dashboard rebuilt after the
@@ -371,6 +371,12 @@ export class BuildingController implements ReactiveController {
     setPacks(this.packs);
     this.packsLoaded = true;
     this.host.requestUpdate();
+  }
+
+  /** Refresh after a revision-checked write by another editor. */
+  async refresh(): Promise<void> {
+    await this.flush();
+    if (!this.pending && !this.saving && this.saveState !== "error") await this.reload();
   }
 
   private async reload(): Promise<void> {

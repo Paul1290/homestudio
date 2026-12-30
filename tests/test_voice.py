@@ -13,8 +13,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import intent
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.neonplan3d.const import DOMAIN
-from custom_components.neonplan3d.voice import area_device, remove_sentences, sentences_yaml, write_sentences
+from custom_components.homestudio.const import DOMAIN
+from custom_components.homestudio.voice import area_device, remove_sentences, sentences_yaml, write_sentences
 
 from .test_init import _setup
 
@@ -22,7 +22,7 @@ from .test_init import _setup
 async def _view(hass_ws_client, hass: HomeAssistant):
     """An open NeonPlan view: subscribed to the sentences."""
     client = await hass_ws_client(hass)
-    await client.send_json({"id": 1, "type": "neonplan3d/voice/subscribe"})
+    await client.send_json({"id": 1, "type": "homestudio/voice/subscribe"})
     assert (await client.receive_json())["success"]
     return client
 
@@ -46,11 +46,11 @@ async def test_service_hands_the_sentence_to_the_views_and_returns_the_first_ans
     assert (await other.receive_json())["event"]["ask_id"] == ask["ask_id"]
 
     await view.send_json(
-        {"id": 2, "type": "neonplan3d/voice/answer", "ask_id": ask["ask_id"], "text": "Ich zeige das Wohnzimmer."}
+        {"id": 2, "type": "homestudio/voice/answer", "ask_id": ask["ask_id"], "text": "Ich zeige das Wohnzimmer."}
     )
     assert (await view.receive_json())["result"] == {"taken": True}
     # the second view is late
-    await other.send_json({"id": 2, "type": "neonplan3d/voice/answer", "ask_id": ask["ask_id"], "text": "Wohnzimmer"})
+    await other.send_json({"id": 2, "type": "homestudio/voice/answer", "ask_id": ask["ask_id"], "text": "Wohnzimmer"})
     assert (await other.receive_json())["result"] == {"taken": False}
 
     assert await task == {"answered": True, "answer": "Ich zeige das Wohnzimmer.", "screen_open": True}
@@ -58,7 +58,7 @@ async def test_service_hands_the_sentence_to_the_views_and_returns_the_first_ans
 
 async def test_service_without_an_open_view_says_so(hass: HomeAssistant) -> None:
     await _setup(hass)
-    with patch("custom_components.neonplan3d.voice.ANSWER_TIMEOUT", 0.05):
+    with patch("custom_components.homestudio.voice.ANSWER_TIMEOUT", 0.05):
         result = await hass.services.async_call(
             DOMAIN, "ask", {"text": "Zeig die Küche", "screen": "Flur"}, blocking=True, return_response=True
         )
@@ -73,14 +73,16 @@ async def test_intent_speaks_the_answer_or_that_nothing_was_understood(hass: Hom
 
     async def answer(text: str, answered: bool) -> intent.IntentResponse:
         task = hass.async_create_task(
-            intent.async_handle(hass, "test", "NeonPlanAsk", {"text": {"value": text}}, text_input=text, language="de")
+            intent.async_handle(
+                hass, "test", "HomeStudioAsk", {"text": {"value": text}}, text_input=text, language="de"
+            )
         )
         ask = (await view.receive_json())["event"]
         assert ask["text"] == text
         await view.send_json(
             {
                 "id": next(ids),
-                "type": "neonplan3d/voice/answer",
+                "type": "homestudio/voice/answer",
                 "ask_id": ask["ask_id"],
                 "text": "Drei Fenster sind offen.",
                 "answered": answered,
@@ -95,16 +97,16 @@ async def test_intent_speaks_the_answer_or_that_nothing_was_understood(hass: Hom
 
 async def test_intent_without_a_view(hass: HomeAssistant) -> None:
     await _setup(hass)
-    with patch("custom_components.neonplan3d.voice.ANSWER_TIMEOUT", 0.05):
+    with patch("custom_components.homestudio.voice.ANSWER_TIMEOUT", 0.05):
         response = await intent.async_handle(
-            hass, "test", "NeonPlanAsk", {"text": {"value": "living room"}}, language="en"
+            hass, "test", "HomeStudioAsk", {"text": {"value": "living room"}}, language="en"
         )
     assert response.speech["plain"]["speech"] == "No NeonPlan screen is open right now."
 
 
 def test_sentences_are_written_only_on_request_and_never_over_a_changed_file(tmp_path: Path) -> None:
-    de = tmp_path / "custom_sentences" / "de" / "neonplan3d.yaml"
-    en = tmp_path / "custom_sentences" / "en" / "neonplan3d.yaml"
+    de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
+    en = tmp_path / "custom_sentences" / "en" / "homestudio.yaml"
     hashes, kept, changed = write_sentences(tmp_path, "distinct", {})
     assert changed and kept == []
     text = de.read_text(encoding="utf-8")
@@ -135,13 +137,13 @@ def test_sentences_are_written_only_on_request_and_never_over_a_changed_file(tmp
 
 def test_a_file_an_older_version_wrote_is_still_ours(tmp_path: Path) -> None:
     """Files from 1.22.0 - 1.24.0 (older header lines) are replaced, not kept as the user's own."""
-    de = tmp_path / "custom_sentences" / "de" / "neonplan3d.yaml"
+    de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
     de.parent.mkdir(parents=True)
     de.write_text(
         sentences_yaml("de", "distinct").replace(
-            "# understands answers). Put your own sentences for NeonPlanAsk into another file.\n",
+            "# understands answers). Put your own sentences for HomeStudioAsk into another file.\n",
             "# understands answers). Rewritten on every start: "
-            "put your own sentences for NeonPlanAsk into another file.\n",
+            "put your own sentences for HomeStudioAsk into another file.\n",
         ),
         encoding="utf-8",
     )
@@ -165,11 +167,11 @@ async def test_unload_removes_service_and_intent(hass: HomeAssistant) -> None:
 
 
 # a file an early version wrote with its own, shorter set of sentences (seen on a real installation)
-_EARLY_FILE = """# Written by NeonPlan 3D: the sentences Assist hands to the open NeonPlan views (the first one that
-# understands answers). Rewritten on every start: put your own sentences for NeonPlanAsk into another file.
+_EARLY_FILE = """# Written by HomeStudio: the sentences Assist hands to the open NeonPlan views (the first one that
+# understands answers). Rewritten on every start: put your own sentences for HomeStudioAsk into another file.
 language: "de"
 intents:
-  NeonPlanAsk:
+  HomeStudioAsk:
     data:
       - sentences:
           - "zeig[e] [mir] [mal] [bitte] {text}"
@@ -182,9 +184,9 @@ lists:
 
 
 def test_an_early_file_with_other_sentences_is_still_ours(tmp_path: Path) -> None:
-    """Only NeonPlan's sentences under NeonPlan's header: replaced (it lacked "wer ist zu hause"); one sentence of
+    """Only HomeStudio's sentences under HomeStudio's header: replaced (it lacked "wer ist zu hause"); one sentence of
     the user's own in it, and it stays."""
-    de = tmp_path / "custom_sentences" / "de" / "neonplan3d.yaml"
+    de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
     de.parent.mkdir(parents=True)
     de.write_text(_EARLY_FILE, encoding="utf-8")
     _, kept, changed = write_sentences(tmp_path, "distinct", {})
@@ -200,26 +202,27 @@ def test_an_early_file_with_other_sentences_is_still_ours(tmp_path: Path) -> Non
 def test_the_names_locating_knows_are_a_list_not_a_wildcard(tmp_path: Path) -> None:
     """ "Wo ist Frauke?" matches a list of names exactly, so Assist handles it locally and an AI agent behind it
     never gets the question."""
-    de = tmp_path / "custom_sentences" / "de" / "neonplan3d.yaml"
+    de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
     hashes, _, _ = write_sentences(tmp_path, "distinct", {}, ["Torsten Apple Watch", "Torsten", 'Frau "K"'])
     text = de.read_text(encoding="utf-8")
-    assert "wo (ist|steckt|sind) [der|die|das|mein|meine] {neonplan_who}" in text
+    assert "wo (ist|steckt|sind) [der|die|das|mein|meine] {homestudio_who}" in text
     assert '      - "Torsten Apple Watch"' in text and '      - "Frau \\"K\\""' in text
     # the names change: the file follows; no names: the list goes
     _, _, changed = write_sentences(tmp_path, "distinct", hashes, ["Torsten"])
     assert changed and "Apple Watch" not in de.read_text(encoding="utf-8")
     write_sentences(tmp_path, "distinct", {}, [])
-    assert "neonplan_who" not in de.read_text(encoding="utf-8")
+    assert "homestudio_who" not in de.read_text(encoding="utf-8")
 
 
 def test_an_older_file_with_fewer_sentences_is_still_ours(tmp_path: Path) -> None:
     """A file of an older version had fewer sentences (no "wer ist zu hause"): replaced, not kept as the user's."""
-    de = tmp_path / "custom_sentences" / "de" / "neonplan3d.yaml"
+    de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
     de.parent.mkdir(parents=True)
     de.write_text(
-        "# Written by NeonPlan 3D: the sentences Assist hands to the open NeonPlan views (the first one that\n"
-        "# understands answers). Rewritten on every start: put your own sentences for NeonPlanAsk into another file.\n"
-        'language: "de"\nintents:\n  NeonPlanAsk:\n    data:\n      - sentences:\n'
+        "# Written by HomeStudio: the sentences Assist hands to the open NeonPlan views (the first one that\n"
+        "# understands answers). Rewritten on every start: "
+        "put your own sentences for HomeStudioAsk into another file.\n"
+        'language: "de"\nintents:\n  HomeStudioAsk:\n    data:\n      - sentences:\n'
         '          - "zeig[e] [mir] [mal] [bitte] {text}"\n          - "wo (ist|sind|steht|stehen) {text}"\n'
         "lists:\n  text:\n    wildcard: true\n",
         encoding="utf-8",
@@ -239,10 +242,10 @@ def test_an_older_file_with_fewer_sentences_is_still_ours(tmp_path: Path) -> Non
 
 def test_the_names_locating_knows_are_sentences(tmp_path: Path) -> None:
     """ "Wo ist Frauke?" as a list of names (no wildcard): Assist matches it locally even with an AI agent."""
-    de = tmp_path / "custom_sentences" / "de" / "neonplan3d.yaml"
+    de = tmp_path / "custom_sentences" / "de" / "homestudio.yaml"
     hashes, _, _ = write_sentences(tmp_path, "distinct", {}, ["Frauke", "Torstens iPhone"])
     text = de.read_text(encoding="utf-8")
-    assert "{neonplan_who}" in text and '      - "Torstens iPhone"' in text
+    assert "{homestudio_who}" in text and '      - "Torstens iPhone"' in text
     # names changed: the file is ours, so it is rewritten
     _, kept, changed = write_sentences(tmp_path, "distinct", hashes, ["Frauke"])
     assert kept == [] and changed and "Torstens iPhone" not in de.read_text(encoding="utf-8")
@@ -273,7 +276,7 @@ async def test_a_sentence_said_in_a_room_goes_to_assist_with_a_device_of_that_ro
     # Assist itself stands in: its requirements (hassil) are not installed for the tests
     with patch.dict(sys.modules, {"homeassistant.components.conversation": SimpleNamespace(async_converse=converse)}):
         await client.send_json(
-            {"id": 1, "type": "neonplan3d/voice/converse", "text": "Licht an", "area_id": kitchen.id, "language": "de"}
+            {"id": 1, "type": "homestudio/voice/converse", "text": "Licht an", "area_id": kitchen.id, "language": "de"}
         )
         res = await client.receive_json()
     assert res["success"]
@@ -290,20 +293,20 @@ async def test_a_view_of_a_second_plan_may_say_which_plan_it_shows(hass: HomeAss
     await view.send_json(
         {
             "id": 1,
-            "type": "neonplan3d/voice/subscribe",
+            "type": "homestudio/voice/subscribe",
             "view": {"kind": "card", "plan": "gartenhaus", "screen": "Gartenhaus", "version": "4.0.1"},
         }
     )
     assert (await view.receive_json())["success"]
 
     admin = await hass_ws_client(hass)
-    await admin.send_json({"id": 1, "type": "neonplan3d/screens/list"})
+    await admin.send_json({"id": 1, "type": "homestudio/screens/list"})
     screens = (await admin.receive_json())["result"]["screens"]
     assert [(x["plan"], x["screen"]) for x in screens] == [("gartenhaus", "Gartenhaus")]
 
     # a plan id is still checked: no spaces, no path, nothing long
     bad = await hass_ws_client(hass)
-    await bad.send_json({"id": 1, "type": "neonplan3d/voice/subscribe", "view": {"kind": "card", "plan": "../etc"}})
+    await bad.send_json({"id": 1, "type": "homestudio/voice/subscribe", "view": {"kind": "card", "plan": "../etc"}})
     assert (await bad.receive_json())["error"]["code"] == "invalid_format"
 
 
@@ -311,7 +314,7 @@ async def test_reload_screens_reaches_the_views_that_ask_for_it(hass: HomeAssist
     """Card templates: the service lets the open views that ask for it load their page again."""
     await _setup(hass)
     new = await hass_ws_client(hass)
-    await new.send_json({"id": 1, "type": "neonplan3d/voice/subscribe", "announce": True, "reload": True})
+    await new.send_json({"id": 1, "type": "homestudio/voice/subscribe", "announce": True, "reload": True})
     assert (await new.receive_json())["success"]
 
     await hass.services.async_call(DOMAIN, "reload_screens", {"templates": "kueche_fire"}, blocking=True)
@@ -324,22 +327,33 @@ async def test_open_screens_are_listed_and_leave_with_their_view(hass: HomeAssis
     await _setup(hass)
     tablet = await hass_ws_client(hass)
     view = {"kind": "card", "screen": "Küche", "template": "kueche", "device": "Fire HD 10", "version": "2.3.0"}
-    await tablet.send_json({"id": 1, "type": "neonplan3d/voice/subscribe", "reload": True, "view": view})
+    await tablet.send_json({"id": 1, "type": "homestudio/voice/subscribe", "reload": True, "view": view})
     assert (await tablet.receive_json())["success"]
     preview = await hass_ws_client(hass)
-    await preview.send_json({"id": 1, "type": "neonplan3d/voice/subscribe", "view": {"kind": "preview"}})
+    await preview.send_json({"id": 1, "type": "homestudio/voice/subscribe", "view": {"kind": "preview"}})
     assert (await preview.receive_json())["success"]
 
     admin = await hass_ws_client(hass)
-    await admin.send_json({"id": 1, "type": "neonplan3d/screens/list"})
+    await admin.send_json({"id": 1, "type": "homestudio/screens/list"})
     screens = (await admin.receive_json())["result"]["screens"]
     assert [(x["template"], x["device"], x["reloadable"]) for x in screens] == [("kueche", "Fire HD 10", True)]
 
-    await admin.send_json({"id": 2, "type": "neonplan3d/screens/reload", "screen_id": screens[0]["id"]})
+    await admin.send_json({"id": 2, "type": "homestudio/screens/reload", "screen_id": screens[0]["id"]})
     assert (await admin.receive_json())["result"] == {"sent": True}
     assert (await tablet.receive_json())["event"]["reload"]["templates"] == []
 
     await tablet.send_json({"id": 2, "type": "unsubscribe_events", "subscription": 1})
     await tablet.receive_json()
-    await admin.send_json({"id": 3, "type": "neonplan3d/screens/list"})
+    await admin.send_json({"id": 3, "type": "homestudio/screens/list"})
     assert (await admin.receive_json())["result"]["screens"] == []
+
+
+def test_neonplan_sentences_are_not_touched(tmp_path: Path) -> None:
+    """The upstream integration can have its own sentence file beside ours."""
+    old = tmp_path / "custom_sentences" / "de" / "neonplan3d.yaml"
+    old.parent.mkdir(parents=True)
+    raw = _EARLY_FILE.replace("Written by HomeStudio", "Written by NeonPlan 3D").replace("HomeStudioAsk", "NeonPlanAsk")
+    old.write_text(raw, encoding="utf-8")
+    hashes, _, _ = write_sentences(tmp_path, "distinct", {})
+    remove_sentences(tmp_path, hashes)
+    assert old.read_text(encoding="utf-8") == raw

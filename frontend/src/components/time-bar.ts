@@ -141,14 +141,14 @@ export class Fp3dTimeBar extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    window.addEventListener("fp3d-replay-blocked", this.onBlocked);
+    window.addEventListener("hs3d-replay-blocked", this.onBlocked);
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("keydown", this.onEscape, true);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    window.removeEventListener("fp3d-replay-blocked", this.onBlocked);
+    window.removeEventListener("hs3d-replay-blocked", this.onBlocked);
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("keydown", this.onEscape, true);
     this.unlisten?.();
@@ -650,8 +650,8 @@ export class Fp3dTimeBar extends LitElement {
       pointer-events: none;
       container-type: size;
       container-name: fp3dtt;
-      font-family: var(--fp3d-font, system-ui, sans-serif);
-      color: var(--fp3d-text, #e6eefc);
+      font-family: var(--hs3d-font, system-ui, sans-serif);
+      color: var(--hs3d-text, #e6eefc);
       --tt: #ffb020;
     }
     .frame {
@@ -670,9 +670,9 @@ export class Fp3dTimeBar extends LitElement {
       gap: 1px;
       padding: 6px 16px 7px;
       border-radius: 14px;
-      background: var(--fp3d-chrome-solid, #0f1729);
+      background: var(--hs3d-chrome-solid, #0f1729);
       border: 1px solid rgba(255, 176, 32, 0.55);
-      box-shadow: var(--fp3d-shadow, none);
+      box-shadow: var(--hs3d-shadow, none);
       white-space: nowrap;
       max-width: calc(100% - 260px);
     }
@@ -690,7 +690,7 @@ export class Fp3dTimeBar extends LitElement {
       pointer-events: auto;
     }
     .clock-time {
-      font-family: var(--fp3d-title-font, inherit);
+      font-family: var(--hs3d-title-font, inherit);
       font-size: 24px;
       line-height: 1.1;
       font-variant-numeric: tabular-nums;
@@ -698,20 +698,20 @@ export class Fp3dTimeBar extends LitElement {
     .clock-ago,
     .clock-msg {
       font-size: 12px;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
       white-space: normal;
       text-align: center;
     }
     .toast,
     .label {
       position: absolute;
-      bottom: calc(var(--fp3d-tt-h, 64px) + 4px);
+      bottom: calc(var(--hs3d-tt-h, 64px) + 4px);
       z-index: 3;
       padding: 7px 12px;
       border-radius: 10px;
-      background: var(--fp3d-chrome-solid, #0f1729);
+      background: var(--hs3d-chrome-solid, #0f1729);
       border: 1px solid rgba(255, 176, 32, 0.55);
-      box-shadow: var(--fp3d-shadow, none);
+      box-shadow: var(--hs3d-shadow, none);
       font-size: 13px;
     }
     .toast {
@@ -735,16 +735,16 @@ export class Fp3dTimeBar extends LitElement {
       left: 8px;
       right: 8px;
       bottom: 8px;
-      height: calc(var(--fp3d-tt-h, 64px) - 16px);
+      height: calc(var(--hs3d-tt-h, 64px) - 16px);
       box-sizing: border-box;
       display: flex;
       align-items: center;
       gap: 6px;
       padding: 0 8px;
       border-radius: 14px;
-      background: var(--fp3d-chrome-solid, #0f1729);
+      background: var(--hs3d-chrome-solid, #0f1729);
       border: 1px solid rgba(255, 176, 32, 0.45);
-      box-shadow: var(--fp3d-shadow, none);
+      box-shadow: var(--hs3d-shadow, none);
       pointer-events: auto;
       touch-action: none;
     }
@@ -787,7 +787,7 @@ export class Fp3dTimeBar extends LitElement {
       height: 32px;
       padding: 0 11px;
       border-radius: 999px;
-      border: 1px solid var(--fp3d-line, rgba(120, 170, 255, 0.16));
+      border: 1px solid var(--hs3d-line, rgba(120, 170, 255, 0.16));
       background: transparent;
       font-size: 13px;
       font-weight: 600;
@@ -798,7 +798,7 @@ export class Fp3dTimeBar extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      border-color: var(--fp3d-accent, #37e0ff);
+      border-color: var(--hs3d-accent, #37e0ff);
     }
     .live i {
       width: 8px;
@@ -807,7 +807,7 @@ export class Fp3dTimeBar extends LitElement {
       background: #ff3b4f;
     }
     .live-now {
-      background: var(--fp3d-accent, #37e0ff);
+      background: var(--hs3d-accent, #37e0ff);
       color: #04121c;
     }
     .track {
@@ -838,7 +838,7 @@ export class Fp3dTimeBar extends LitElement {
       font-size: 10px;
       font-style: normal;
       white-space: nowrap;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
     }
     .night {
       background: rgba(40, 60, 140, 0.35);
@@ -868,7 +868,7 @@ export class Fp3dTimeBar extends LitElement {
       padding: 0 10px;
       font-size: 12px;
       font-style: normal;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
       overflow: hidden;
     }
     .tick {
@@ -894,7 +894,7 @@ export class Fp3dTimeBar extends LitElement {
       font-size: 10px;
       line-height: 11px;
       font-weight: 500;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
       white-space: nowrap;
     }
     .tick-day span {
@@ -909,7 +909,7 @@ export class Fp3dTimeBar extends LitElement {
       margin-left: -7px;
       padding: 0;
       border-radius: 50%;
-      border: 2px solid var(--fp3d-chrome-solid, #0f1729);
+      border: 2px solid var(--hs3d-chrome-solid, #0f1729);
       background: var(--c);
       box-shadow: 0 0 0 1px var(--c);
       z-index: 1;
@@ -954,15 +954,15 @@ export class Fp3dTimeBar extends LitElement {
       position: absolute;
       top: 78px;
       right: 8px;
-      bottom: calc(var(--fp3d-tt-h, 64px) + 4px);
+      bottom: calc(var(--hs3d-tt-h, 64px) + 4px);
       width: min(380px, calc(100% - 16px));
       box-sizing: border-box;
       display: grid;
       grid-template-rows: auto 1fr;
       border-radius: 14px;
-      background: var(--fp3d-chrome-solid, #0f1729);
+      background: var(--hs3d-chrome-solid, #0f1729);
       border: 1px solid rgba(255, 176, 32, 0.45);
-      box-shadow: var(--fp3d-shadow, none);
+      box-shadow: var(--hs3d-shadow, none);
       pointer-events: auto;
       z-index: 2;
       font-size: 13px;
@@ -972,7 +972,7 @@ export class Fp3dTimeBar extends LitElement {
       display: flex;
       gap: 4px;
       padding: 8px 8px 6px;
-      border-bottom: 1px solid var(--fp3d-line, rgba(120, 170, 255, 0.16));
+      border-bottom: 1px solid var(--hs3d-line, rgba(120, 170, 255, 0.16));
     }
     .tab {
       flex: 1 1 auto;
@@ -1013,7 +1013,7 @@ export class Fp3dTimeBar extends LitElement {
     .fchip {
       padding: 4px 10px;
       border-radius: 999px;
-      border: 1px solid var(--fp3d-line, rgba(120, 170, 255, 0.16));
+      border: 1px solid var(--hs3d-line, rgba(120, 170, 255, 0.16));
       background: transparent;
       font-size: 12px;
     }
@@ -1026,7 +1026,7 @@ export class Fp3dTimeBar extends LitElement {
       font-size: 12px;
       color: inherit;
       background: transparent;
-      border: 1px solid var(--fp3d-line, rgba(120, 170, 255, 0.16));
+      border: 1px solid var(--hs3d-line, rgba(120, 170, 255, 0.16));
       border-radius: 999px;
       padding: 3px 8px;
       color-scheme: dark;
@@ -1036,13 +1036,13 @@ export class Fp3dTimeBar extends LitElement {
       align-items: center;
       gap: 6px;
       font-size: 12px;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
       margin: 2px 0;
     }
     .since {
       margin: 0 0 4px;
       font-size: 12px;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
     }
     .sheet h4 {
       margin: 10px 0 4px;
@@ -1074,15 +1074,15 @@ export class Fp3dTimeBar extends LitElement {
     }
     .row time {
       font-variant-numeric: tabular-nums;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
     }
     .row small {
       display: block;
       font-size: 11px;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
     }
     .none {
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
     }
     table {
       width: 100%;
@@ -1104,13 +1104,13 @@ export class Fp3dTimeBar extends LitElement {
     }
     thead th {
       font-weight: 600;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
     }
     tbody tr:not(.before) {
-      border-top: 1px solid var(--fp3d-line, rgba(120, 170, 255, 0.16));
+      border-top: 1px solid var(--hs3d-line, rgba(120, 170, 255, 0.16));
     }
     .before {
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
       font-size: 11px;
     }
     .before th {
@@ -1123,7 +1123,7 @@ export class Fp3dTimeBar extends LitElement {
       gap: 4px 12px;
       margin-top: 12px;
       padding-top: 8px;
-      border-top: 1px solid var(--fp3d-line, rgba(120, 170, 255, 0.16));
+      border-top: 1px solid var(--hs3d-line, rgba(120, 170, 255, 0.16));
       font-variant-numeric: tabular-nums;
     }
     .energy b {
@@ -1132,7 +1132,7 @@ export class Fp3dTimeBar extends LitElement {
     .energy em {
       font-style: normal;
       text-align: right;
-      color: var(--fp3d-muted, #8a9bb8);
+      color: var(--hs3d-muted, #8a9bb8);
     }
     /* phones and narrow cards: the track on a row of its own above the buttons */
     @container fp3dtt ((max-width: 700px) or ((orientation: portrait) and (max-width: 1000px))) {
@@ -1168,4 +1168,4 @@ export class Fp3dTimeBar extends LitElement {
   `;
 }
 
-if (!customElements.get("fp3d-time-bar")) customElements.define("fp3d-time-bar", Fp3dTimeBar);
+if (!customElements.get("hs3d-time-bar")) customElements.define("hs3d-time-bar", Fp3dTimeBar);

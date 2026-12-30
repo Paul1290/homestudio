@@ -99,7 +99,7 @@ export function solarLiveMaterial(time: { value: number }): MeshBasicMaterial {
         diffuseColor.rgb = mix(fp3dAmber, vec3(0.9, 1.0, 1.0), fp3dSweep * 0.55) * fp3dGlow;`,
       );
   };
-  m.customProgramCacheKey = () => "fp3d-solar-live";
+  m.customProgramCacheKey = () => "hs3d-solar-live";
   return m;
 }
 

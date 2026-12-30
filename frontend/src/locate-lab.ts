@@ -1,4 +1,4 @@
-// Lab only (?fp3d_lab=1): a small floating box for the locating feasibility test. It starts and stops the recorder
+// Lab only (?hs3d_lab=1): a small floating box for the locating feasibility test. It starts and stops the recorder
 // in the integration and tells it which room the walker is in. Plain DOM, kept tiny for the main bundle.
 
 import type { Building } from "./model.ts";
@@ -17,20 +17,20 @@ interface RecStatus {
 type Source = () => { hass?: HomeAssistant; building?: Building | null };
 
 const CSS = `
-.fp3d-loclab{position:fixed;right:8px;bottom:8px;z-index:9999;max-width:min(360px,calc(100vw - 16px));max-height:70vh;overflow:auto;
+.hs3d-loclab{position:fixed;right:8px;bottom:8px;z-index:9999;max-width:min(360px,calc(100vw - 16px));max-height:70vh;overflow:auto;
 background:#0b1120f2;color:#e6f7ff;border:1px solid #37e0ff66;border-radius:12px;padding:10px;font:13px system-ui,sans-serif;box-shadow:0 6px 30px #0008}
-.fp3d-loclab h4{margin:0 0 6px;font-size:13px;display:flex;justify-content:space-between;gap:8px;cursor:pointer}
-.fp3d-loclab button{font:inherit;color:#e6f7ff;background:#16233d;border:1px solid #37e0ff55;border-radius:8px;padding:7px 9px;margin:2px;cursor:pointer}
-.fp3d-loclab button.on{background:#37e0ff;color:#04121c;font-weight:700}
-.fp3d-loclab .rec{background:#d6336c;border-color:#d6336c}
-.fp3d-loclab small{opacity:.75}
-.fp3d-loclab .fl{margin:6px 0 2px;opacity:.7;font-size:11px;text-transform:uppercase}`;
+.hs3d-loclab h4{margin:0 0 6px;font-size:13px;display:flex;justify-content:space-between;gap:8px;cursor:pointer}
+.hs3d-loclab button{font:inherit;color:#e6f7ff;background:#16233d;border:1px solid #37e0ff55;border-radius:8px;padding:7px 9px;margin:2px;cursor:pointer}
+.hs3d-loclab button.on{background:#37e0ff;color:#04121c;font-weight:700}
+.hs3d-loclab .rec{background:#d6336c;border-color:#d6336c}
+.hs3d-loclab small{opacity:.75}
+.hs3d-loclab .fl{margin:6px 0 2px;opacity:.7;font-size:11px;text-transform:uppercase}`;
 
 export function mountLocateLab(source: Source): () => void {
   const style = document.createElement("style");
   style.textContent = CSS;
   const box = document.createElement("div");
-  box.className = "fp3d-loclab";
+  box.className = "hs3d-loclab";
   document.body.append(style, box);
   let status: RecStatus | null = null;
   let error = "";
@@ -40,7 +40,7 @@ export function mountLocateLab(source: Source): () => void {
     const hass = source().hass;
     if (!hass) return;
     try {
-      status = await hass.callWS<RecStatus>({ type: "neonplan3d/locate/rec", action, ...extra });
+      status = await hass.callWS<RecStatus>({ type: "homestudio/locate/rec", action, ...extra });
       error = "";
     } catch (e) {
       error = (e as { message?: string }).message ?? String(e);

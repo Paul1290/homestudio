@@ -143,7 +143,7 @@ export interface CardConfig {
   director?: boolean;
   /** Voice control: a microphone button – "Show the living room" shows it, other sentences go to Assist (default off). */
   voice?: boolean;
-  /** This card's screen name for Assist and the service `neonplan3d.ask`: a sentence that names a screen is only for it. */
+  /** This card's screen name for Assist and the service `homestudio.ask`: a sentence that names a screen is only for it. */
   screen?: string;
   /** The Home Assistant area this card's tablet hangs in: sentences without a room ("Lights on") apply there; else the device's setting. */
   voice_area?: string;
@@ -152,6 +152,13 @@ export interface CardConfig {
   /** Motion trail: where motion was reported in the last half hour, with times (default off). */
   motion_trail?: boolean;
   /** Weather outside the house: rain, snow, fog, clouds, sun and moon (default on). */
+  /** Dashboard's internal camera and background options; standard cards are unchanged. */
+  thermal_mode?: "normal"|"focus"|"off";
+  studio_overview?: boolean;
+  studio_transparent?: boolean;
+  studio_weather?: boolean;
+  studio_start_floor?: string | null;
+  floor_navigation?: boolean;
   weather?: boolean;
   /** The weather entity to use (default: the first one). */
   weather_entity?: string;

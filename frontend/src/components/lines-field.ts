@@ -17,15 +17,15 @@ export function linesField(value: string[], disabled: boolean, labels: LinesLabe
     input.value = "";
     set([...value, line]);
   };
-  return html`<div class="fp3d-lines ${wide ? "fp3d-wide" : ""}" role="group" aria-label=${labels.label}>
+  return html`<div class="hs3d-lines ${wide ? "hs3d-wide" : ""}" role="group" aria-label=${labels.label}>
     ${labels.label}
     ${value.map(
-      (line, i) => html`<div class="fp3d-lines-row">
+      (line, i) => html`<div class="hs3d-lines-row">
         <span>${line}</span>
         <button type="button" title=${labels.remove} aria-label=${`${labels.remove}: ${line}`} ?disabled=${disabled} @click=${() => set(value.filter((_, j) => j !== i))}>✕</button>
       </div>`,
     )}
-    <div class="fp3d-lines-add">
+    <div class="hs3d-lines-add">
       <input
         type="text"
         maxlength="160"
@@ -38,7 +38,7 @@ export function linesField(value: string[], disabled: boolean, labels: LinesLabe
           add(e.target as HTMLInputElement);
         }}
       />
-      <button type="button" class="fp3d-btn" ?disabled=${disabled} @click=${(e: Event) => add((e.currentTarget as HTMLElement).previousElementSibling as HTMLInputElement | null)}>
+      <button type="button" class="hs3d-btn" ?disabled=${disabled} @click=${(e: Event) => add((e.currentTarget as HTMLElement).previousElementSibling as HTMLInputElement | null)}>
         ${labels.add}
       </button>
     </div>

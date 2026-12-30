@@ -79,21 +79,21 @@ export class Fp3dFunPacks extends LitElement {
         b.settings.pets = p;
       });
     const change = (id: string, patch: Partial<Pet>) => set((p) => (p.list = p.list.map((x) => (x.id === id ? { ...x, ...patch } : x))));
-    return html`<section class="fp3d-fun">
-      <p class="fp3d-sub">${this.t("fun_intro_settings")}</p>
+    return html`<section class="hs3d-fun">
+      <p class="hs3d-sub">${this.t("fun_intro_settings")}</p>
       ${shown.map((f) =>
         f === "fun_halloween"
           ? this.renderHalloween(unlocked.has(f))
           : f === "fun_winter"
           ? this.renderWinter(unlocked.has(f))
           : unlocked.has(f)
-          ? html`<div class="fp3d-ext-feature fp3d-ext-on">
+          ? html`<div class="hs3d-ext-feature hs3d-ext-on">
               <b>✓ ${this.t("fun_name_pets")}</b>
-              <span class="fp3d-sub">${this.t("fun_feature_pets")}</span>
+              <span class="hs3d-sub">${this.t("fun_feature_pets")}</span>
               ${this.isAdmin && this.building
-                ? html`<label class="fp3d-check"><input type="checkbox" .checked=${on} @change=${(e: Event) => set((p) => (p.on = (e.target as HTMLInputElement).checked))} /> ${this.t("pets_show")}</label>
+                ? html`<label class="hs3d-check"><input type="checkbox" .checked=${on} @change=${(e: Event) => set((p) => (p.on = (e.target as HTMLInputElement).checked))} /> ${this.t("pets_show")}</label>
                     ${list.map(
-                      (pet) => html`<div class="fp3d-pet-row">
+                      (pet) => html`<div class="hs3d-pet-row">
                         <select
                           aria-label=${this.t("pet_kind")}
                           @change=${(e: Event) => {
@@ -119,11 +119,11 @@ export class Fp3dFunPacks extends LitElement {
                               ${floors.map((fl, i) => html`<option value=${i === 0 ? "" : fl.id} ?selected=${(pet.floor_id ?? floors[0].id) === fl.id}>🏠 ${fl.name}</option>`)}
                             </select>`
                           : nothing}
-                        <button class="fp3d-btn" title=${this.t("delete")} @click=${() => set((p) => (p.list = p.list.filter((x) => x.id !== pet.id)))}>✕</button>
+                        <button class="hs3d-btn" title=${this.t("delete")} @click=${() => set((p) => (p.list = p.list.filter((x) => x.id !== pet.id)))}>✕</button>
                       </div>`,
                     )}
                     ${list.length < 8
-                      ? html`<button class="fp3d-btn" @click=${() =>
+                      ? html`<button class="hs3d-btn" @click=${() =>
                           set((p) => p.list.push({ id: `pet_${Date.now().toString(36)}`, kind: "cat", name: "", fur: PET_FURS_OF.cat[p.list.length % PET_FURS_OF.cat.length] }))}>+ ${this.t("pet_add")}</button>`
                       : nothing}`
                 : nothing}
@@ -139,13 +139,13 @@ export class Fp3dFunPacks extends LitElement {
    */
   private renderFunLocked(icon: string, name: string, feature: string) {
     const connected = !!this._connected;
-    return html`<div class="fp3d-ext-feature">
+    return html`<div class="hs3d-ext-feature">
       <b>${icon} ${name}</b>
-      <span class="fp3d-sub">${feature}</span>
+      <span class="hs3d-sub">${feature}</span>
       ${connected
-        ? html`<span class="fp3d-sub"><b>${this.t("fun_in_account")}</b></span>`
-        : html`<span class="fp3d-sub">${this.t("fun_register_steps")}</span>
-            <span class="fp3d-ext-links"><a class="fp3d-ext-link" href=${registerUrl(this.hass?.language)} target="_blank" rel="noopener">${this.t("fun_register")}</a></span>`}
+        ? html`<span class="hs3d-sub"><b>${this.t("fun_in_account")}</b></span>`
+        : html`<span class="hs3d-sub">${this.t("fun_register_steps")}</span>
+            <span class="hs3d-ext-links"><a class="hs3d-ext-link" href=${registerUrl(this.hass?.language)} target="_blank" rel="noopener">${this.t("fun_register")}</a></span>`}
     </div>`;
   }
 
@@ -156,7 +156,7 @@ export class Fp3dFunPacks extends LitElement {
     const w = this.building?.settings.winter ?? {};
     const set = (patch: NonNullable<Building["settings"]["winter"]>) => this.editPlan((b) => (b.settings.winter = { ...(b.settings.winter ?? {}), ...patch }));
     const check = (on: boolean, label: I18nKey, patch: (v: boolean) => NonNullable<Building["settings"]["winter"]>) =>
-      html`<label class="fp3d-check"><input type="checkbox" .checked=${on} @change=${(e: Event) => set(patch((e.target as HTMLInputElement).checked))} /> ${this.t(label)}</label>`;
+      html`<label class="hs3d-check"><input type="checkbox" .checked=${on} @change=${(e: Event) => set(patch((e.target as HTMLInputElement).checked))} /> ${this.t(label)}</label>`;
     // the switch the fairy lights shine with: any light, switch or helper
     const lights = this.hass
       ? Object.keys(this.hass.states)
@@ -164,15 +164,15 @@ export class Fp3dFunPacks extends LitElement {
           .sort()
           .map((id) => ({ id, label: entityName(this.hass!, id) }))
       : [];
-    return html`<div class="fp3d-ext-feature fp3d-ext-on">
+    return html`<div class="hs3d-ext-feature hs3d-ext-on">
       <b>✓ ❄️ ${this.t("fun_name_winter")}</b>
-      <span class="fp3d-sub">${this.t("fun_feature_winter")}</span>
+      <span class="hs3d-sub">${this.t("fun_feature_winter")}</span>
       ${this.isAdmin && this.building
         ? html`${check(w.roof_lights !== false, "winter_roof_lights", (v) => ({ roof_lights: v }))}
             ${w.roof_lights !== false
-              ? html`<label class="fp3d-field"
+              ? html`<label class="hs3d-field"
                     >${this.t("winter_roof_entity")}
-                    <fp3d-entity-picker
+                    <hs3d-entity-picker
                       .options=${lights}
                       .fixed=${[{ id: "none", label: this.t("winter_roof_auto") }]}
                       .value=${w.roof_entity ?? "none"}
@@ -181,25 +181,25 @@ export class Fp3dFunPacks extends LitElement {
                         e.stopPropagation();
                         set({ roof_entity: e.detail.value === "none" ? null : e.detail.value });
                       }}
-                    ></fp3d-entity-picker
+                    ></hs3d-entity-picker
                   ></label>
                   ${check(!!w.roof_color, "winter_roof_color", (v) => ({ roof_color: v }))}
                   ${check(w.roof_outline !== false, "winter_roof_outline", (v) => ({ roof_outline: v }))}`
               : nothing}
             ${check(w.snow !== false, "winter_snow", (v) => ({ snow: v }))} ${check(w.firework !== false, "winter_firework", (v) => ({ firework: v }))}`
         : nothing}
-      <span class="fp3d-sub">${this.t("winter_deco_hint")}</span>
+      <span class="hs3d-sub">${this.t("winter_deco_hint")}</span>
     </div>`;
   }
 
   private renderHalloween(unlocked: boolean) {
     const ghost = this.building?.settings.halloween?.ghost !== false;
     if (!unlocked) return this.renderFunLocked("🎃", this.t("fun_name_halloween"), this.t("fun_feature_halloween"));
-    return html`<div class="fp3d-ext-feature fp3d-ext-on">
+    return html`<div class="hs3d-ext-feature hs3d-ext-on">
       <b>✓ 🎃 ${this.t("fun_name_halloween")}</b>
-      <span class="fp3d-sub">${this.t("fun_feature_halloween")}</span>
+      <span class="hs3d-sub">${this.t("fun_feature_halloween")}</span>
       ${this.isAdmin && this.building
-        ? html`<label class="fp3d-check"
+        ? html`<label class="hs3d-check"
             ><input
               type="checkbox"
               .checked=${ghost}
@@ -208,7 +208,7 @@ export class Fp3dFunPacks extends LitElement {
             ${this.t("halloween_ghost")}</label
           >`
         : nothing}
-      <span class="fp3d-sub">${this.t("halloween_deco_hint")}</span>
+      <span class="hs3d-sub">${this.t("halloween_deco_hint")}</span>
     </div>`;
   }
 
@@ -220,58 +220,58 @@ export class Fp3dFunPacks extends LitElement {
       :host {
         display: block;
       }
-      .fp3d-fun {
+      .hs3d-fun {
         display: grid;
         gap: 10px;
       }
-      .fp3d-ext-feature {
+      .hs3d-ext-feature {
         display: grid;
         gap: 6px;
         align-content: start;
         padding: 12px;
-        border: 1px solid var(--fp3d-line);
+        border: 1px solid var(--hs3d-line);
         border-radius: 12px;
       }
-      .fp3d-ext-on {
-        border-color: var(--fp3d-accent);
+      .hs3d-ext-on {
+        border-color: var(--hs3d-accent);
       }
-      .fp3d-pet-row {
+      .hs3d-pet-row {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
         align-items: center;
         margin-top: 6px;
       }
-      .fp3d-pet-row select,
-      .fp3d-pet-row input[type="text"] {
+      .hs3d-pet-row select,
+      .hs3d-pet-row input[type="text"] {
         padding: 6px 10px;
         border-radius: 10px;
-        border: 1px solid var(--fp3d-line, rgba(120, 190, 255, 0.25));
+        border: 1px solid var(--hs3d-line, rgba(120, 190, 255, 0.25));
         background: rgba(4, 8, 18, 0.6);
         color: inherit;
         font: inherit;
       }
-      .fp3d-pet-row input[type="text"] {
+      .hs3d-pet-row input[type="text"] {
         flex: 1;
         min-width: 110px;
       }
-      .fp3d-ext-links {
+      .hs3d-ext-links {
         display: flex;
         flex-wrap: wrap;
         gap: 12px;
         align-items: center;
       }
-      .fp3d-ext-link {
-        color: var(--fp3d-accent);
+      .hs3d-ext-link {
+        color: var(--hs3d-accent);
         font-weight: 600;
         font-size: 13px;
       }
-      .fp3d-sub {
-        color: var(--fp3d-soft);
+      .hs3d-sub {
+        color: var(--hs3d-soft);
         font-size: 13px;
       }
     `,
   ];
 }
 
-if (!customElements.get("fp3d-fun-packs")) customElements.define("fp3d-fun-packs", Fp3dFunPacks);
+if (!customElements.get("hs3d-fun-packs")) customElements.define("hs3d-fun-packs", Fp3dFunPacks);

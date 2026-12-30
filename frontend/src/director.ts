@@ -39,7 +39,7 @@ export const STOP_MS = 3 * 60_000;
 const DEAD = new Set(["unavailable", "unknown", ""]);
 
 /** The device's local switch (a panel on a wall tablet; the card has its option `director`). */
-const LOCAL_KEY = "neonplan3d.director";
+const LOCAL_KEY = "homestudio.director";
 
 export function directorOnHere(): boolean {
   try {
