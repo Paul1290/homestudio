@@ -22,8 +22,7 @@ export function createThermalController(viewer, lib) {
   const update=(nextStates,nextMode)=>{
     states=nextStates;
     if(mode!==nextMode){
-      mode=nextMode;viewer.thermalMode=mode;
-      for(const floor of viewer.floors){floor.appliedO=-1;viewer.applyFloor(floor);}
+      mode=nextMode;viewer.setThermalMode(mode);
     }
     for(const layer of layers.values())layer.update(states,mode);
     viewer.invalidate();

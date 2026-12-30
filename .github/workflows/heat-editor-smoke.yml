@@ -10,6 +10,13 @@ on:
       - frontend/sync-dashboard-support.mjs
       - frontend/test-overview.mjs
       - frontend/test-staged-dashboard.mjs
+      - frontend/test-staged-thermal-editor.mjs
+      - frontend/src/components/local-thermal-editor.*
+      - frontend/src/components/floor-heating-editor.*
+      - frontend/src/floor-heating*
+      - frontend/src/load-floor-heating.ts
+      - frontend/src/card.ts
+      - frontend/src/components/editor.ts
       - frontend/src/load-dashboard.ts
       - frontend/src/dashboard-entry.js
       - frontend/src/site-thermal-geometry.ts
@@ -45,5 +52,11 @@ jobs:
         working-directory: frontend
       - run: node test-overview.mjs
         working-directory: frontend
-      - run: npm run build && node test-staged-dashboard.mjs
+      - run: npm run build && node test-staged-dashboard.mjs && node test-staged-thermal-editor.mjs
+        working-directory: frontend
+      - run: HOMESTUDIO_TEST_STAGED=1 node test-heat-editor.mjs
+        working-directory: frontend
+      - run: HOMESTUDIO_TEST_STAGED=1 node test-dashboard-layout.mjs
+        working-directory: frontend
+      - run: HOMESTUDIO_TEST_STAGED=1 node test-overview.mjs
         working-directory: frontend

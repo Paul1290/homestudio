@@ -112,13 +112,29 @@ branch is not published to HACS until the remaining gates pass.
   separate on-demand module (24.6 KiB), with the shared catalogue and
   geometry. It checks the main plan's revision and lock before writing and
   preserves unrelated plan settings. The editor does not load on dashboard
-  startup. The local in-building heat editor has not yet been ported.
+  startup.
+- The in-building heat editor now uses the same maintained catalogue, paths
+  and information-card form, with an isolated 2D editing mode and 3D focus
+  preview. Its pipe route points and storage objects can be moved with a
+  transient preview, committed once on release, undone or cancelled without
+  affecting the ordinary floor plan. The staged Chromium test verifies
+  navigation, point insertion/removal, storage info cards and keyboard safety.
+- Underfloor heating again supports spiral and meander circuits, per-circuit
+  entities, individual spacing and 2D plan previews. Geometry is cached for
+  unchanged rooms, and the on-demand 3D rendering module is 17.5 KiB. Tests
+  check rectangular and L-shaped rooms, live heating state and editor controls.
+- Corrected an undefined texture-filter reference in the 3D thermal information
+  cards and retained the selected building when changing overview display
+  settings. The staged dashboard test exercises the actual rebuilt runtime.
+- The final source build, chunk integrity checks, size budgets and all 787
+  frontend unit tests passed. Main: 802.4 KiB; 3D: 939.7 KiB; editor: 1096.5 KiB.
 
 ## Still outstanding
 
-- Migrate the remaining in-building thermal editor and historical 3D/editor
-  features, including the dashboard's heat-specific controls. Verify the
-  staged candidate against the entire existing browser regression suite.
+- Restore direct 3D thermal object selection and the detail/control panel,
+  including read-only and replay safeguards. Audit remaining historic 3D/editor
+  behavior and verify the staged candidate against the entire browser regression
+  suite, including color persistence and orientation/navigation.
 - Prove the full rebuilt main/editor/viewer bundles can replace the committed
   bundles using the browser and Home Assistant integration tests. **Do not
   publish a HACS release before this succeeds.**

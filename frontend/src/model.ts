@@ -1,3 +1,4 @@
+import type { RoomHeating, HeatingDefaults } from "./floor-heating-model.ts";
 import type { ThermalFloor,SiteThermalPipe,ResolvedSiteThermalPipe } from "./thermal-model.ts";
 // Data model shared by editor, 3D view and backend (see custom_components/homestudio/schema.py).
 // Units are metres; x grows to the right, z grows downwards (as in the 2D editor).
@@ -20,6 +21,7 @@ export interface RoomClimate {
 export type WallHeight = number | null | (number | null)[];
 
 export interface Room {
+  heating?: RoomHeating|null;
   /** An outdoor area acting as a room (made by outdoorZones, never stored among the rooms). */
   outdoor?: boolean;
   /** Room temperature, humidity and CO2: chosen sensors instead of the automatic pick. */
@@ -755,6 +757,7 @@ export const PET_FURS_OF: Record<Pet["kind"], readonly string[]> = {
 export const DOG_BREEDS = ["dachshund", "pug", "terrier", "labrador", "shepherd"] as const;
 
 export interface BuildingSettings extends StylePlan {
+  homestudio_heating?: HeatingDefaults;
   homestudio_site_thermal?: SiteThermalPipe[];
   /** The outside of the house in the homely styles ("#rrggbb", null = like the walls). */
   facade_color?: string | null;

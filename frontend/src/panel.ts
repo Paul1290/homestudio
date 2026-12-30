@@ -51,7 +51,7 @@ import type { FloorStack, Quality, WallMode } from "./viewer/viewer3d.ts";
 /** The corners of the clock, as arrows in the view menu (the full name is the button's title). */
 const CLOCK_ARROW: Record<Exclude<ClockPos, "off">, string> = { tl: "↖", tr: "↗", bl: "↙", br: "↘" };
 
-type Mode = "view" | "editor" | "extensions" | "dashboard" | "heat";
+type Mode = "view" | "editor" | "extensions" | "dashboard" | "heat" | "heat-building";
 
 /** View preferences belong to the device (a wall tablet wants other settings than a desktop). */
 const prefs = {
@@ -359,7 +359,7 @@ export class Floorplan3dPanel extends LitElement {
     this._mode = mode;
     if (mode === "extensions") this.printOpened();
     if (mode === "heat") this.beginHeatEditor();
-    else if (mode !== "dashboard") countView(mode);
+    else if (mode !== "dashboard") countView(mode === "heat-building" ? "editor" : mode);
   }
 
   private beginHeatEditor = (): void => {
@@ -400,8 +400,8 @@ export class Floorplan3dPanel extends LitElement {
   };
 
   private openHeatingBuilding = (plan: string): void => {
-    this.setMode("editor");
-    if (this._mode === "editor") this.pickPlan(plan);
+    this.setMode("heat-building");
+    if (this._mode === "heat-building") this.pickPlan(plan);
   };
 
   private renderHeatEditor() {
@@ -939,7 +939,7 @@ export class Floorplan3dPanel extends LitElement {
             ? html`<div class="hs3d-seg" role="tablist">
                 <button role="tab" aria-pressed=${this._mode === "view"} @click=${() => this.setMode("view")}>${this.t("view")}</button>
                 <button role="tab" aria-pressed=${this._mode === "editor"} @click=${() => this.setMode("editor")}>${this.t("editor")}</button>
-                <button role="tab" aria-pressed=${this._mode === "heat"} @click=${() => this.setMode("heat")}>Wärme</button>
+                <button role="tab" aria-pressed=${this._mode === "heat" || this._mode === "heat-building"} @click=${() => this.setMode("heat")}>Wärme</button>
                 <button role="tab" aria-pressed=${this._mode === "dashboard"} @click=${() => this.setMode("dashboard")}>Dashboard</button>
                 <button role="tab" class="hs3d-tab-ext" aria-pressed=${this._mode === "extensions"} @click=${() => this.setMode("extensions")}>
                   ✦ ${this.t("ext_tab")}${this._readyPacks
@@ -1158,7 +1158,7 @@ export class Floorplan3dPanel extends LitElement {
               </div>
               </div>`
             : nothing}
-          ${this._mode === "editor" && saveState !== "idle"
+          ${(this._mode === "editor" || this._mode === "heat-building") && saveState !== "idle"
             ? html`<span class="hs3d-save hs3d-save-${saveState}">${this.t(saveState === "saving" ? "saving" : saveState === "saved" ? "saved" : "save_error")}</span>`
             : nothing}
           <span class="hs3d-version" title=${this.t("version_hint", { backend: this.data.backendVersion ?? "?" })}>v${this.data.frontendVersion}</span>
@@ -1167,8 +1167,8 @@ export class Floorplan3dPanel extends LitElement {
         ${this.data.error && !b ? html`<p class="hs3d-message">${this.t("load_error")}: ${this.data.error}</p>` : nothing}
         ${!b && !this.data.error ? html`<p class="hs3d-message">${this.t("loading")}</p>` : nothing}
         ${this._mode === "dashboard" && this.isAdmin ? html`<homestudio-dashboard-editor .hass=${this.hass} .editing=${true}></homestudio-dashboard-editor>` : this._mode === "heat" && this.isAdmin ? this.renderHeatEditor() : b
-          ? this._mode === "editor" && this.isAdmin
-            ? this.renderEditor(b)
+          ? (this._mode === "editor" || this._mode === "heat-building") && this.isAdmin
+            ? this.renderEditor(b, this._mode === "heat-building")
             : this._mode === "extensions" && this.isAdmin
               ? this.renderExtensions()
               : this.renderView(this._site ? (this.siteBuilding() ?? b) : b)
@@ -1281,7 +1281,7 @@ export class Floorplan3dPanel extends LitElement {
     ></hs3d-extensions>`;
   }
 
-  private renderEditor(b: Building) {
+  private renderEditor(b: Building, heatStudio = false) {
     if (!this._editorReady) {
       loadEditor().then(
         () => (this._editorReady = true),
@@ -1291,6 +1291,7 @@ export class Floorplan3dPanel extends LitElement {
     }
     return html`<hs3d-editor
       class="hs3d-body"
+      .heatStudio=${heatStudio}
       .hass=${this.hass}
       .building=${b}
       .planId=${this.data.planId}

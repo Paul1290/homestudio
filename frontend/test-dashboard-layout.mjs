@@ -8,7 +8,8 @@ import puppeteer from "puppeteer-core";
 const root = resolve(import.meta.dirname, "..");
 const server = createServer((req, res) => {
   try {
-    const p = resolve(root, "." + new URL(req.url, "http://localhost").pathname);
+    const path=new URL(req.url,"http://localhost").pathname,prefix="/custom_components/homestudio/frontend/";
+    const p=process.env.HOMESTUDIO_TEST_STAGED&&path.startsWith(prefix)?resolve(root,"frontend/.build/frontend",path.slice(prefix.length)):resolve(root,"."+path);
     if (!p.startsWith(root + "/")) return res.writeHead(403).end();
     if (p.includes("/private/packs/")) return res.writeHead(200, {"content-type":"application/json"})
       .end(p.endsWith("starter.json") ? '{"id":"test.empty","items":[],"name":"Empty"}' : "[]");
@@ -32,6 +33,13 @@ try {
   page.on("pageerror", error => { errors.push(String(error)); console.error(error); });
   await page.goto("http://127.0.0.1:" + server.address().port + "/preview/index.html?plans",{waitUntil:"domcontentloaded"});
   await page.waitForFunction(()=>window.testHass && customElements.get("homestudio-dashboard-editor"),{timeout:20000});
+  await page.evaluate(async staged=>{
+    window.dashboardTag=kind=>(staged?"hs3d":"homestudio")+"-dashboard-"+kind;
+    if(staged){
+      const loader=document.createElement("homestudio-dashboard-panel");loader.hass=testHass;
+      document.body.append(loader);await customElements.whenDefined("hs3d-dashboard-panel");loader.remove();
+    }
+  },!!process.env.HOMESTUDIO_TEST_STAGED);
   await page.evaluate(()=>{
     const source = window.testHass;
     window.savedLayout = {
@@ -68,7 +76,7 @@ try {
     document.addEventListener("hass-more-info",e=>infoEvents.push(e.detail.entityId));
     document.body.replaceChildren();
     document.body.style.cssText="margin:0;width:100%;height:100vh";
-    window.ed=document.createElement("homestudio-dashboard-editor");
+    window.ed=document.createElement(dashboardTag("editor"));
     ed.editing=true;ed.hass=mockHass;document.body.append(ed);
   });
   await page.waitForFunction(()=>ed.page && ed.shadowRoot.querySelector(".display-frame")?.clientWidth===1280);
@@ -174,7 +182,7 @@ try {
   assert.equal(await page.evaluate(()=>savedLayout.pages[0].presentation),"free");
   assert.equal(await page.evaluate(()=>savedLayout.navigation.position),"left");
   await page.evaluate(()=>{
-    ed.remove(); window.ed=document.createElement("homestudio-dashboard-panel");
+    ed.remove(); window.ed=document.createElement(dashboardTag("panel"));
     ed.hass=mockHass;document.body.append(ed);
   });
   await page.waitForFunction(()=>ed.page && ed.shadowRoot.querySelector(".dashboard-nav"));
@@ -184,7 +192,7 @@ try {
   assert.equal(await page.evaluate(()=>ed.page.id),"heat");
   // New pages get a purposeful starter, without altering existing pages/styles.
   await page.evaluate(()=>{
-    ed.remove(); window.ed=document.createElement("homestudio-dashboard-editor");
+    ed.remove(); window.ed=document.createElement(dashboardTag("editor"));
     ed.editing=true; ed.hass=mockHass; document.body.append(ed);
   });
   await page.waitForFunction(()=>ed.page && ed.shadowRoot.querySelector(".toolbar"));

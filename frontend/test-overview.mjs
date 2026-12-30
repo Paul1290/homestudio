@@ -6,7 +6,8 @@ import puppeteer from "puppeteer-core";
 const root = resolve(import.meta.dirname, "..");
 const server = createServer((req, res) => {
   try {
-    const p = resolve(root, "." + new URL(req.url, "http://localhost").pathname);
+    const path=new URL(req.url,"http://localhost").pathname,prefix="/custom_components/homestudio/frontend/";
+    const p=process.env.HOMESTUDIO_TEST_STAGED&&path.startsWith(prefix)?resolve(root,"frontend/.build/frontend",path.slice(prefix.length)):resolve(root,"."+path);
     if (!p.startsWith(root + "/")) return res.writeHead(403).end();
     if (p.includes("/private/packs/"))
       return res
@@ -57,6 +58,13 @@ try {
   });
 
   await page.waitForFunction(() => window.testHass, { timeout: 12000 });
+  await page.evaluate(async staged=>{
+    window.dashboardTag=kind=>(staged?"hs3d":"homestudio")+"-dashboard-"+kind;
+    if(staged){
+      const loader=document.createElement("homestudio-dashboard-panel");loader.hass=testHass;
+      document.body.append(loader);await customElements.whenDefined("hs3d-dashboard-panel");loader.remove();
+    }
+  },!!process.env.HOMESTUDIO_TEST_STAGED);
   await page.evaluate(() => {
     const orig = testHass;
     orig.states["weather.zuhause"].attributes.temperature = 7;
@@ -92,7 +100,7 @@ try {
     };
     document.body.replaceChildren();
     document.body.style.cssText = "margin:0;width:100%;height:100vh;background:#101827";
-    window.db = document.createElement("homestudio-dashboard-panel");
+    window.db = document.createElement(dashboardTag("panel"));
     window.over = () => db.shadowRoot?.querySelector("homestudio-overview");
     window.rootOv = () => over()?.shadowRoot;
     window.calls = [];
@@ -184,11 +192,11 @@ try {
   console.log("Overview loaded");
   await click('.result[data-kind="building"]', "Gartenhaus");
   await selected("building");
-  assert.ok(
-    await page.evaluate(
-      () => over().card.hsPlan === "pgarten" && over().viewer.building === over().card.watch.others.get("pgarten"),
-    ),
-  );
+  try {await page.waitForFunction(
+    () => over().card.hsPlan === "pgarten" && over().viewer.building === over().card.watch.others.get("pgarten"), {timeout:12000}
+  );} catch(error){
+    console.log("Building selection diagnostic",await page.evaluate(()=>{const o=over(),c=o.card,v=o.viewer;return {plan:c.hsPlan,config:c._config.plan,studio:c._config.studio_overview,roomsLocked:c.roomsLocked,other:[...c.watch.others.keys()],shown:c.hsShownPlan()?.floors.map(f=>f.id),rendered:v.building?.floors.map(f=>f.id),view:c.view3d()?.building?.floors.map(f=>f.id),sameView:v===c.view3d()?.viewer,sameShown:v.building===c.hsShownPlan(),sameData:c.hsShownPlan()===c.watch.others.get("pgarten")}}));throw error;
+  }
   await shot("building");
   console.log("Building selected");
   await search("speicher oben");
@@ -344,7 +352,7 @@ try {
   await page.evaluate(async () => {
     const before = structuredClone(db._layout),
       original = db.hass;
-    const ed = document.createElement("homestudio-dashboard-editor");
+    const ed = document.createElement(dashboardTag("editor"));
     window.ed = ed;
     ed.editing = true;
     ed.style.height = "100vh";

@@ -401,7 +401,7 @@ class ThermalLayer {
     const known = o.map((v, i) => ({ v, i })).filter((p) => p.v !== null && Number.isFinite(p.v));
     const tempAt = (x) => {
       if (!known.length) return null;
-      const lo2 = known.filter((p) => p.i <= x).at(-1) ?? known[0], hi = known.find((p) => p.i >= x) ?? known.at(-1);
+      const lower=known.filter((p)=>p.i<=x),lo2=lower[lower.length-1]??known[0],hi=known.find((p)=>p.i>=x)??known[known.length-1];
       return lo2.i === hi.i ? lo2.v : lo2.v + (hi.v - lo2.v) * (x - lo2.i) / (hi.i - lo2.i);
     };
     for (let r = 0; r < n.count; r++) {
@@ -454,8 +454,7 @@ class ThermalLayer {
     canvas.height = 256;
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
-    texture.minFilter = mo;
-    texture.magFilter = je;
+    // CanvasTexture defaults to linear magnification and trilinear mipmaps.
     texture.generateMipmaps = true;
     const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, opacity: 1 }));
     const layout = hsInfoLayout(record.tank.infoCard);

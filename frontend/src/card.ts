@@ -358,6 +358,9 @@ export class Floorplan3dCard extends LitElement {
 
   setConfig(config: CardConfig): void {
     if (config.height !== undefined && !(config.height > 100)) throw new Error("height must be a number of pixels above 100");
+    // Overview widgets reconfigure visual options (roof, heat, dimensions) during navigation.
+    // On the same property these must preserve the temporary building/room selection.
+    const previous = this._config?.studio_overview && config.studio_overview && config.plan === this.yamlPlan ? this._config : undefined;
     this.yaml = config;
     // the floor plan comes first: the template is looked up in it
     if (config.plan !== this.yamlPlan) {
@@ -370,7 +373,7 @@ export class Floorplan3dCard extends LitElement {
       void this.data.switchPlan(config.plan === "site" ? MAIN_PLAN : (config.plan ?? null));
     }
     this.appliedTemplate = this.templateKey();
-    this.applyConfig(effectiveConfig(config, this.data.building));
+    this.applyConfig(effectiveConfig(config, this.data.building), previous);
   }
 
   /** The named template as it is in the plan now ("" without one). */

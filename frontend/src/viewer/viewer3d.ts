@@ -3797,6 +3797,13 @@ export class FloorplanViewer {
   }
 
   /** Move a floor group to its current offset and fade its materials. */
+  setThermalMode(mode: "normal"|"focus"|"off"): void {
+    if(this.thermalMode===mode)return;
+    this.thermalMode=mode;
+    for(const floor of this.floors){floor.appliedO=-1;this.applyFloor(floor);}
+    this.invalidate();
+  }
+
   private applyFloor(fv: FloorView): void {
     fv.group.position.y = fv.floor.elevation + fv.y;
     fv.group.visible = fv.o > 0.02;

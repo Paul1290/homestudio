@@ -33,7 +33,8 @@ try {
     ]};
     window.hass={...original,user:{...original.user,is_admin:true},states:{...original.states,
       "sensor.test_tank":{entity_id:"sensor.test_tank",state:"62",attributes:{unit_of_measurement:"°C"}},
-      "switch.test_pump":{entity_id:"switch.test_pump",state:"on",attributes:{}}
+      "switch.test_pump":{entity_id:"switch.test_pump",state:"on",attributes:{}},
+      "sensor.test_return":{entity_id:"sensor.test_return",state:"48",attributes:{unit_of_measurement:"°C"}}
     },callWS:async msg=>{
       if(msg.type==="homestudio/dashboard/get")return {revision:1,layout};
       if(msg.type==="homestudio/building/save"){
@@ -43,7 +44,8 @@ try {
       const result=await original.callWS(msg);
       if(msg.type==="homestudio/building/get"&&result?.building){
         const b=structuredClone(result.building),floor=b.floors[0],point=floor.rooms[0].points[0];
-        floor.thermal={tanks:[{id:"test_tank",name:"Test-Pufferspeicher",x:point[0]+1,y:0,z:point[1]+1,diameter:1,height:2,top:"sensor.test_tank",middle:"",bottom:"",ports:[{id:"supply",name:"Vorlauf",role:"supply",angle:90,height:80}]}],
+        floor.rooms[0].heating={mode:"loops",entity:"switch.test_pump",spacing:.18,width:.025,color:"#ff782e",brightness:.9,direction:"horizontal",pattern:"spiral",circuitCount:1};
+        floor.thermal={tanks:[{id:"test_tank",name:"Test-Pufferspeicher",x:point[0]+1,y:0,z:point[1]+1,diameter:1,height:2,top:"sensor.test_tank",middle:"",bottom:"",infoCard:{enabled:true,supply:"sensor.test_tank",return:"sensor.test_return",showSupply:true,showReturn:true,showDelta:true,status:"switch.test_pump",showStatus:true},ports:[{id:"supply",name:"Vorlauf",role:"supply",angle:90,height:80}]}],
           pipes:[{id:"test_pipe",name:"Vorlauf",role:"supply",diameter:.05,entity:"switch.test_pump",points:[{x:point[0]+1,y:1,z:point[1]+1},{x:point[0]+3,y:1,z:point[1]+1}]}]};
         return {...result,building:b};
       }
@@ -72,9 +74,11 @@ try {
   await page.waitForFunction(()=>{
     const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
     const layers=viewer.thermalHooks?.layers;
-    return layers?.size&&[...layers.values()].some(l=>l.tanks[0]?.target[2]===62&&l.flows.length>0);
+    return layers?.size&&[...layers.values()].some(l=>l.tanks[0]?.target[2]===62&&l.tanks[0]?.info?.valid&&l.tanks[0]?.info?.key&&l.flows.length>0);
   },{timeout:30000});
   assert.equal(requested.filter(u=>u.includes("/homestudio-thermal.js?")).length,1);
+  await page.waitForFunction(()=>runtime().shadowRoot.querySelector("homestudio-overview").viewer.patches.some(p=>p.glow&&p.y===.025),{timeout:30000});
+  assert.equal(requested.filter(u=>u.includes("/homestudio-floor-heating.js?")).length,1);
   const thermal=await page.evaluate(()=>{
     const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
     const layer=[...viewer.thermalHooks.layers.values()][0];

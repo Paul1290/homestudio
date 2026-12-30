@@ -1,5 +1,6 @@
 // Lit wrapper around the lazily loaded 3D viewer.
 
+import { heatingEntities, loadFloorHeating } from "../load-floor-heating.ts";
 import { css, html, LitElement, nothing, svg, type PropertyValues } from "lit";
 import { animatedPower, configuredAction, ventilationFlows, type DeviceActions } from "../studio-controls.ts";
 import { linesField } from "./lines-field.ts";
@@ -499,6 +500,8 @@ export class Fp3dView3d extends LitElement {
   declare weatherEntityId: string | null;
   declare thermalMode: ThermalMode;
   private thermalPending = new WeakSet<FloorplanViewer>();
+  private floorHeating: Awaited<ReturnType<typeof loadFloorHeating>> | null = null;
+  private floorHeatingPending=false;
   declare studioWeather: boolean;
   declare studioTransparent: boolean;
   declare studioStartFloor: string | null;
@@ -1325,6 +1328,7 @@ export class Fp3dView3d extends LitElement {
    * the building or the entity registry changes.
    */
   private syncThermal(v: FloorplanViewer, b: Building, states: HomeAssistant["states"]): void {
+    v.setThermalMode(this.thermalMode);
     if(v.thermalHooks){v.thermalHooks.update(states,this.thermalMode);return;}
     if(!hasThermal(b)||this.thermalMode==="off"||this.thermalPending.has(v))return;
     this.thermalPending.add(v);
@@ -1357,7 +1361,7 @@ export class Fp3dView3d extends LitElement {
         warnings: this.alertSrc ? alertEntities(this.alertSrc) : [],
         weatherEntityId: this.weatherEntityId,
       });
-      this.watched = [...new Set([...this.watched,...thermalEntities(b)])];
+      this.watched = [...new Set([...this.watched,...thermalEntities(b),...heatingEntities(b)])];
       if (anyModule()) this.watched = [...new Set([...this.watched, ...moduleWatched(this.sceneHost(hass, b))])];
       // the helper that picks the style: its change alone redraws the house (#1170)
       const styleHelper = this.styleEntity || b.settings.style_entity;
@@ -1855,7 +1859,13 @@ export class Fp3dView3d extends LitElement {
     v.setFlows(this.dimmed ? energyFlows : [...energyFlows, ...pool.flows, ...lineFlows(lines), ...(b.energy.ventilation_flows ? ventilationFlows(b.floors, hass.states, this.roomId) : [])]);
     v.setPipes(pool.tubes);
     this.syncThermal(v,b,hass.states);
+    if(!this.floorHeating&&!this.floorHeatingPending&&this.thermalMode!=="off"&&heatingEntities(b).length){
+      this.floorHeatingPending=true;
+      void loadFloorHeating().then(module=>{this.floorHeating=module;if(this.isConnected)this.syncDevices(true);})
+        .catch(error=>console.error("HomeStudio: Heizkreise konnten nicht geladen werden",error)).finally(()=>this.floorHeatingPending=false);
+    }
     v.setPatches([
+      ...(this.floorHeating?.heatingPatches(b,hass.states,this.thermalMode,this.dimmed)??[]),
       ...this.scene.filter((p): p is Extract<ScenePiece, { kind: "patch" }> => p.kind === "patch").map((p) => ({ floorId: p.floorId, points: p.points, y: p.y, color: p.color, opacity: this.dimmed ? p.opacity * 0.4 : p.opacity, ...(p.glow ? { glow: true } : {}) })),
       ...lawnSnow(b, snow),
     ]);

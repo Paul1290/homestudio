@@ -7,6 +7,9 @@ import "../i18n-editor.ts";
 import { SIGN_DEFAULT } from "../neon-sign.ts";
 import { isStyleChoice, styleOptions } from "../style-select.ts";
 import { allStyles, newStyleId, setCustomStyles, styleById, type CustomStyle, type StyleDef } from "../looks.ts";
+import { floorHeatingEditorMethods } from "./floor-heating-editor.js";
+import { localThermalMethods } from "./local-thermal-editor.js";
+import type { ThermalFloor } from "../thermal-model.ts";
 import { css, html, LitElement, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import { linesField } from "./lines-field.ts";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
@@ -389,6 +392,7 @@ const onVeil = (e: Event): boolean => e.target === e.currentTarget && (pressedOn
 
 export class Fp3dEditor extends LitElement {
   static properties = {
+    _heatingOverlay:{state:true}, heatStudio: {type:Boolean}, _thermalAction:{state:true}, _thermalKind:{state:true}, _thermalSelected:{state:true}, _thermalDraft:{state:true}, _thermalEnd:{state:true}, _thermalPortOptions:{state:true}, _thermalRole:{state:true},
     _shiftX: { state: true },
     _shiftAll: { state: true },
     _bgEdit: { state: true },
@@ -778,8 +782,29 @@ export class Fp3dEditor extends LitElement {
   private resizeObserver?: ResizeObserver;
   private loadingImages = new Set<string>();
 
+  private declare _heatingOverlay:boolean;
+  declare renderHeatingOverlay:(floor:Floor)=>TemplateResult;
+  declare renderHomeStudioHeating:(room:Room)=>TemplateResult;
+  declare heatStudio: boolean;
+  private declare _thermalAction: string;
+  private declare _thermalKind: string;
+  private declare _thermalSelected: string;
+  private declare _thermalDraft: unknown[];
+  private declare _thermalEnd: unknown;
+  private declare _thermalPortOptions: string[];
+  private declare _thermalRole: string;
+  private thermalDrag: {pointer:number; floor:string; id:string; index:number|null; start:Vec2; at:Vec2; origin:Vec2; moved:boolean} | null = null;
+  declare thermalChange: (change:(thermal:ThermalFloor)=>void)=>void;
+  declare thermalClick: (world:Vec2,target:Element)=>void;
+  declare renderThermalPlan: (floor:Floor)=>TemplateResult;
+  declare renderThermalEditor: (floor:Floor)=>TemplateResult;
+
   constructor() {
     super();
+    this._heatingOverlay=false;try{this._heatingOverlay=localStorage.getItem("homestudio.heatingOverlay")==="1";}catch{}
+    this.heatStudio=false; this._thermalAction="select"; this._thermalKind="storage";
+    this._thermalSelected=""; this._thermalDraft=[]; this._thermalEnd=null;
+    this._thermalPortOptions=[]; this._thermalRole="supply";
     this.narrow = false;
     this._floorId = null;
     this._roomId = null;
@@ -958,6 +983,14 @@ export class Fp3dEditor extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues): void {
+    if (changed.has("heatStudio") || changed.has("_floorId") || changed.has("planId")) {
+      this._thermalAction="select"; this._thermalSelected=""; this._thermalDraft=[]; this._thermalEnd=null;
+      this._thermalPortOptions=[]; this.thermalDrag=null;
+      if(changed.has("heatStudio") && this.heatStudio){
+        this._tool="select"; this._sideOpen=true; this._sideMin=false;
+        this._wallPick=false; this._ctx=null; this._draft=[]; this.selectItem("room",null);
+      }
+    }
     // this bundle keeps its own pack registry – and its own language table, so it fetches the language itself
     if (changed.has("packs")) setPacks(this.packs ?? []);
     // the modules of the packs (Pool Pro's fields and pipe rules, the voice sentences) are loaded here too: an
@@ -984,6 +1017,7 @@ export class Fp3dEditor extends LitElement {
       this.fitted = false;
     }
     if (changed.has("building") && this.building !== this._doc) {
+      this.thermalDrag=null;
       this._doc = this.building;
       this._doc3d = this.building;
       // the first plan: the floor chosen in the house settings (D418), else the first of the list
@@ -1096,7 +1130,7 @@ export class Fp3dEditor extends LitElement {
 
   /** Bar under the 3D pane: turn or delete the selected item or device (as when furnishing in the panel). */
   private render3dBar() {
-    if (!this.isAdmin) return nothing;
+    if (!this.isAdmin || this.heatStudio) return nothing;
     const f = this.furnitureItem;
     const d = this.device;
     if (f) {
@@ -1303,6 +1337,7 @@ export class Fp3dEditor extends LitElement {
         .pivotMark=${true}
         .hass=${this.hass}
         .building=${this._doc3d}
+        .thermalMode=${this.heatStudio?"focus":"normal"}
         .floorId=${this.houseTool ? null : this._floorId}
         .roomId=${null}
         .wallMode=${this.houseTool ? "auto" : this._wall3d}
@@ -1319,7 +1354,7 @@ export class Fp3dEditor extends LitElement {
         .showEnergy=${false}
         .holograms=${this._tool === "energy" ? true : null}
         .flows=${false}
-        ?furnish=${this.isAdmin}
+        ?furnish=${this.isAdmin && !this.heatStudio}
         .surfaceGrab=${this.isAdmin && this.houseTool ? this.surfaceGrabber : null}
         .furnishTypes=${this._tool === "energy" ? ENERGY_DEVICES : this._tool === "roof" ? [] : null}
         .selectedFurniture=${this._furnitureId}
@@ -1332,21 +1367,24 @@ export class Fp3dEditor extends LitElement {
         .alerts=${false}
         .scenes=${false}
         @furniture-select=${(e: CustomEvent<{ id: string | null }>) => {
+          if(this.heatStudio)return;
           if (e.detail.id) this.selectFrom3d("furniture", e.detail.id);
           else if (this._furnitureId) this.selectFrom3d("furniture", null);
         }}
         @furniture-move=${this.onFurnitureMoved3d}
         @device-select=${(e: CustomEvent<{ id: string | null }>) => {
+          if(this.heatStudio)return;
           if (e.detail.id) this.selectFrom3d("device", e.detail.id);
           else if (this._deviceId) this.selectFrom3d("device", null);
         }}
         @device-move=${this.onDeviceMoved3d}
         @floor-tap=${(e: CustomEvent<{ floorId: string | null }>) => {
           if (e.detail.floorId) this._floorId = e.detail.floorId;
-          this._sideOpen = false;
+          if(!this.heatStudio)this._sideOpen = false;
         }}
         @room-tap=${(e: CustomEvent<{ floorId: string; roomId: string | null }>) => {
           if (e.detail.floorId) this._floorId = e.detail.floorId;
+          if(this.heatStudio)return;
           if (e.detail.roomId) this.selectFrom3d("room", e.detail.roomId);
           else this._sideOpen = false;
         }}
@@ -1628,7 +1666,7 @@ export class Fp3dEditor extends LitElement {
     this.guardFixed(this.localPoint(e));
     clearTimeout(this.pressTimer);
     this.pressStart = null;
-    if (e.pointerType === "touch" && (this._tool === "select" || this._tool === "furniture")) {
+    if (!this.heatStudio && e.pointerType === "touch" && (this._tool === "select" || this._tool === "furniture")) {
       const at = this.localPoint(e);
       const target = e.target as Element;
       this.pressStart = at;
@@ -1667,6 +1705,7 @@ export class Fp3dEditor extends LitElement {
     const local = this.localPoint(e);
     this.pointers.set(e.pointerId, local);
     if (this.pointers.size === 2) {
+      this.thermalDrag=null;
       // second finger: cancel the current gesture and pinch instead
       if (this.drag && EDIT_DRAGS.has(this.drag.kind) && "moved" in this.drag && this.drag.moved && "base" in this.drag) this.restoreLive(this.drag.base);
       this.drag = null;
@@ -1683,6 +1722,22 @@ export class Fp3dEditor extends LitElement {
     }
     const world = this.toWorld(...local);
     const target = e.target as Element;
+    if(this.heatStudio){
+      if(!this.isAdmin||this._doc.settings.lock_plan)return;
+      const id=target.closest("[data-thermal-id]")?.getAttribute("data-thermal-id")??"";
+      const index=target.closest("[data-thermal-waypoint]")?.getAttribute("data-thermal-waypoint");
+      if(this._thermalAction==="select"&&id){
+        const tank=this.floor.thermal?.tanks.find(t=>t.id===id);
+        const pipe=this.floor.thermal?.pipes.find(p=>p.id===id);
+        const n=index==null?null:Number(index);
+        const point=tank??(n==null?undefined:pipe?.points[n]);
+        if(point){
+          this._thermalSelected=id;
+          this.thermalDrag={pointer:e.pointerId,floor:this.floor.id,id,index:tank?null:n,start:world,at:world,origin:[point.x,point.z],moved:false};return;
+        }
+      }
+      this.thermalClick(world,target);return;
+    }
     if (this._wallPick) {
       this.pickWall(world);
       return;
@@ -2115,6 +2170,12 @@ export class Fp3dEditor extends LitElement {
   }
 
   private onPointerMove(e: PointerEvent): void {
+    if (this.thermalDrag?.pointer===e.pointerId) {
+      const world=this.toWorld(...this.localPoint(e)),d=this.thermalDrag;
+      d.at=world; d.moved ||= Math.hypot(world[0]-d.start[0],world[1]-d.start[1])*this._view.scale>3;
+      if(d.moved)this.requestUpdate();
+      return;
+    }
     if (this.rightPress && !this.rightPress.moved) {
       const p = this.localPoint(e);
       if (Math.hypot(p[0] - this.rightPress.at[0], p[1] - this.rightPress.at[1]) > 5) this.rightPress.moved = true;
@@ -2686,12 +2747,22 @@ export class Fp3dEditor extends LitElement {
   }
 
   private onPointerUp(e: PointerEvent): void {
+    if(this.thermalDrag?.pointer===e.pointerId){
+      const d=this.thermalDrag; this.thermalDrag=null;this.pointers.delete(e.pointerId);this.requestUpdate();
+      if(d.moved && e.type!=="pointercancel" && this.floor?.id===d.floor){
+        this.thermalChange(thermal=>{
+          const point=d.index==null?thermal.tanks.find(t=>t.id===d.id):thermal.pipes.find(p=>p.id===d.id)?.points[d.index];
+          if(point){point.x=Math.round((d.origin[0]+d.at[0]-d.start[0])*100)/100;point.z=Math.round((d.origin[1]+d.at[1]-d.start[1])*100)/100;}
+        });
+      }
+      return;
+    }
     const right = this.rightPress;
     this.rightPress = null;
     if (right && e.button === 2) {
       // the browser's contextmenu event (before or after this) stays quiet; a click without moving opens the menu
       this.rightUp = performance.now();
-      if (!right.moved && e.type !== "pointercancel" && (this._tool === "select" || this._tool === "furniture")) this.openContext(right.target, right.at);
+      if (!this.heatStudio && !right.moved && e.type !== "pointercancel" && (this._tool === "select" || this._tool === "furniture")) this.openContext(right.target, right.at);
     }
     clearTimeout(this.pressTimer);
     this.pressStart = null;
@@ -3200,6 +3271,18 @@ export class Fp3dEditor extends LitElement {
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
+    if(this.heatStudio){
+      if(e.key==="Escape"){
+        this._thermalAction="select";this._thermalDraft=[];this._thermalEnd=null;
+        this._thermalPortOptions=[];this._thermalSelected="";this.thermalDrag=null;this.requestUpdate();
+      }else if(mod && this.isAdmin && !this._doc.settings.lock_plan){
+        const key=e.key.toLowerCase();
+        if(key==="z"||key==="y"){e.preventDefault();if(key==="y"||e.shiftKey)this.redo();else this.undo();}
+      }
+      // Ordinary Delete/duplicate/rotate shortcuts must never edit rooms or furniture in the heat workspace.
+      if(e.key==="Backspace"||e.key==="Delete")e.preventDefault();
+      return;
+    }
     // the wall view has its own keys: Delete there must never reach what is chosen in the plan behind it
     // (it took the whole pool with every pipe); only undo and redo still work from here
     if (this._wallView && !(mod && ["z", "y"].includes(e.key.toLowerCase()))) return;
@@ -4903,6 +4986,7 @@ export class Fp3dEditor extends LitElement {
 
   private onContextMenu(e: MouseEvent): void {
     e.preventDefault();
+    if(this.heatStudio)return;
     // a mouse's right button is handled on its release (drag = move the plan); this is a long press on a tablet
     if (this.rightPress || performance.now() - this.rightUp < 600) return;
     if (this._tool !== "select" && this._tool !== "furniture") return;
@@ -5904,7 +5988,21 @@ export class Fp3dEditor extends LitElement {
    * buttons of their own. Tools with choices (room, outdoor, pool) unfold them in the menu; a group's button names the
    * tool in use. Undo and redo stay, the view switches (fit, 3D beside, wall view, lock) are in a view menu.
    */
+  private toggleHeatingOverlay = ():void=>{
+    this._heatingOverlay=!this._heatingOverlay;
+    try{localStorage.setItem("homestudio.heatingOverlay",this._heatingOverlay?"1":"0");}catch{}
+  };
+  private heatingOverlayButton(){
+    return html`<button aria-pressed=${this._heatingOverlay} title="Heizkreise im Grundriss anzeigen" @click=${this.toggleHeatingOverlay}>♨ Heizkreise</button>`;
+  }
   private renderToolBar(floor: Floor | undefined) {
+    if(this.heatStudio)return html`<div class="hs3d-seg hs3d-seg-menu">
+      <button ?disabled=${!this.isAdmin||this._doc.settings.lock_plan||!this._canUndo} @click=${()=>this.undo()} title=${this.t("undo")}>↶</button>
+      <button ?disabled=${!this.isAdmin||this._doc.settings.lock_plan||!this._canRedo} @click=${()=>this.redo()} title=${this.t("redo")}>↷</button>
+      <button aria-pressed=${this._split} @click=${()=>this.toggleSplit()}>${this.t("split_3d")}</button>
+      <button @click=${()=>this.fit()}>${this.t("fit")}</button>
+      ${this.heatingOverlayButton()}
+    </div>`;
     const admin = this.isAdmin;
     const off = !floor || !admin;
     type Choice = { label: string; on: boolean; pick: () => void };
@@ -6028,6 +6126,7 @@ export class Fp3dEditor extends LitElement {
         <button aria-pressed=${this._split} title=${this.t("split_3d_hint")} @click=${() => (close(), this.toggleSplit())}>${this.t("split_3d")}</button>
         <button aria-pressed=${this._wallPick} title=${this.t("wall_view_open")} @click=${(e: Event) => (close(), this.toggleWallPick(e.currentTarget as HTMLElement))}>${this.t("wall_view")}</button>
         <button title=${this.t("fit_hint")} @click=${() => (close(), this.fit())}>${this.t("fit")}</button>
+        ${this.heatingOverlayButton()}
       </div>
       ${this.renderSettingsMenu(close)}`;
   }
@@ -6335,7 +6434,7 @@ export class Fp3dEditor extends LitElement {
               @contextmenu=${this.onContextMenu}
             >
               ${this.renderBackground(floor)} ${this.renderGrid()} ${this.renderGhost()} ${walls ? this.renderWalls(walls.walls) : nothing}
-              ${floor ? this.renderSurroundPlan(floor) : nothing} ${floor ? this.renderOutdoor(floor) : nothing} ${floor ? this.renderRooms(floor) : nothing} ${floor ? this.renderFurniture(floor) : nothing}
+              ${floor ? this.renderSurroundPlan(floor) : nothing} ${floor ? this.renderOutdoor(floor) : nothing} ${floor ? this.renderRooms(floor) : nothing} ${floor && this._heatingOverlay?this.renderHeatingOverlay(floor):nothing} ${floor ? this.renderFurniture(floor) : nothing}
               ${floor ? this.renderFreeWalls(floor) : nothing}
               ${floor && walls ? this.renderOpenings(floor, walls.walls) : nothing} ${floor ? this.renderMeter(floor) : nothing}
               ${floor && this._tool === "select" ? this.renderDevices(floor) : nothing}
@@ -6344,9 +6443,10 @@ export class Fp3dEditor extends LitElement {
               ${this.room && this._tool === "select" ? this.renderSplitMarks(this.room) : nothing}
               ${floor ? this.renderHeadroom(floor) : nothing}
               ${this._tool === "roof" ? svg`${this.renderRoofSections()}${this.renderRoofWindows()}` : this._tool === "energy" ? svg`${this.renderRoofSections()}${this.renderSolarFields()}${this.renderCables()}${this.renderEnergyMarkers()}` : this._tool === "pool" && floor && this.pipeRules ? this.renderPoolPlan(floor) : nothing} ${this.renderDraft()} ${this.renderGuides()}
+              ${floor && this.heatStudio ? this.renderThermalPlan(floor) : nothing}
             </svg>
             ${this.renderContext()}
-            <p class="hs3d-hint ${this._fixedHint ? "hs3d-hint-fixed" : ""}">${!floor ? this.t("hint_empty") : this._bgMap ? this.t(`bg_map_${this._bgMap.length + 1}` as I18nKey) : this._wallPick ? this.t("hint_wall_pick") : this._fixedHint ? this.t("fixed_drag_hint") : this._tool === "outdoor" && this._outdoorFree ? this.t("hint_outdoor_free") : this._tool === "pool" && this._jointPlace ? this.t("hint_joint_place") : this._tool === "pool" && this._pipeMode ? this.t(!this.poolArea ? "hint_pipe_pool" : this._pipeDraft ? "hint_pipe_next" : "hint_pipe_start") : this._tool === "pool" && released("pool") ? this.t("hint_pool_tech") : this.t(`hint_${this._tool}` as I18nKey)}</p>
+            <p class="hs3d-hint ${this._fixedHint ? "hs3d-hint-fixed" : ""}">${!floor ? this.t("hint_empty") : this.heatStudio ? "Anlagen und freie Rohrpunkte auswählen oder verschieben. Mittlere Maustaste / Leertaste: Plan verschieben." : this._bgMap ? this.t(`bg_map_${this._bgMap.length + 1}` as I18nKey) : this._wallPick ? this.t("hint_wall_pick") : this._fixedHint ? this.t("fixed_drag_hint") : this._tool === "outdoor" && this._outdoorFree ? this.t("hint_outdoor_free") : this._tool === "pool" && this._jointPlace ? this.t("hint_joint_place") : this._tool === "pool" && this._pipeMode ? this.t(!this.poolArea ? "hint_pipe_pool" : this._pipeDraft ? "hint_pipe_next" : "hint_pipe_start") : this._tool === "pool" && released("pool") ? this.t("hint_pool_tech") : this.t(`hint_${this._tool}` as I18nKey)}</p>
           </div>
           ${this._split && !this.narrow
             ? html`<div class="hs3d-split-handle" title=${this.t("split_handle_hint")} @pointerdown=${this.onSplitDown}></div>`
@@ -11231,6 +11331,7 @@ export class Fp3dEditor extends LitElement {
   }
 
   private renderSide(floor: Floor | undefined) {
+    if (this.heatStudio && floor) return this.renderThermalEditor(floor);
     const floors = this._doc?.floors ?? [];
     const room = this.room;
     const admin = this.isAdmin;
@@ -11483,7 +11584,7 @@ export class Fp3dEditor extends LitElement {
       </div>
       <p class="hs3d-sub" title=${this.t("room_area_net_hint")}>${this.t("room_area_net", { a: this.area(polygonArea(room.points)), n: this.area(netRoomArea(room, this.floor!, { exterior: this._doc.settings.wall_exterior, interior: this._doc.settings.wall_interior })) })}</p>
       <p class="hs3d-sub hs3d-room-id">${this.t("room_id")} <code title=${this.t("license_copy")} @click=${() => void navigator.clipboard?.writeText(room.id).catch(() => undefined)}>${room.id}</code></p>
-      ${this.renderEdgeHeights(room)} ${this.renderRoomClimate(room)} ${this.renderRoomOpenings(room)}
+      ${this.renderEdgeHeights(room)} ${this.renderHomeStudioHeating(room)} ${this.renderRoomClimate(room)} ${this.renderRoomOpenings(room)}
       <details class="hs3d-points" ?open=${!rect}>
         <summary>${this.t("points")} (${room.points.length})</summary>
         ${room.points.map(
@@ -18463,6 +18564,8 @@ export class Fp3dEditor extends LitElement {
   ];
 }
 
+Object.assign(Fp3dEditor.prototype, floorHeatingEditorMethods({html,svg,nothing,bounds}));
+Object.assign(Fp3dEditor.prototype, localThermalMethods({html,svg,nothing,uid,roofFaces}));
 installArchitectureEditor(Fp3dEditor, {html, svg, storeImage, uid, prefix:"hs3d", viewTag:"hs3d-view3d", mainUrl:new URL("./homestudio.js", import.meta.url).href});
 if (!customElements.get("hs3d-editor")) customElements.define("hs3d-editor", Fp3dEditor);
 

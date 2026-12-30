@@ -12,7 +12,7 @@ assert.equal(typeof viewer.FloorMap, "undefined");
 assert.equal(typeof viewer.WalkCamera, "undefined");
 assert.equal(typeof walk.FloorMap, "function");
 assert.equal(typeof walk.WalkCamera, "function");
-for (const name of ["homestudio.js","homestudio-editor.js","homestudio-card-editor.js","homestudio-3d.js","homestudio-walk.js","homestudio-dashboard.js","homestudio-thermal.js","homestudio-heat-editor.js"]) {
+for (const name of ["homestudio.js","homestudio-editor.js","homestudio-card-editor.js","homestudio-3d.js","homestudio-walk.js","homestudio-dashboard.js","homestudio-thermal.js","homestudio-heat-editor.js","homestudio-floor-heating.js"]) {
   const js = readFileSync(file(name),"utf8");
   assert.doesNotMatch(js, /["'`]neonplan3d\//, name + " still uses upstream WebSocket commands");
   assert.doesNotMatch(js, /customElements\.define\(["'](?:neonplan3d-|fp3d-)/, name + " still registers upstream custom elements");
@@ -48,3 +48,6 @@ building.settings.lock_plan=true;
 await assert.rejects(heatEditor.hsHeatWrite({read,write,refresh,old:next,next:[]}),/gesperrt/);
 assert.equal(writes,2);
 console.log("Staged heat editor chunk, revision retry, conflict and lock checks passed.");
+
+assert.ok(readFileSync(file("homestudio.js"),"utf8").includes("homestudio-floor-heating.js?v="+hash("homestudio-floor-heating.js")));
+assert.equal(typeof (await import(file("homestudio-floor-heating.js").href)).heatingPatches,"function");
