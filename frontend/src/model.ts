@@ -757,6 +757,9 @@ export const PET_FURS_OF: Record<Pet["kind"], readonly string[]> = {
 export const DOG_BREEDS = ["dachshund", "pug", "terrier", "labrador", "shepherd"] as const;
 
 export interface BuildingSettings extends StylePlan {
+  /** Legacy plan defaults for dashboard cards. */
+  roof_fade_start?: number;
+  roof_fade_range?: number;
   homestudio_heating?: HeatingDefaults;
   homestudio_site_thermal?: SiteThermalPipe[];
   /** The outside of the house in the homely styles ("#rrggbb", null = like the walls). */

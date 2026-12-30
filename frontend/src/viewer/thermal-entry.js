@@ -7,7 +7,10 @@ export function thermalOcclusion(viewer,Raycaster,layers,mode){
       if(f.wallMesh.visible){walls.set(f.wallMesh,f);objects.push(f.wallMesh);}
       if(f.floorMesh.visible)objects.push(f.floorMesh);
     }
-    if(viewer.roof?.group.visible)viewer.roof.group.traverseVisible(o=>{if(o.isMesh&&o.material?.opacity>.02)objects.push(o);});
+    if(viewer.roof?.group.visible){
+      viewer.roof.group.updateMatrixWorld(true);
+      viewer.roof.group.traverseVisible(o=>{if(o.isMesh&&o.material?.opacity>.02)objects.push(o);});
+    }
     const ray=new Raycaster(),origin=viewer.camera.position;
     viewer.root.updateMatrixWorld(true);
     return point=>{
@@ -30,19 +33,56 @@ export function thermalOcclusion(viewer,Raycaster,layers,mode){
 }
 export function createThermalController(viewer, lib) {
   const Layer=makeThermalLayer(lib), {Vector3,Raycaster}=lib;
-  const layers=new Map();
+  const layers=new Map(),mounted=new lib.Group();
+  // Roof collectors can be stored on a different floor from the one carrying
+  // their roof. Keep them independent of that floor's visibility and motion.
+  const place=(key,layer)=>{
+    if(typeof key==="string")return key==="site"||!!viewer.floorMap.get(key)?.group.visible;
+    const part=viewer.roof?.parts.find(p=>p.faces.includes(key.face));
+    if(!part||!viewer.roof.group.visible)return false;
+    layer.group.position.y=key.elevation+part.group.position.y-part.rest;
+    const opacity=viewer.roofShown();
+    if(layer.opacity!==opacity){
+      layer.opacity=opacity;
+      for(const material of layer.materials)material.opacity=opacity;
+    }
+    return true;
+  };
   let states={},mode="normal";
-  const clear=()=>{for(const layer of layers.values())layer.dispose();layers.clear();};
+  const clear=()=>{for(const layer of layers.values())layer.dispose();layers.clear();mounted.removeFromParent();};
   const sync=()=>{
     clear();
     for(const floor of viewer.floors){
       const thermal=floor.floor.thermal;
       if(thermal&&(thermal.tanks.length||thermal.pipes.length)){
-        const layer=new Layer(thermal);
-        layers.set(floor.floor.id,layer);floor.group.add(layer.group);
-        layer.update(states,mode);
+        const devices=[],byFace=new Map();
+        for(const t of thermal.tanks){
+          if(t.kind!=="solar_thermal"||!t.roof_face||t.roof_face==="ground"||t.roof_face.startsWith("wall:")){devices.push(t);continue;}
+          if(!byFace.has(t.roof_face))byFace.set(t.roof_face,[]);
+          byFace.get(t.roof_face).push(t);
+        }
+        if(devices.length||thermal.pipes.length){
+          const layer=new Layer(thermal,devices);
+          layers.set(floor.floor.id,layer);floor.group.add(layer.group);
+          layer.update(states,mode);
+        }
+        for(const [face,tanks] of byFace){
+          const key={face,floorId:floor.floor.id,elevation:floor.floor.elevation};
+          const layer=new Layer({tanks,pipes:[]});
+          layer.materials=new Set();
+          layer.group.traverse(obj=>{
+            if(!obj.material)return;
+            layer.materials.add(obj.material);
+            obj.material.transparent=true;
+            if(obj.isMesh)obj.renderOrder=9;
+          });
+          layers.set(key,layer);mounted.add(layer.group);
+          layer.update(states,mode);
+          layer.group.visible=mode!=="off"&&place(key,layer);
+        }
       }
     }
+    if(mounted.children.length)viewer.root.add(mounted);
     if(viewer.building?.siteThermalPipes?.length){
       const layer=new Layer({tanks:[],pipes:viewer.building.siteThermalPipes});
       layers.set("site",layer);viewer.root.add(layer.group);layer.update(states,mode);
@@ -53,7 +93,10 @@ export function createThermalController(viewer, lib) {
     if(mode!==nextMode){
       mode=nextMode;viewer.setThermalMode(mode);
     }
-    for(const layer of layers.values())layer.update(states,mode);
+    for(const [key,layer] of layers){
+      layer.update(states,mode);
+      layer.group.visible=mode!=="off"&&place(key,layer);
+    }
     viewer.invalidate();
   };
   const occlusion=()=>thermalOcclusion(viewer,Raycaster,layers,mode);
@@ -63,7 +106,7 @@ export function createThermalController(viewer, lib) {
     const camera=viewer.camera, blocked=occlusion();
     const projection={forward:camera.getWorldDirection(new Vector3()),metersPerPixel:2*Math.tan(camera.fov*Math.PI/360)/Math.max(1,viewer.size.h),viewportWidth:viewer.size.w};
     for(const [id,layer] of layers){
-      layer.group.visible=id==="site"||!!viewer.floorMap.get(id)?.group.visible;
+      layer.group.visible=place(id,layer);
       if(layer.group.visible&&layer.step(now,dt,camera.position,blocked,projection))moving=true;
     }
     return moving;
@@ -71,9 +114,9 @@ export function createThermalController(viewer, lib) {
   const pick=ray=>{
     if(mode==="off")return null;
     const targets=[],metadata=new Map();
-    viewer.root.updateMatrixWorld(true);
-    for(const [floorId,layer] of layers){
-      if(!layer.group.visible||floorId!=="site"&&!viewer.floorMap.get(floorId)?.group.visible)continue;
+    for(const [key,layer] of layers){
+      if(!layer.group.visible||!place(key,layer))continue;
+      const floorId=key.floorId??key;
       layer.group.traverseVisible(obj=>{
         if(!obj.isMesh&&!obj.isSprite)return;
         let node=obj;
@@ -87,5 +130,5 @@ export function createThermalController(viewer, lib) {
     }
     return null;
   };
-  return {clear,sync,update,step,pick,layers};
+  return {clear,sync,update,step,pick,layers,mounted};
 }

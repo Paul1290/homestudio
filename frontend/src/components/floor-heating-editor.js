@@ -72,7 +72,7 @@ renderHomeStudioHeating(e){let t=this._doc.settings.homestudio_heating,n=normali
                 <option value="">Raumstandard / automatisch</option><option value="horizontal">Horizontal · oben / unten</option><option value="vertical">Vertikal · links / rechts</option>
               </select>
             </label>`:w}
-            ${this.entitySelect("Eigene Entit\xE4t (optional)",n.circuitEntities?.[_]??null,n.entity??null,this.entityOptions(v=>/^(climate|switch|binary_sensor|sensor|input_boolean)\./.test(v)),v=>{let y=Array.from({length:h},($,S)=>n.circuitEntities?.[S]??null);y[_]=v==="none"?null:v,i({circuitEntities:y})})}
+            ${this.entitySelect("Eigene Entit\xE4t (optional)",n.circuitEntities?.[_]??null,n.entity??null,this.entityOptions(v=>/^(climate|switch|binary_sensor|sensor|input_boolean)\./.test(v)),v=>{let y=Array.from({length:h},($,S)=>n.circuitEntities?.[S]??null);y[_]=v,i({circuitEntities:y})})}
           </div>`)}
         </div>`:w}
       </div>

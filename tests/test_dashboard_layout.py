@@ -119,3 +119,66 @@ def test_configured_device_actions_are_explicit_and_validated(action):
     value["navigation"]["items"][0]["action"] = copy.deepcopy(action)
     value["pages"][0]["widgets"][0]["action"] = copy.deepcopy(action)
     assert validate_layout(value) == value
+
+
+def test_dashboard_chrome_and_roof_settings_are_optional_and_round_trip():
+    value = layout()
+    page = value["pages"][0]
+    page["chrome"] = {
+        "sidebarWidth": 280,
+        "dockPosition": "left",
+        "dockDirection": "vertical",
+        "buttons": [{"action": "heat", "label": "Heizung", "icon": "sun", "showLabel": True}],
+        "headerMode": "floating",
+        "showDate": False,
+        "dockColor": "#284159",
+    }
+    page["widgets"].append(
+        {
+            "id": "house",
+            "kind": "building",
+            "title": "Haus",
+            "bounds": {"x": 0, "y": 0, "width": 100, "height": 100},
+            "view": {
+                "roof_mode": "auto",
+                "roof_fade_start": 45,
+                "roof_fade_range": 20,
+                "roof_lift": 1.4,
+                "roof_animation": True,
+                "roof_fade_only": False,
+                "roof_duration": 750,
+            },
+        }
+    )
+    assert validate_layout(copy.deepcopy(value)) == value
+    page["chrome"]["buttons"] = []
+    assert validate_layout(copy.deepcopy(value)) == value
+    for key, invalid in (
+        ("roof_mode", "other"),
+        ("roof_lift", -1),
+        ("roof_duration", float("nan")),
+        ("roof_fade_range", 0),
+    ):
+        invalid_layout = copy.deepcopy(value)
+        invalid_layout["pages"][0]["widgets"][1]["view"][key] = invalid
+        with pytest.raises(vol.Invalid):
+            validate_layout(invalid_layout)
+
+
+@pytest.mark.parametrize(
+    "chrome",
+    [
+        {"dockPosition": "fixed"},
+        {"sidebarWidth": 9999},
+        {"headerSize": float("inf")},
+        {"buttons": [{"action": "service"}]},
+        {"buttons": [{"action": "roof", "icon": "invalid"}]},
+        {"buttons": [{"action": "fit"}] * 13},
+        {"dockColor": "url(invalid)"},
+    ],
+)
+def test_dashboard_rejects_invalid_chrome(chrome):
+    value = layout()
+    value["pages"][0]["chrome"] = chrome
+    with pytest.raises(vol.Invalid):
+        validate_layout(value)

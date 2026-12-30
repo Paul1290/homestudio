@@ -13,8 +13,9 @@ class ThermalLayer {
   attachments = [];
   states = {};
   mode = "normal";
-  constructor(t) {
-    for (let e of t.tanks) this.addTank(e);
+  constructor(t, devices = t.tanks) {
+    // Local pipes still need every tank to resolve their physical connection points.
+    for (let e of devices) this.addTank(e);
     for (let e of t.pipes) {
       let n = e.points.map((s) => resolveThermalPoint(s, t.tanks)).map((s) => new Vector3(s.x, s.y, s.z)), o = Fd(e.role), r = 0;
       for (let s = 1; s < n.length; s++) {

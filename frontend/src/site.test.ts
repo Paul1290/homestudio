@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyBuilding, newFloor, type Building } from "./model.ts";
 import { composeSite, placePoint, siteOwner } from "./site.ts";
+import { roofFaces } from "./solar.ts";
 
 function house(): Building {
   const eg = newFloor("eg", "EG", 0);
@@ -124,4 +125,42 @@ test("thermal tanks, local pipes and cross-building endpoints follow placed buil
   assert.equal(resolved.points[2].y,2);
   assert.equal(composeSite(h,[{id:"pgarten",building:g,site:{...site,on:false}}]).siteThermalPipes!.length,0);
   assert.equal(JSON.stringify({h,g}),original);
+});
+
+test("automatic and custom roof collectors share their solar field’s face after site composition", () => {
+  const h = house(), g = garden();
+  const collector = {id:"collector",name:"Solar",kind:"solar_thermal" as const,x:2,y:3,z:1,diameter:1,height:.3,
+    top:"",middle:"",bottom:"",ports:[]};
+  for (const [plan,face] of [[h,"main:top"],[g,"shed:top"]] as const) {
+    plan.floors[0].thermal={tanks:[{...collector,roof_face:face},{...collector,id:"garden"}],pipes:[]};
+    plan.settings.roof={...plan.settings.roof,type:"flat",solar:[{face,id:"pv",u:0,v:0,portrait:true,cols:1,rows:1}]};
+  }
+  g.settings.roof.type="custom";
+  g.settings.roof.sections=[{id:"shed",shape:"flat",x0:0,x1:4,z0:0,z1:3,base:3,axis:"x",eave_a:3,eave_b:3,pitch_a:0,pitch_b:0}];
+  const b=composeSite(h,[{id:"out",building:g,site:{on:true,x:12,y:8,rot:90}}]);
+  const tanks=b.floors[0].thermal!.tanks;
+  const faces=b.settings.roof.solar!.map(f=>f.face);
+  assert.deepEqual(faces,["roof_1:top","out:shed:top"]);
+  assert.deepEqual(roofFaces(b).map(f=>f.key),faces);
+  assert.deepEqual(tanks.map(t=>t.roof_face),[faces[0],undefined,faces[1],undefined]);
+  assert.deepEqual(b.settings.roof.solar!.map(f=>f.id),["pv","out:pv"]);
+  assert.equal(h.floors[0].thermal!.tanks[0].roof_face,"main:top");
+  assert.equal(g.floors[0].thermal!.tanks[0].roof_face,"shed:top");
+});
+
+test("repeated site composition preserves custom roofs, ground and facade PV and prefixes a second gable",()=>{
+  const h=house(),g=garden();
+  const field={id:"panel",face:"main:b",u:0,v:0,portrait:true,cols:1,rows:1};
+  h.settings.roof={...h.settings.roof,type:"custom",sections:[{
+    id:"main",shape:"gable",x0:0,x1:6,z0:0,z1:4,base:3,axis:"x",eave_a:3,eave_b:3,pitch_a:35,pitch_b:35
+  }],solar:[field,{...field,id:"ground",face:"ground"},{...field,id:"wall",face:"wall:eg:first"}]};
+  g.settings.roof={...g.settings.roof,type:"gable",solar:[field]};
+  const before=JSON.stringify([h,g]);
+  for(let i=0;i<2;i++){
+    const b=composeSite(h,[{id:"out",building:g,site:{on:true,x:12,y:8,rot:90}}]);
+    assert.deepEqual(b.settings.roof.solar!.map(f=>f.face),["main:b","ground","wall:eg:first","out:roof_1:b"]);
+    assert.ok(roofFaces(b).some(f=>f.key==="out:roof_1:b"));
+    assert.equal(b.settings.roof.sections!.length,2);
+    assert.equal(JSON.stringify([h,g]),before);
+  }
 });

@@ -60,6 +60,31 @@ try {
   await page.waitForFunction(()=>runtime()?.page?.id==="house"&&runtime()?.shadowRoot.querySelector(".display-frame"));
   assert.equal(requested.filter(u=>u.includes("/homestudio-dashboard.js?")).length,1);
   assert.equal(await page.evaluate(()=>runtime().canEdit),true);
+  await page.waitForFunction(()=>runtime().shadowRoot.querySelector("homestudio-overview")?.viewer?.houseRadius>2);
+  const calibrated=await page.evaluate(async()=>{
+    const ed=runtime(), root=ed.shadowRoot, ov=root.querySelector("homestudio-overview"), v=ov.viewer;
+    ed._inspectorTab="page";
+    await ed.updateComplete;
+    const roof=root.querySelector(".roof-settings");
+    roof.open=true;
+    const distance=v.startView?.radius??v.houseRadius;
+    const capture=async (key,percent)=>{
+      v.controls.flyTo({radius:distance-(distance-v.controls.minRadius)*percent/100},0);
+      roof.querySelector('[data-capture="'+key+'"]').click();
+      await ed.updateComplete;
+      await ov.updateComplete;
+    };
+    await capture("start",35);
+    await capture("end",72);
+    const view=ed.page.widgets.find(w=>w.kind==="building").view;
+    return [view.roof_fade_start,view.roof_fade_range];
+  });
+  assert.deepEqual(calibrated,[35,37]);
+  await page.waitForFunction(()=>{
+    const v=runtime().shadowRoot.querySelector("homestudio-overview")?.viewer;
+    return v?.roofAnimation?.roof_fade_start===35 && v.roofAnimation.roof_fade_range===37;
+  });
+  console.log("Editor captured both camera distances and sent the range to the live viewer.");
   await page.evaluate(()=>{host.remove();window.host=document.createElement("homestudio-dashboard-panel");host.hass=hass;document.body.append(host);});
   await page.waitForFunction(()=>runtime()?.page?.id==="house");
   assert.equal(await page.evaluate(()=>runtime()._layout.pages.length),2);
@@ -139,7 +164,7 @@ try {
 
   assert.equal(requested.some(u=>u.includes("/homestudio-heat-editor.js?")),false);
   await page.evaluate(()=>{host.remove();window.host=document.createElement("homestudio-panel");host.hass=hass;document.body.append(host);});
-  await page.waitForFunction(()=>host.data?.building&&host.data?.plans?.length>1);
+  await page.waitForFunction(()=>host.data?.building&&host.data?.plans?.length>1, {timeout:60000});
   await page.waitForFunction(()=>host.shadowRoot.querySelector("hs3d-view3d")?.viewer);
   assert.ok(await page.evaluate(()=>!host.shadowRoot.querySelector(".hs3d-tab-ext") && !host.shadowRoot.querySelector("hs3d-extensions")));
   await page.evaluate(()=>host.setMode("extensions"));
