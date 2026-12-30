@@ -1011,16 +1011,16 @@ export class FloorplanViewer {
 
   setFloor(floorId: string | null, animate = true): void {
     this.lastWake = performance.now();
-    // also between the house view and a floor (#968): a view set by hand stays where it is; only the very first
-    // framing of a plan is fitted
-    this.keepNext = this.keepView && this.fitted && floorId !== this.floorId;
+    // Opening a floor deliberately fits its bounds at the stored angle (HomeStudio 0.3.32).
+    // Keep the camera for non-animated restoration and when returning to the whole house.
+    this.keepNext = this.keepView && this.fitted && floorId !== this.floorId && (!animate || floorId === null);
     this.floorId = floorId;
     this.roomId = null;
     this.labelsDirty = true;
     this.applyHouseLines();
     this.applyTargets(!animate);
     this.applyHighlight();
-    this.fit(animate ? 700 : 0);
+    this.fit(animate ? 700 : 0, animate && floorId !== null);
   }
 
   /** Pull the floors apart in the house view, or stack them. */

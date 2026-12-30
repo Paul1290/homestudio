@@ -31,7 +31,7 @@ import { turnedBackground } from "../geometry/background.ts";
 import { weatherEntity, isRainSource } from "../weather.ts";
 import { isOutageSource } from "../outage.ts";
 import { SHOW_PRESENCE } from "../flags.ts";
-import { hasFeature, labOn, manualUrl, registerUrl, released, shopUrl, UNRELEASED } from "../features.ts";
+import { SHOW_UPSTREAM_SHOP, hasFeature, labOn, manualUrl, registerUrl, released, shopUrl, UNRELEASED } from "../features.ts";
 import { fitText, type HintKey } from "../fit-hints.ts";
 import { FINISH_ROLES, FINISH_SWATCHES, finishHex, finishRolesOf, type FinishRole } from "../finishes.ts";
 import { hasLiveParts, type PackSlot } from "../live-parts.ts";
@@ -85,7 +85,6 @@ import {
   ENERGY_DEVICES,
   gangPlateWidth,
   gangsOf,
-  splitAliases,
   GANG_TYPES,
   MAX_GANGS,
   TECH_SIZE,
@@ -4580,7 +4579,7 @@ export class Fp3dEditor extends LitElement {
         ? { state: batteryOk ? "ok" : "todo", label: this.t(batteryOk ? "chk_battery" : "chk_battery_sensor"), action: () => goTo(batteries[0]) }
         : { state: "opt", label: this.t("chk_battery_opt"), action: () => this.addEnergyDevice("home_battery") },
       grid.length ? { state: "ok", label: this.t("chk_grid"), action: () => goTo(grid[0]) } : { state: "opt", label: this.t("chk_grid_opt"), action: () => this.addEnergyDevice("grid_point") },
-      pro ? { state: "ok", label: this.t("chk_pro_active") } : { state: "opt", label: this.t("chk_pro_get"), href: shopUrl(this.hass?.language) },
+      ...(SHOW_UPSTREAM_SHOP ? [pro ? { state: "ok" as const, label: this.t("chk_pro_active") } : { state: "opt" as const, label: this.t("chk_pro_get"), href: shopUrl(this.hass?.language) }] : []),
     ];
     const done = rows.filter((r) => r.state === "ok").length;
     return html`<section class="hs3d-checklist">
@@ -4609,6 +4608,7 @@ export class Fp3dEditor extends LitElement {
 
   /** The Pro add-on: active (with the manual), or what it brings and where to get it. */
   private renderProCard() {
+    if (!SHOW_UPSTREAM_SHOP) return nothing;
     const lang = this.hass?.language;
     if (hasFeature("energy_pro")) {
       return html`<section class="hs3d-teaser hs3d-teaser-on">
@@ -5859,6 +5859,7 @@ export class Fp3dEditor extends LitElement {
    * customers). Shown to admins who bought something and do not have it yet, until "don't show again".
    */
   private renderNews() {
+    if (!SHOW_UPSTREAM_SHOP) return nothing;
     // the pets' notice went with the gift notice of the panel (both fun packs free with a customer account)
     const news: { id: string; feature: "fun_pets" }[] = [];
     if (this.newsLater || !this.isAdmin) return nothing;
@@ -6160,11 +6161,11 @@ export class Fp3dEditor extends LitElement {
         label: this.t("settings_group_house"),
         topics: [topic("plans", this.t("plans_title")), topic("house", this.t("settings_house")), topic("terrain", this.t("terrain")), topic("surroundings", this.t("surround")), topic("backdrop", this.t("backdrop"))],
       },
-      { label: this.t("settings_group_look"), topics: [topic("styles", this.t("styles_title")), topic("weather", this.t("settings_weather")), topic("favorites", this.t("favorites"))] },
-      { label: this.t("settings_group_screens"), topics: [topic("cards", this.t("card_templates")), topic("director", this.t("card_director"))] },
+      { label: this.t("settings_group_look"), topics: [topic("styles", this.t("styles_title")), ...(SHOW_UPSTREAM_SHOP || hasFeature("weather") ? [topic("weather", this.t("settings_weather"))] : []), topic("favorites", this.t("favorites"))] },
+      { label: this.t("settings_group_screens"), topics: [topic("cards", this.t("card_templates")), ...(SHOW_UPSTREAM_SHOP || hasFeature("camera_cockpit") ? [topic("director", this.t("card_director"))] : [])] },
       {
         label: this.t("settings_group_extensions"),
-        topics: [topic("modules", this.t("settings_modules")), topic("fun", this.t("fun_title")), topic("voice", this.t("voice"), false), ...(released("locate") ? [topic("locate", this.t("locate"))] : [])],
+        topics: [...(SHOW_UPSTREAM_SHOP ? [topic("modules", this.t("settings_modules")), topic("fun", this.t("fun_title"))] : []), topic("voice", this.t("voice"), false), ...(released("locate") ? [topic("locate", this.t("locate"))] : [])],
       },
       { label: this.t("settings_group_system"), topics: [topic("backup", this.t("backup")), ...(released("diagnostics") ? [topic("diagnostics", this.t("diag_menu"))] : [])] },
     ];
@@ -6498,7 +6499,7 @@ export class Fp3dEditor extends LitElement {
     const ready = !!ownOutline(this._doc);
     // the very first start of a plan: one line on the free customer account, unless packs from the shop are here
     // (they come with a key) – it goes with this note, never to come back
-    const account = (this.packs ?? []).some((p) => !!p.instance || !!p.licensee);
+    const account = !SHOW_UPSTREAM_SHOP || (this.packs ?? []).some((p) => !!p.instance || !!p.licensee);
     const off = () => {
       this._mapStartOff = true;
       try {
@@ -11529,10 +11530,6 @@ export class Fp3dEditor extends LitElement {
         ${room.label_offset && admin
           ? html`<button class="hs3d-btn hs3d-wide" title=${this.t("room_label_move")} @click=${() => this.updateRoom({ label_offset: null })}>⌖ ${this.t("room_label_reset")}</button>`
           : nothing}
-        <label class="hs3d-field hs3d-wide" title=${this.t("aliases_hint")}
-          >${this.t("aliases")}
-          <input type="text" maxlength="240" .value=${(room.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateRoom({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
-        /></label>
         <label class="hs3d-field hs3d-wide"
           >${this.t("area")}
           <select ?disabled=${!admin} @change=${(e: Event) => this.setArea((e.target as HTMLSelectElement).value)}>
@@ -12237,10 +12234,6 @@ export class Fp3dEditor extends LitElement {
           >${this.t("furn_name")}
           <input type="text" maxlength="60" .value=${f.name ?? ""} ?disabled=${!admin} placeholder=${this.t(`furn_${f.type}` as I18nKey) === `furn_${f.type}` ? "" : this.t(`furn_${f.type}` as I18nKey)} @change=${(e: Event) => this.updateFurniture({ name: (e.target as HTMLInputElement).value.trim() || null })} />
         </label>
-        <label class="hs3d-field hs3d-wide" title=${this.t("aliases_hint")}
-          >${this.t("aliases")}
-          <input type="text" maxlength="240" .value=${(f.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateFurniture({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
-        /></label>
         ${f.name
           ? html`<label class="hs3d-check hs3d-wide"
               ><input type="checkbox" .checked=${!!f.show_name} ?disabled=${!admin} @change=${(ev: Event) => this.updateFurniture({ show_name: (ev.target as HTMLInputElement).checked || undefined })} />
@@ -12698,7 +12691,7 @@ export class Fp3dEditor extends LitElement {
     return html`<details class="hs3d-section">
       <summary>🎬 ${this.t("director")}</summary>
       <p class="hs3d-sub">${this.t("director_hint")}</p>
-      ${pro ? nothing : html`<p class="hs3d-sub">🔒 ${this.t("pro_feature_camera_cockpit")}</p>`}
+      ${pro || !SHOW_UPSTREAM_SHOP ? nothing : html`<p class="hs3d-sub">🔒 ${this.t("pro_feature_camera_cockpit")}</p>`}
       <div class="hs3d-form">
         ${check("director_here", here, (on) => {
           setDirectorHere(on);
@@ -12962,7 +12955,7 @@ export class Fp3dEditor extends LitElement {
     const admin = this.isAdmin;
     const lang = this.hass?.language;
     const pro = hasFeature("household");
-    const teaser = !pro && released("household")
+    const teaser = SHOW_UPSTREAM_SHOP && !pro && released("household")
       ? html`<section class="hs3d-teaser hs3d-wide">
           <div class="hs3d-teaser-head">
             <b>🏠 ${this.t("pro_name_household")}</b>
@@ -13092,7 +13085,7 @@ export class Fp3dEditor extends LitElement {
     const electric = isElectric(f.type);
     if (!plant && !electric) return nothing;
     if (!hasFeature("household")) {
-      if (!released("household") || !(plant || appliance || fridge)) return nothing;
+      if (!SHOW_UPSTREAM_SHOP || !released("household") || !(plant || appliance || fridge)) return nothing;
       const lang = this.hass?.language;
       return html`<section class="hs3d-teaser">
         <div class="hs3d-teaser-head">
@@ -13554,6 +13547,7 @@ export class Fp3dEditor extends LitElement {
 
   /** Auto Pro: the car's entities – one entity of the car's device is enough, the roles are found beside it. */
   private renderCarForm(f: Furniture) {
+    if (!SHOW_UPSTREAM_SHOP && !hasFeature("auto_pro")) return nothing;
     const lang = this.hass?.language;
     if (!hasFeature("auto_pro"))
       return html`<section class="hs3d-teaser">
@@ -13603,6 +13597,7 @@ export class Fp3dEditor extends LitElement {
     const admin = this.isAdmin;
     const rules = f.pictures ?? [];
     if (!hasFeature("screens")) {
+      if (!SHOW_UPSTREAM_SHOP) return nothing;
       return html`<div class="hs3d-wide">
         <div class="hs3d-sub">${this.t("screen_pictures")}</div>
         <p class="hs3d-sub">🔒 ${this.t("pro_feature_screens")} – ${this.t("pro_locked")} <a href=${shopUrl(this.hass?.language)} target="_blank" rel="noopener">${this.t("pro_shop")}</a> · <a href=${manualUrl(this.hass?.language, "screens")} target="_blank" rel="noopener">${this.t("manual_more")}</a></p>
@@ -13772,7 +13767,7 @@ export class Fp3dEditor extends LitElement {
   private libPreviewsAsked = false;
 
   private askPreviews(): void {
-    if (this.libPreviewsAsked || !this.hass || !this.isAdmin) return;
+    if (!SHOW_UPSTREAM_SHOP || this.libPreviewsAsked || !this.hass || !this.isAdmin) return;
     this.libPreviewsAsked = true;
     getPreviews(this.hass)
       .then((p) => {
@@ -13845,11 +13840,11 @@ export class Fp3dEditor extends LitElement {
         }}
       ></hs3d-library>
     </section>
-    <div class="hs3d-ext-teaser">
+    ${SHOW_UPSTREAM_SHOP ? html`<div class="hs3d-ext-teaser">
       <b>${this.t("ext_teaser_title")}</b>
       <span class="hs3d-sub">${this.t("ext_teaser_text")}</span>
       <button class="hs3d-btn hs3d-primary" @click=${() => this.dispatchEvent(new CustomEvent("open-extensions", { bubbles: true, composed: true }))}>${this.t("ext_open")}</button>
-    </div>`;
+    </div>` : nothing}`;
   }
 
   /** Picture of an item, drawn by the 3D bundle and shown left of its button. */
@@ -13946,10 +13941,6 @@ export class Fp3dEditor extends LitElement {
         <label class="hs3d-field hs3d-wide" title=${this.t("device_name_hint")}
           >${this.t("device_name")}
           <input type="text" .value=${pl.name ?? ""} ?disabled=${!admin} maxlength="60" placeholder=${entityName(this.hass!, pl.entity_id)} @change=${(e: Event) => this.updateDevice({ name: (e.target as HTMLInputElement).value.trim() || null })}
-        /></label>
-        <label class="hs3d-field hs3d-wide" title=${this.t("aliases_hint")}
-          >${this.t("aliases")}
-          <input type="text" maxlength="240" .value=${(pl.aliases ?? []).join(", ")} ?disabled=${!admin} placeholder=${this.t("aliases_placeholder")} @change=${(e: Event) => this.updateDevice({ aliases: splitAliases((e.target as HTMLInputElement).value) })}
         /></label>
         ${pl.name
           ? html`<label class="hs3d-check hs3d-wide"
@@ -14360,7 +14351,7 @@ export class Fp3dEditor extends LitElement {
 
   /** Once per editor: is this a Supporter-Pass holder? (Admins only, like the shop connection.) */
   private checkSupporter(): void {
-    if (this.supporterChecked || !this.hass || !this.isAdmin) return;
+    if (!SHOW_UPSTREAM_SHOP || this.supporterChecked || !this.hass || !this.isAdmin) return;
     this.supporterChecked = true;
     getLicense(this.hass)
       .then((lic) => (this._supporter = !!(lic.active && lic.supporter)))
