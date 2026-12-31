@@ -65,7 +65,7 @@ export function dashboardPreferences(html, nothing, icon) {
       </details>
       <details class="studio-section prefs"><summary>Kopfbereich</summary>
         ${select("headerMode","Darstellung",{floating:"Schwebend",classic:"Eigene Zeile"})}
-        ${check("showTitle","Titel anzeigen")}
+        ${check("showTitle","Titel anzeigen")}${check("showKiosk","Kiosktaste anzeigen")}
         ${check("showGreeting","Begrüßung anzeigen")}
         ${ui.showGreeting?html`<label>Begrüßung<input maxlength="120" data-chrome="greeting"
           .value=${ui.greeting} @change=${e=>set({greeting:e.target.value})}></label>`:nothing}
@@ -85,6 +85,12 @@ export function dashboardPreferences(html, nothing, icon) {
             else if(id) target.widgets.push({kind:"weather",id:"weather_"+Date.now(),title:"Wetter",entityId:id,bounds:{x:0,y:0,width:20,height:20}});
           });
         }}>${choices({"":"Automatisch",...Object.fromEntries(Object.keys(host.hass.states).filter(id=>id.startsWith("weather.")).map(id=>[id,host.hass.states[id].attributes.friendly_name||id]))},page.widgets.find(w=>w.kind==="weather")?.entityId||"")}</select></label>`:nothing}
+      </details>
+      <details class="studio-section prefs"><summary>Leisten verschieben</summary>
+        <label class="check"><input type="checkbox" data-move-bars .checked=${!!host.moveBars}
+          @change=${e=>{host.moveBars=e.target.checked;host.requestUpdate();}}>Griffe in der Vorschau anzeigen</label>
+        <small>Leisten am Griff ziehen und das Dashboard speichern.</small>
+        <button @click=${()=>set({positions:{}})}>Positionen zurücksetzen</button>
       </details>
       <details class="studio-section prefs"><summary>Bedienleiste</summary>
         ${select("dockPosition","Position",{bottom:"Unten",top:"Oben",left:"Links",right:"Rechts"})}

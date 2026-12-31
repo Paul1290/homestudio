@@ -1,5 +1,15 @@
 # Changelog
 
+## HomeStudio 0.3.45
+
+- Dachausblendung und manuelle Dachsteuerung greifen auch im Live-Dashboard. Beim Einblenden aus einer isolierten Etage wird die Gebäudeansicht wiederhergestellt.
+- Gebäudebeschriftungen respektieren die Sichtlinie. Boilerkarten werden bei Verdeckung oder Überlappung vollständig ausgeblendet.
+- Die Schaltfläche „Etagen auseinanderziehen“ kann in beiden Bedienleisten ergänzt werden.
+- Wärme öffnet den Wärme-Fokus und findet zugeordnete Heizgeräte, Heizkreise und thermische Objekte auf dem Grundstück.
+- Kamera-, Modell-, Kopf-, Pfad- und zusätzliche Navigationsleisten lassen sich im Dashboard-Editor frei positionieren und speichern. Die Seitenleiste erhält eine passende Glasoptik.
+- Der Navigationspfad zeigt auch gewählte Räume. Das Kiosksymbol ist konfigurierbar und standardmäßig ausgeblendet.
+- Ergänzte Regressionstests für die Live-Dachanimation, Gebäude- und Raumwechsel, Glasleisten, Heizkreise und verdeckte Anzeigen.
+
 ## HomeStudio 0.3.44
 
 - Die Seitenleiste öffnet Etagen und Räume direkt unter dem gewählten Gebäude. Der neue Reiter Energie bleibt bis zur Festlegung der Inhalte leer.
