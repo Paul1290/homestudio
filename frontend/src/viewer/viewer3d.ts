@@ -1,3 +1,4 @@
+import { selectSceneLabels, type SceneLabel } from "./label-layout.ts";
 // 3D view (separate bundle, loaded on demand). Renders only when something changes.
 //
 // Floors are shown in three levels: the whole house (floors pulled apart or stacked), one floor
@@ -648,6 +649,9 @@ export class FloorplanViewer {
   private floors: FloorView[] = [];
   private building: Building | null = null;
   private floorId: string | null = null;
+  private floorGroup = new Set<string>();
+  private adaptiveLabels = false;
+  private labelMetrics = new WeakMap<HTMLElement,{key:string;w:number;h:number}>();
   private roomId: string | null = null;
   private wallMode: WallMode = "auto";
   private explode: boolean;
@@ -1013,11 +1017,12 @@ export class FloorplanViewer {
     this.controls.angleLock = on;
   }
 
-  setFloor(floorId: string | null, animate = true): void {
+  setFloor(floorId: string | null, animate = true, group?: readonly string[]): void {
     this.lastWake = performance.now();
     // Opening a floor deliberately fits its bounds at the stored angle (HomeStudio 0.3.32).
     // Keep the camera for non-animated restoration and when returning to the whole house.
     this.keepNext = this.keepView && this.fitted && floorId !== this.floorId && (!animate || floorId === null);
+    if (group || floorId === null || !this.floorGroup.has(floorId)) this.floorGroup = new Set(group ?? []);
     this.floorId = floorId;
     this.roomId = null;
     this.labelsDirty = true;
@@ -1631,7 +1636,7 @@ export class FloorplanViewer {
       }
     }
     const t = this.controls.view.target;
-    const shown = this.floors.filter((fv) => fv.o > 0.5 && (this.floorId === null || fv.floor.id === this.floorId));
+    const shown = this.floors.filter((fv) => fv.o > 0.5 && !this.otherFloor(fv));
     let best: FloorView | null = null;
     for (const fv of shown) {
       const y = fv.floor.elevation + fv.y;
@@ -3795,14 +3800,16 @@ export class FloorplanViewer {
   /** Target height offset and opacity of every floor for the current view. */
   private applyTargets(immediate: boolean): void {
     const sel = this.floorId ? this.floorMap.get(this.floorId) : undefined;
+    const minRank = sel ? Math.min(sel.rank,...this.floors.filter(f=>this.floorGroup.has(f.floor.id)).map(f=>f.rank)) : 0;
     for (const fv of this.floors) {
       let ty = 0;
       let to = 1;
       if (!sel) ty = this.explode ? fv.rank * EXPLODE_GAP : 0;
-      else if (fv.rank > sel.rank) {
+      else if (!this.otherFloor(fv)) { /* all levels of the selected display floor retain their physical height */ }
+      else if (fv.rank > minRank) {
         ty = 5 + fv.rank; // floors above fly away
         to = 0;
-      } else if (fv.rank < sel.rank) {
+      } else if (fv.rank < minRank) {
         // floors below: a dim reference, the house stacked up to this floor, or hidden
         if (this.floorStack === "stacked") ty = 0;
         else {
@@ -3813,7 +3820,7 @@ export class FloorplanViewer {
       fv.ty = ty;
       fv.to = to;
       // an open floor in the ground: the earth is seen from inside, like a pit around it (the near side goes)
-      const pit = sel === fv;
+      const pit = !!sel && !this.otherFloor(fv);
       const side = pit ? BackSide : FrontSide;
       if (fv.materials.earth.side !== side) {
         fv.materials.earth.side = side;
@@ -5253,7 +5260,7 @@ export class FloorplanViewer {
   private roomless(entity: string): { floorId: string } | "device" | undefined {
     const found = this.placesOf(entity);
     if (!found.length || found.some((r) => r.roomId !== null)) return undefined;
-    return found.some((r) => r.floorId === this.floorId) ? "device" : { floorId: found[0].floorId };
+    return found.some((r) => r.floorId === this.floorId || this.floorGroup.has(r.floorId)) ? "device" : { floorId: found[0].floorId };
   }
 
   /** Where an entity lies in the plan: its device markers, and the openings and furniture linked to it. */
@@ -5601,7 +5608,7 @@ export class FloorplanViewer {
     // a spot lowered by hand stands at its height above the floor like a wall item
     const hanging = ["lamp_ceiling", "lamp_downlight", "lamp_spot", "lamp_panel", "lamp_pendant", "lamp_fan"].includes(f.type) && f.mount_y == null;
     const h = Math.max(0.1, f.type === "lamp_pendant" ? 0.3 : f.h);
-    const y0 = packItem(f.type) || f.type === "lamp_wall" || f.type === "led_strip"
+    const y0 = packItem(f.type) || (f.type === "lamp_wall" || f.type.startsWith("lamp_outdoor_")) || f.type === "led_strip"
       ? mountBase(fv.floor, f)
       : hanging
         ? f.type === "lamp_pendant"
@@ -6526,6 +6533,13 @@ export class FloorplanViewer {
     }
   }
 
+  setAdaptiveLabels(on:boolean):void {
+    if(this.adaptiveLabels===on)return;
+    this.adaptiveLabels=on;
+    this.labelsDirty=true;
+    this.invalidate();
+  }
+
   private updateLabels(): void {
     const { w, h } = this.size;
     const v = new Vector3();
@@ -6581,7 +6595,7 @@ export class FloorplanViewer {
           return;
         }
         // a single floor is the house view as well (#255)
-        if (this.floorId !== null && this.floors.length > 1 && (a.views === "house" || a.floorId !== this.floorId)) {
+        if (this.floorId !== null && this.floors.length > 1 && (a.views === "house" || !fv || this.otherFloor(fv))) {
           this.anchorCb!(i, 0, 0, false, 1, true);
           return;
         }
@@ -6607,30 +6621,50 @@ export class FloorplanViewer {
         this.anchorCb!(i, ((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h, !off, scale, facing);
       });
     }
-    this.updateDevicePins(w, h);
+    const candidates: SceneLabel<HTMLElement>[]=[];
+    const offer = this.adaptiveLabels ? (el:HTMLElement,x:number,y:number,kind:SceneLabel<HTMLElement>["kind"],priority:number,wide=false) => {
+      // Approximate hidden sizes conservatively; when visible use the actual
+      // dimensions too. Do not move a label away from its corresponding object.
+      const text=el.textContent?.trim().length??0;
+      const estimated=kind==="room"?Math.min(250,Math.max(54,text*9+24)):wide?Math.min(300,48+text*9):54;
+      const key=el.className+":"+el.textContent;
+      let size=this.labelMetrics.get(el);
+      if(!el.hidden&&size?.key!==key){
+        size={key,w:el.offsetWidth,h:el.offsetHeight};
+        this.labelMetrics.set(el,size);
+      }
+      candidates.push({item:el,x,y,kind,priority,w:Math.max(estimated,size?.w??0),h:Math.max(kind==="room"?34:48,size?.h??0)});
+    } : undefined;
+    this.updateDevicePins(w,h,offer);
     for (const fv of this.floors) {
       // in the house view, room labels would pile up between the floors; in a room its panel names it;
       // floors stacked below an opened floor carry no labels
       const hide = fv.to < 0.99 || fv.o < 0.9 || house || this.roomId !== null || this.otherFloor(fv);
-      const y = fv.floor.elevation + fv.y + 0.05;
+      const baseY = fv.floor.elevation + fv.y + 0.05;
       for (const rp of fv.roomPins) {
         if (hide) {
           this.place(rp.pin, null);
           continue;
         }
-        v.set(rp.cx, y, rp.cz).project(this.camera);
+        v.set(rp.cx, baseY, rp.cz).project(this.camera);
         const off = v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1;
-        this.place(rp.pin, off ? null : `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`);
+        const x=(v.x+1)*w/2,y=(1-v.y)*h/2;
+        if(!off&&offer)offer(rp.pin,x,y,"room",3,true);
+        else this.place(rp.pin,off?null:`translate(${x}px, ${y}px) translate(-50%, -50%)`);
       }
+    }
+    if(offer){
+      const selected=selectSceneLabels(candidates,w,h,this.controls.view.radius);
+      for(const {item,x,y} of candidates)this.place(item,selected.has(item)?`translate(${x}px, ${y}px) translate(-50%, -50%)`:null);
     }
   }
 
   /** A floor other than the opened one (shown below it when floors are stacked). */
   private otherFloor(fv: FloorView): boolean {
-    return this.floorId !== null && fv.floor.id !== this.floorId;
+    return this.floorId !== null && fv.floor.id !== this.floorId && !this.floorGroup.has(fv.floor.id);
   }
 
-  private updateDevicePins(w: number, h: number): void {
+  private updateDevicePins(w: number, h: number, offer?: (el:HTMLElement,x:number,y:number,kind:SceneLabel<HTMLElement>["kind"],priority:number,wide?:boolean)=>void): void {
     const v = new Vector3();
     const house = this.houseView;
     for (const p of this.persons) {
@@ -6673,7 +6707,9 @@ export class FloorplanViewer {
       }
       v.set(at.x, base + (fig ? 1.85 : 0.9), at.z).project(this.camera);
       const off = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05;
-      this.place(pin, off ? null : `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`);
+      const x=(v.x+1)*w/2,y=(1-v.y)*h/2;
+      if(!off&&offer)offer(pin,x,y,"person",4,true);
+      else this.place(pin,off?null:`translate(${x}px, ${y}px) translate(-50%, -50%)`);
     }
     for (const d of this.devices) {
       const pin = this.devicePins.get(pinKey(d))?.el;
@@ -6699,7 +6735,11 @@ export class FloorplanViewer {
         pin.classList.toggle("hs3d-dev-full", mode === "full");
         pin.classList.toggle("hs3d-dev-dim", mode === "dim");
       }
-      this.place(pin, `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`);
+      const x=(v.x+1)*w/2,y=(1-v.y)*h/2;
+      // Room names and alerts win over ordinary device pins. When the room
+      // itself is open its devices take priority instead.
+      if(offer)offer(pin,x,y,alert?"alert":"device",alert?8:d.roomId===this.roomId&&this.roomId?5:d.active?2:1,mode==="full"||!!d.caption||!!d.ownName);
+      else this.place(pin,`translate(${x}px, ${y}px) translate(-50%, -50%)`);
     }
   }
 
@@ -7248,6 +7288,12 @@ export function pushLampModel(
       cyl(r * 0.92, base + h - 0.02, base + h, shadeCol, shadeCol);
       break;
     case "bollard":
+      if(d.variant==="square"){
+        box(-w/2,w/2,-dd/2,dd/2,base,base+h*.77,LAMP_BODY);
+        box(-w*.43,w*.43,-dd*.43,dd*.43,base+h*.77,base+h*.94,shadeCol);
+        box(-w/2,w/2,-dd/2,dd/2,base+h*.94,base+h,LAMP_BODY);
+        break;
+      }
       // path light: post with a glowing band under its cap
       cyl(r, base, base + h - 0.14, LAMP_BODY, LAMP_BODY, 10);
       cyl(r * 0.9, base + h - 0.14, base + h - 0.03, shadeCol, shadeCol, 10);
@@ -7272,6 +7318,28 @@ export function pushLampModel(
     case "wall": {
       // plate on the wall (back at -z) and a glowing shade in front of it
       const y0 = d.base ?? WALL_LAMP_Y;
+      if(d.variant==="updown"){
+        box(-w*.38,w*.38,-dd/2,dd*.1,y0,y0+h,LAMP_BODY);
+        box(-w/2,w/2,-dd*.16,dd/2,y0+h*.08,y0+h*.92,LAMP_BODY);
+        box(-w*.38,w*.38,-dd*.08,dd*.42,y0,y0+h*.08,shadeCol);
+        box(-w*.38,w*.38,-dd*.08,dd*.42,y0+h*.92,y0+h,shadeCol);
+        break;
+      }
+      if(d.variant==="lantern"){
+        box(-w*.24,w*.24,-dd/2,-dd*.2,y0+h*.15,y0+h*.85,LAMP_BODY);
+        box(-w*.43,w*.43,-dd*.19,dd*.48,y0+h*.08,y0+h*.14,LAMP_BODY);
+        box(-w*.36,w*.36,-dd*.15,dd*.40,y0+h*.14,y0+h*.79,shadeCol);
+        for(const x of [-w*.42,w*.36])for(const z of [-dd*.2,dd*.42])box(x,x+w*.06,z,z+dd*.06,y0+h*.12,y0+h*.82,LAMP_BODY);
+        box(-w/2,w/2,-dd*.25,dd/2,y0+h*.79,y0+h*.87,LAMP_BODY);
+        box(-w*.27,w*.27,-dd*.15,dd*.39,y0+h*.87,y0+h*.98,LAMP_BODY);
+        break;
+      }
+      if(d.variant==="flood"){
+        box(-w*.24,w*.24,-dd/2,-dd*.24,y0+h*.1,y0+h*.9,LAMP_BODY);
+        box(-w/2,w/2,-dd*.24,dd/2,y0+h*.10,y0+h*.93,LAMP_BODY);
+        box(-w*.42,w*.42,dd*.43,dd/2,y0+h*.19,y0+h*.84,shadeCol);
+        break;
+      }
       box(-w / 2 + 0.03, w / 2 - 0.03, -dd / 2, -dd / 2 + 0.02, y0, y0 + h, LAMP_BODY);
       box(-w / 2, w / 2, -dd / 2 + 0.02, dd / 2, y0 + h * 0.15, y0 + h * 0.85, shadeCol);
       break;

@@ -119,6 +119,12 @@ try {
         const r = await orig.callWS(m);
         if (m.type === "homestudio/building/get" && (!m.plan || m.plan === "main")) {
           const f = r.building.floors.find((f) => f.rooms.length);
+          const upper=r.building.floors.find(level=>level.elevation>f.elevation);
+          if(upper&&!r.building.floors.some(level=>level.id==="split-test")){
+            r.building.floors.push({...structuredClone(upper),id:"split-test",name:upper.name+" – tiefer",elevation:upper.elevation-.8,
+              rooms:[{...structuredClone(upper.rooms[0]),id:"split-test-room",name:"Versetzter Raum",points:[[12,0],[15,0],[15,3],[12,3]],panel:[]}],
+              openings:[],placements:[],furniture:[],walls:[],thermal:undefined,outdoor:[]});
+          }
           f.thermal = {
             tanks: [
               {
@@ -328,9 +334,20 @@ try {
   await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="floor"]:not([hidden])').length===over().floors.length);
   assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.building-list .result').length===3&&rootOv().querySelectorAll('.level-choice[data-kind="floor"]').length===over().floors.length));
   assert.ok(await page.evaluate(()=>!rootOv().querySelector('.tree')));
-  await click('.level-choice[data-kind="floor"]');
+  const split=await page.evaluate(()=>over().floors.find(f=>f.floorIds.includes("split-test"))?.name);
+  assert.ok(split,"split-level navigation entry must exist");
+  await click('.level-choice[data-kind="floor"]',split);
   await selected("floor");
-  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.room-list .result').length>0));
+  await page.waitForFunction(()=>over().viewer.floorMap.get("split-test")?.to===1&&over().viewer.floorMap.get(over().sceneFloor(over().selection))?.to===1);
+  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.room-list .result').length>1&&rootOv().textContent.includes("Versetzter Raum")&&over().selection.floorIds.length===2));
+  assert.ok(await retainedScene(),"split level selection must not rebuild the site");
+  await click('.room-list .result',"Versetzter Raum");
+  await selected("room");
+  assert.ok(await page.evaluate(()=>over().card._roomId==="split-test-room"));
+  await click('.crumbs button:nth-of-type(3)');
+  await selected("floor");
+  assert.ok(await page.evaluate(()=>over().viewer.adaptiveLabels===true));
+  console.log("Split-level navigation, camera and visibility passed");
   await click('[aria-label="Übersicht"]');
   await page.evaluate(()=>{db._layout=oldDashboardLayout;});
   await page.waitForFunction(()=>over().labelSettings.sidebarMode==="context"&&!over().card.hsPlan);
@@ -416,7 +433,9 @@ try {
   );
   await click('[aria-label="Übersicht"]');
   await click('[data-group="device"]');
-  await click('[data-kind="device"]');
+  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll(".device-section").length>0));
+  await page.evaluate(()=>{const d=rootOv().querySelector(".device-section");if(d)d.open=true;});
+  await click('.device-section[open] [data-kind="device"]');
   await selected("device");
   assert.ok(
     await page.evaluate(

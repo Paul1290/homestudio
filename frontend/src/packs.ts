@@ -357,7 +357,7 @@ export function mountBase(floor: Floor, f: Pick<Furniture, "type" | "x" | "z" | 
   const tech = techBase(f, floor.height);
   if (tech !== null) return tech;
   // wall lights at the usual height, LED strips just under the ceiling
-  if (f.type === "lamp_wall") return WALL_LAMP_Y;
+  if (f.type === "lamp_wall" || f.type.startsWith("lamp_outdoor_")) return WALL_LAMP_Y;
   if (LIFT_SPOTS.has(f.type)) return Math.max(0, floor.height - spotDepth(f.type, f.h));
   if (f.type === "led_strip") {
     // under the ceiling of the room it lies in: in a room with a ceiling of its own, lower than the floor's height,

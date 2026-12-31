@@ -598,3 +598,21 @@ test("a socket is drawn as thin as the plan says, not 5 cm deep (#1236)", () => 
   // a socket made deeper by hand still gets its depth
   assert.ok(depthOf(socket(0.2)) > 0.19);
 });
+
+import {FURNITURE_SIZE,LAMP_MODEL,lampVariant} from "../model.ts";
+import {pushLampModel} from "./viewer3d.ts";
+test("new original furnishings and stairs have finite, nonempty geometry",()=>{
+ for(const type of ["piano","grand_piano","piano_bench","garden_planter","garden_bench","stairs_l","stairs_spiral","stairs_floating","stairs_steel"] as const){
+   const [w,d,h]=FURNITURE_SIZE[type],buf=new GeoBuffer();
+   pushFurniture(buf,new LineBuffer(),new GeoBuffer(),{id:"new",type,x:0,z:0,rotation:30,w,d,h,variant:null});
+   assert.ok(buf.count>30&&buf.p.every(Number.isFinite),type);
+ }
+});
+test("new outside lights use the live lamp geometry and mounting system",()=>{
+ for(const type of ["lamp_outdoor_updown","lamp_outdoor_lantern","lamp_outdoor_flood","lamp_path_square"] as const){
+   const size=FURNITURE_SIZE[type],buf=new GeoBuffer();
+   pushLampModel(buf,{x:0,z:0,size,lamp:LAMP_MODEL[type],variant:lampVariant(type,null),base:0,rotation:45},3,0xffffff);
+   assert.ok(buf.count>30&&buf.p.every(Number.isFinite),type);
+   if(type.startsWith("lamp_outdoor"))assert.equal(mountBase(newFloor("f","Floor",0),{type,x:0,z:0,h:size[2]}),1.75);
+ }
+});

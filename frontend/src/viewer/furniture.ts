@@ -134,6 +134,11 @@ class Builder {
     if (edges) this.outline(poly, y0, y1, edges);
   }
 
+  prism(poly:Vec2[],y0:number,y1:number,side:number,top=side):void {
+    if(y1<=y0)return;
+    pushPrism(this.buf,ccw(poly.map(([x,z])=>this.tf(x,z))),y0,y1,side,top,{aoFrom:0,bottom:y0>0.01});
+  }
+
   stairTread(poly: Vec2[], y0: number, y1: number): void {
     const points=ccw(poly.map(([x,z])=>this.tf(x,z)));
     pushPrism(this.buf,points,y0,y1,C.wood,C.woodTop,{aoFrom:0,bottom:y0>0.05});
@@ -1032,21 +1037,73 @@ function rug(b: Builder, w: number, d: number): void {
   }
 }
 
-function hsDrawStair(b: Builder, layout: StairLayout): void {
+function hsDrawStair(b: Builder, layout: StairLayout, type:string): void {
   if(layout.post>0)b.cyl(0,0,layout.post,0,layout.treads.at(-1)!.y,C.metal,C.metal,16);
   let last: [number,number,number] | null=null;
   for(let i=0;i<layout.treads.length;i++){
     const step=layout.treads[i],y=step.y;
     b.stairTread(step.poly,Math.max(0,y-Math.min(.08,layout.rise*.6)),y);
-    if(step.rail && i<layout.treads.length-3){
+    // Physical balusters are visible in both natural and studio materials.
+    if(step.rail&&i<layout.treads.length-3&&type!=="stairs_floating"){
       const [x,z]=step.rail;
-      b.seg(x,y,z,x,y+.9,z,EDGE_FAINT);
-      if(last && Math.hypot(last[0]-x,last[2]-z)<1.2)b.seg(last[0],last[1],last[2],x,y+.9,z,EDGE_GLOW);
+      b.cyl(x,z,.013,y,y+.9,C.metal,C.metal,6);
+      if(last&&Math.hypot(last[0]-x,last[2]-z)<1.3)b.seg(last[0],last[1],last[2],x,y+.9,z,EDGE_GLOW);
       last=[x,y+.9,z];
+    }
+    if(type==="stairs_steel"){
+      const cx=step.poly.reduce((v,p)=>v+p[0],0)/step.poly.length, cz=step.poly.reduce((v,p)=>v+p[1],0)/step.poly.length;
+      const depth=Math.max(...step.poly.map(p=>p[1]))-Math.min(...step.poly.map(p=>p[1]));
+      b.box(cx-.045,cx+.045,Math.max(0,y-layout.rise-.08),y-.035,cz-depth/2,cz+depth/2,C.metal);
     }
   }
 }
 
+// Original, low-poly instruments and outdoor furniture; every part is baked
+// into the normal floor buffers, so no external mesh downloads or draw calls.
+function piano(b:Builder,w:number,d:number,h:number,grand:boolean):void {
+  const y=h*(grand?.74:.62), kw=w*.87, z=d/2;
+  if(grand){
+    const outline:Vec2[]=[[-w/2,d*.27],[-w/2,-d*.30],[-w*.34,-d*.48],[-w*.10,-d*.50],[w*.11,-d*.45],[w*.21,-d*.28],[w*.24,-d*.06],[w*.39,d*.12],[w/2,d*.27],[w/2,d*.34],[-w/2,d*.34]];
+    b.prism(outline,y-.07,h*.94,C.dark,C.wood);
+    b.prism(outline,h*.94,h,C.wood,C.woodTop);
+    for(const [x,z0] of [[-w*.39,d*.20],[w*.38,d*.20],[-w*.22,-d*.37]])b.cyl(x,z0,Math.min(w,d)*.032,0,y-.06,C.dark,C.metal,8);
+  }else{
+    b.pad(-w/2,w/2,h*.07,h,-d/2,d*.06,C.wood,C.woodTop,.025,EDGE_FURN);
+    b.box(-w*.48,w*.48,h*.11,y-.04,-d*.07,d*.11,C.dark);
+    for(const x of [-w*.44,w*.44])b.box(x-w*.035,x+w*.035,0,y-.02,d*.20,d*.42,C.wood);
+  }
+  b.box(-w/2,w/2,y-.065,y,z-d*.40,z,C.dark,C.woodTop);
+  const n=32;
+  for(let i=0;i<n;i++){
+    const x=-kw/2+i*kw/n;
+    b.box(x,x+kw/n*.94,y,y+h*.018,z-d*.29,z-d*.025,C.white,C.whiteTop);
+    if(i<n-1&&[0,1,3,4,5].includes(i%7))b.box(x+kw/n*.73,x+kw/n*1.27,y+h*.018,y+h*.04,z-d*.29,z-d*.14,C.dark,C.dark);
+  }
+  for(const x of [-w*.46,w*.46])b.box(x-w*.035,x+w*.035,y,y+h*.044,z-d*.35,z,C.wood);
+  // pedal assembly beneath the keys
+  b.box(-w*.055,w*.055,h*.035,y-.065,-d*.08,d*.035,C.dark);
+  for(const x of [-w*.035,0,w*.035])b.box(x-.013,x+.013,h*.035,h*.055,d*.015,d*.16,C.metal);
+  b.box(-w*.22,w*.22,grand?h*.90:h*.83,grand?h:h*.93,d*.02,d*.05,C.dark);
+}
+function gardenPlanter(b:Builder,w:number,d:number,h:number):void {
+  const rim=h*.55, t=Math.min(w,d)*.10;
+  b.loft([-w*.43,w*.43,-d*.43,d*.43],[-w/2,w/2,-d/2,d/2],0,rim,C.pot,C.pot);
+  b.box(-w/2+t,w/2-t,rim,rim+.01,-d/2+t,d/2-t,C.dark);
+  for(let i=0;i<5;i++){
+    const x=-w*.34+i*w*.17,z=(i%2?1:-1)*d*.12,r=Math.min(w*.13,d*.22);
+    b.cyl(x,z,r,rim,h*(.82+.04*(i%3)),C.plant,C.plantTop,9);
+    b.cyl(x,z,r*.66,h*(.82+.04*(i%3)),h,C.plant,C.plantTop,8);
+  }
+}
+function gardenBench(b:Builder,w:number,d:number,h:number):void {
+  const y=h*.52,t=Math.min(w,d)*.065;
+  for(const x of [-w*.4,w*.4]){
+    for(const z of [-d*.35,d*.35])b.box(x-t,x+t,0,y,z-t,z+t,C.metal);
+    b.box(x-t,x+t,y-.04,h,-d*.47,-d*.36,C.metal);
+  }
+  for(let i=0;i<5;i++){const z=-d*.41+i*d*.17;b.box(-w/2,w/2,y-.035,y,z,z+d*.145,C.wood,C.woodTop);}
+  for(let i=0;i<3;i++){const a=y+h*(.1+i*.12);b.box(-w/2,w/2,a,a+h*.09,-d*.44,-d*.36,C.wood,C.woodTop);}
+}
 /** Straight stair rising towards -z (the back), with a handrail on the +x side. */
 function stairs(b: Builder, w: number, d: number, h: number): void {
   const n = Math.max(3, Math.round(h / 0.18));
@@ -1819,6 +1876,20 @@ function buildModel(buf: GeoBuffer, lines: LineBuffer, shadow: GeoBuffer, f: Fur
     case "tv_board":
       tvBoard(b, w, d, h);
       break;
+    case "piano":
+    case "grand_piano":
+      piano(b,w,d,h,f.type==="grand_piano");
+      break;
+    case "piano_bench":
+      legs(b,w,d,h*.84,Math.min(w,d)*.065,.025,C.wood);
+      b.pad(-w/2,w/2,h*.82,h,-d/2,d/2,C.fabric,C.fabricTop,.025);
+      break;
+    case "garden_planter":
+      gardenPlanter(b,w,d,h);
+      break;
+    case "garden_bench":
+      gardenBench(b,w,d,h);
+      break;
     case "plant":
       plant(b, w, d, h);
       break;
@@ -1826,9 +1897,13 @@ function buildModel(buf: GeoBuffer, lines: LineBuffer, shadow: GeoBuffer, f: Fur
       rug(b, w, d);
       return; // flat, no contact shadow
     case "stairs":
-    case "stairs_u": {
+    case "stairs_u":
+    case "stairs_l":
+    case "stairs_spiral":
+    case "stairs_floating":
+    case "stairs_steel": {
       const layout=hsStairLayout(f.type,w,d,h,f.variant);
-      if(layout) hsDrawStair(b,layout);
+      if(layout) hsDrawStair(b,layout,f.type);
       else if(f.type==="stairs_u") stairsU(b,w,d,h);
       else stairs(b,w,d,h);
       break;

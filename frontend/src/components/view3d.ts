@@ -145,7 +145,7 @@ import { loadFun } from "../load-fun.ts";
 import { loadWalk } from "../load-walk.ts";
 import { detectionKind, scaleGlow, buildMarkers, cameraMotionSensors, openMoreInfo, setCameraSensors, stateText, toggleEntity } from "../markers.ts";
 import { activeSections, roofUnderAt, sectionAbove, sectionCutsBelow } from "../roof-sections.ts";
-import { centroid, furnitureFootprint, gangEntities, gangsOf, GANG_TYPES, STAIR_TYPES, TECH_TYPES, isLamp, setTerrain, poolFloorY, LAMP_MODEL, LIFT_SPOTS, outdoorGround, pointInPolygon, poolWaterY, spotDepth, surfaceHeight, zonesOf, type Building, type Floor, type Furniture, type Pet, type StartView } from "../model.ts";
+import { centroid, furnitureFootprint, gangEntities, gangsOf, GANG_TYPES, STAIR_TYPES, TECH_TYPES, lampVariant, isLamp, setTerrain, poolFloorY, LAMP_MODEL, LIFT_SPOTS, outdoorGround, pointInPolygon, poolWaterY, spotDepth, surfaceHeight, zonesOf, type Building, type Floor, type Furniture, type Pet, type StartView } from "../model.ts";
 
 import { pathLength, pipePath, pointAlong, type P3 } from "../geometry/runs.ts";
 import { pipePieces, poolAreas, poolNodeAt, poolWallNormal, underBasin, PIPE_IDLE, type PipePiece } from "../pool-runs.ts";
@@ -284,6 +284,8 @@ export class Fp3dView3d extends LitElement {
     rooms: { attribute: false, hasChanged: (a: string[] | null, b: string[] | null) => (a ?? []).join(",") !== (b ?? []).join(",") },
     noSave: { attribute: false },
     floorId: { attribute: false },
+    floorGroup: { attribute: false },
+    adaptiveLabels: { attribute: false },
     roomId: { attribute: false },
     wallMode: { attribute: false },
     explode: { type: Boolean },
@@ -441,6 +443,8 @@ export class Fp3dView3d extends LitElement {
   /** How long the last full sync took (ms, smoothed), shown with the stats. */
   private syncMs = 0;
   declare floorId: string | null;
+  declare floorGroup: string[];
+  declare adaptiveLabels: boolean;
   declare roomId: string | null;
   declare wallMode: WallMode;
   declare explode: boolean;
@@ -822,6 +826,8 @@ export class Fp3dView3d extends LitElement {
     this.replay = null;
     this._info = null;
     this.floorId = null;
+    this.floorGroup = [];
+    this.adaptiveLabels = false;
     this.roomId = null;
     this.wallMode = "auto";
     this.explode = true;
@@ -1179,7 +1185,8 @@ export class Fp3dView3d extends LitElement {
       this.syncDevices(true);
       void this.syncPets();
       void this.syncGhost();
-      this.viewer.setFloor(this.floorId, false);
+      this.viewer.setAdaptiveLabels(this.adaptiveLabels);
+      this.viewer.setFloor(this.floorId, false, this.floorGroup);
       if (this.roomId) this.viewer.selectRoom(this.roomId);
     } catch (err) {
       // the browser hands out no WebGL context (after a graphics driver crash, or with hardware acceleration off):
@@ -1294,7 +1301,8 @@ export class Fp3dView3d extends LitElement {
     if (changed.has("_thumbs") || changed.has("_narrowStage")) v.setLabelInset(this._thumbs.length ? (this.narrowThumbs ? 136 : 184) : 0);
     // a phone shows no floor pictures: none are drawn and the floors' labels keep the whole width
     if (changed.has("clean") || changed.has("_narrowStage")) this.scheduleThumbs();
-    if (changed.has("floorId")) v.setFloor(this.floorId);
+    if (changed.has("adaptiveLabels")) v.setAdaptiveLabels(this.adaptiveLabels);
+    if (changed.has("floorId") || changed.has("floorGroup") && JSON.stringify(changed.get("floorGroup")) !== JSON.stringify(this.floorGroup)) v.setFloor(this.floorId, true, this.floorGroup);
     if (changed.has("roomId") && (this.roomId || changed.get("roomId"))) v.selectRoom(this.roomId);
     if (changed.has("wallMode")) v.setWallMode(this.wallMode);
     if (changed.has("keepView")) v.setKeepView(this.keepView);
@@ -4124,7 +4132,7 @@ export class Fp3dView3d extends LitElement {
         colorCapable(st) &&
         typeof st.attributes.effect === "string" &&
         !/^(none|off|solid|static|normal|white|colou?r|rgb|manual|default|-|)$/i.test(st.attributes.effect.trim()),
-      variant: f.variant,
+      variant: lampVariant(f.type,f.variant),
       show: f.marker ?? undefined,
       fromFurniture: true,
     };

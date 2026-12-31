@@ -11383,6 +11383,11 @@ export class Fp3dEditor extends LitElement {
                 >${this.t("floor_name")}
                 <input .value=${floor.name} ?disabled=${!admin} @change=${(e: Event) => this.updateFloor({ name: (e.target as HTMLInputElement).value })}
               /></label>
+              <label class="hs3d-field hs3d-wide">${this.t("floor_display_level")}
+                <input maxlength="120" .value=${floor.display_level ?? ""} placeholder=${this.t("floor_display_auto")} ?disabled=${!admin}
+                  @change=${(e: Event) => this.updateFloor({display_level:(e.target as HTMLInputElement).value.trim() || null})} />
+                <small class="hs3d-sub">${this.t("floor_display_hint")}</small>
+              </label>
               ${this.len(this.t("elevation"), floor.elevation, (v) => this.updateFloor({ elevation: v }))}
               ${admin
                 ? html`<div class="hs3d-field hs3d-wide hs3d-shift" title=${this.t("floor_shift_hint")}>
@@ -12183,7 +12188,7 @@ export class Fp3dEditor extends LitElement {
     const choices: [StairKind,string][] = [["straight",txt("Gerade","Straight")],["l",txt("L-Treppe mit Podest","L stair with landing")],["u",txt("U-Treppe mit Podest","U stair with landing")],["spiral",txt("Spindeltreppe","Spiral stair")]];
     const set = (kind: StairKind,steps: number,turn: number) => {
       if (!this.isAdmin || this.furnitureItem?.id !== f.id) return;
-      const patch: Partial<Furniture> = {type:kind === "u" ? "stairs_u" : "stairs",variant:hsStairVariant(kind,steps,turn)};
+      const patch: Partial<Furniture> = {type:kind===cfg.kind?f.type:({u:"stairs_u",l:"stairs_l",spiral:"stairs_spiral",straight:"stairs"}[kind]),variant:hsStairVariant(kind,steps,turn)};
       if (kind !== cfg.kind) {
         if (kind === "spiral") patch.w = patch.d = Math.max(1.6,Math.min(f.w,f.d));
         if (kind === "u" || kind === "l") { patch.w=Math.max(2,f.w); patch.d=Math.max(2.4,f.d); }

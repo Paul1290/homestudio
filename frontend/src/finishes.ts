@@ -83,6 +83,14 @@ const BUILTIN: Record<string, readonly FinishRole[]> = {
   worktop: ["wood"],
   stairs: ["wood"],
   stairs_u: ["wood"],
+  stairs_l: ["wood"],
+  stairs_spiral: ["wood"],
+  stairs_floating: ["wood"],
+  stairs_steel: ["wood"],
+  piano: ["wood"],
+  grand_piano: ["wood"],
+  piano_bench: ["wood","fabric"],
+  garden_bench: ["wood"],
 };
 
 /** The roles an item can take a finish for (empty: none, e.g. a device). */

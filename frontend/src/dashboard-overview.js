@@ -1,6 +1,8 @@
 // Interactive house overview and embedded map, migrated from the shipped HomeStudio bundle.
 import { dashboardChrome } from "./dashboard-chrome.js";
-import { floorDistance, packFloorLabels } from "./dashboard-labels.js";
+import { floorDistance, positionFloorLabels } from "./dashboard-labels.js";
+
+import { floorGroups, mappedFloorId } from "./floor-groups.ts";
 
 export function defineStudioOverview({ LitElement, html, css, nothing, indexBuilding, weatherEntity, weatherNames, hsHeatCatalog, hsPipeAt }) {
   if (customElements.get("homestudio-overview")) return;
@@ -10,6 +12,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     floor: "m2 8 10-5 10 5-10 5z M2 12l10 5 10-5M2 16l10 5 10-5",
     room: "M3 21V3h18v18h-6M3 21h6M11 3v8H3M16 11h5",
     device: "M8 15a7 7 0 1 1 8 0l-1 2H9zM9 20h6M11 22h2",
+    sensor: "M12 3v10a4 4 0 1 1-4 4c0-1.7.8-2.9 2-3.6V3a1 1 0 1 1 2 0z",
+    switch: "M4 8h16v8H4zM9 8v8",
+    cover: "M4 3h16v18H4zM4 7h16M4 11h16M4 15h16",
+    media: "M3 5h18v13H3zM9 21h6",
     heat: "M12 2c3 5-1 6 3 9l3-4c7 10-1 15-6 15S1 16 6 10c0 2 1 3 2 3C7 8 12 7 12 2z",
     energy: "m14 2-11 12h8l-1 8 11-12h-8z",
     search: "M17 10A7 7 0 1 1 3 10a7 7 0 0 1 14 0Zm-2 5 6 6",
@@ -133,26 +139,30 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         (a) => !card.roomsLocked || (a.roomId && card.allowed(a.roomId)),
       );
       const rooms = children.filter((i) => i.kind === "room");
+      const levels = floorGroups(floors);
+      const levelNames = new Map(levels.flatMap(g=>g.floors.map(f=>[f.id,g.name])));
+      const roomNames = new Map(rooms.map(r=>[r.roomId,r.name]));
       const count = (n) => (n === 1 ? "1 Raum" : n + " Räume");
       const first = floors.find((f) => f.elevation >= 0) ?? floors[0];
       items.push({
         ...base,
         kind: "building",
         name: planName,
-        where: (floors.length === 1 ? "1 Etage" : floors.length + " Etagen") + " · " + count(rooms.length),
+        where: (levels.length === 1 ? "1 Etage" : levels.length + " Etagen") + " · " + count(rooms.length),
         anchor: center(floors.reduce((a,b)=>a.elevation+a.height>b.elevation+b.height?a:b,first), entry.id === "main" ? null : entry.site),
       });
+      for(const level of levels) {
+        const floorIds=level.floors.map(f=>f.id);
+        const elevation=Math.min(...level.floors.map(f=>f.elevation));
+        const height=Math.max(...level.floors.map(f=>f.elevation+f.height))-elevation;
+        const combined={...level.primary,elevation,height,rooms:level.floors.flatMap(f=>f.rooms)};
+        items.push({...base,kind:"floor",floorId:level.primary.id,floorIds,name:level.name,
+          anchor:center(combined,entry.id==="main"?null:entry.site),
+          where:planName+" · "+count(rooms.filter(r=>floorIds.includes(r.floorId)).length)});
+      }
       for (const floor of floors) {
-        const where = [planName, floor.name].filter(Boolean).join(" · "),
+        const where = [planName, levelNames.get(floor.id)].filter(Boolean).join(" · "),
           floorId = floor.id;
-        items.push({
-          ...base,
-          floorId,
-          kind: "floor",
-          name: floor.name || "Etage",
-          anchor: center(floor, entry.id === "main" ? null : entry.site),
-          where: planName + " · " + count(rooms.filter((r) => r.floorId === floorId).length),
-        });
         if (card.roomsLocked) continue;
         const heat = { ...base, floorId, kind: "heat", where };
         for(const room of floor.rooms) {
@@ -193,7 +203,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
             ),
           );
       }
-      for (const a of children) items.push({ ...base, ...a, where: [planName, a.where].filter(Boolean).join(" · ") });
+      for (const a of children) items.push({ ...base, ...a, roomName:roomNames.get(a.roomId),
+        levelName:levelNames.get(a.floorId), where: [planName, levelNames.get(a.floorId), a.kind==="device"?roomNames.get(a.roomId):null].filter(Boolean).join(" · ") });
     }
     if (site)
       for (const pipe of watch.site(data)?.siteThermalPipes ?? [])
@@ -348,10 +359,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           const room = this.targets.find(a => a.kind === "room" &&
             this.sceneRoom(a) === card._roomId && (!floor || this.sceneFloor(a) === floor));
           if (room && room !== item) this.selectTarget(room);
-        } else if ((item && (item.planId ?? null) !== (card.hsPlan ?? null)) || item?.kind === "room" || (item?.floorId && this.sceneFloor(item) !== floor) ||
+        } else if ((item && (item.planId ?? null) !== (card.hsPlan ?? null)) || item?.kind === "room" || (item?.floorId && !this.matchesLevel(item,floor)) ||
                    (card._floorId && (!item || item.kind === "building"))) {
           const level = card._floorId && this.targets.find(a => a.kind === "floor" &&
-            (!card.hsPlan || a.planId === card.hsPlan) && this.sceneFloor(a) === floor);
+            (!card.hsPlan || a.planId === card.hsPlan) && this.matchesLevel(a,floor));
           this.selectTarget(level ?? this.activePlan);
         }
         this.requestUpdate();
@@ -523,7 +534,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         if(item?.kind!=="floor"||!a)continue;
         const fv=v.floorMap.get(this.sceneFloor(item));
         if(!fv?.group.visible)continue;
-        const y=fv.floor.elevation+fv.y;
+        const y=a.elevation+fv.y;
         const distance=floorDistance(a,cam,y);
         if(distance>this.labelSettings.floorPinDistance)continue;
         const mid=project(a.x,y+a.height*.55,a.z);
@@ -544,13 +555,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         ?levels.filter(l=>l.item.planId===plan):[];
       const floorPositions=new Map();
       if(chosen.length){
-        const left=Math.min(...chosen.map(l=>l.left)),right=Math.max(...chosen.map(l=>l.right));
-        const w=Math.max(...chosen.map(l=>l.width));
-        const side=width-right>=left?"right":"left";
-        const x=Math.min(width-w/2-8,Math.max(w/2+8,side==="right"?right+w/2+14:left-w/2-14));
-        const dockHere=dock&&x+w/2>dock.left-4&&x-w/2<dock.right+4;
-        const entries=chosen.map(l=>({...l,h:l.height||36,x,side}));
-        for(const l of packFloorLabels(entries,top+8,Math.min(bottom-8,dockHere&&dock.top>top+80?dock.top-8:bottom-8))){
+        for(const l of positionFloorLabels(chosen,width,top+8,bottom-8,dock)){
           floorPositions.set(l.index,l);
         }
       }
@@ -634,11 +639,13 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     sceneFloor(item) {
       if (!item.floorId || !this.card?.isSite || !item.planId || item.planId === "main") return item.floorId;
       const source = this.card.watch.all(this.card.data).get(item.planId)?.floors.find(f => f.id === item.floorId);
-      const room = source?.rooms[0];
-      const id = item.planId + ":" + item.floorId;
-      // composeSite merges floors at the same level, prefixing their rooms.
-      const floors = this.card.hsShownPlan()?.floors ?? [];
-      return floors.find(f => f.id === id || room && f.rooms.some(r => r.id === item.planId + ":" + room.id))?.id ?? id;
+      return source?mappedFloorId(source,item.planId,this.card.hsShownPlan()?.floors??[]):item.planId+":"+item.floorId;
+    }
+    matchesLevel(item, sceneFloor) {
+      return (item.floorIds??[item.floorId]).some(floorId=>this.sceneFloor({...item,floorId})===sceneFloor);
+    }
+    levelForItem(item) {
+      return item&&this.targets.find(a=>a.kind==="floor"&&a.planId===item.planId&&a.floorIds.includes(item.floorId));
     }
     scenePoint(item) {
       if (!this.card?.isSite || !item.planId || item.planId === "main" || item.world) return item;
@@ -673,9 +680,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     async go(item) {
       if (!item || !this.card) return;
       const current=this.card;
+      const level=this.levelForItem(item);
       if(item.kind==="room"&&!current.roomsLocked&&!current._config.floor&&
-        ((current.hsPlan??null)!==(item.planId??null)||current._floorId!==this.sceneFloor(item))){
-        item=this.targets.find(a=>a.kind==="floor"&&a.planId===item.planId&&a.floorId===item.floorId)??item;
+        ((current.hsPlan??null)!==(item.planId??null)||!current._floorId||!(level?this.matchesLevel(level,current._floorId):current._floorId===this.sceneFloor(item)))){
+        item=level??item;
       }
       if(this.beforeHeat!=null && item.kind!=="heat" && item.kind!=="device") this.selectGroup("building");
       const card = this.card,
@@ -717,8 +725,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
             viewer.focus(floorId, point.x, point.z, 0.35, null, { radius: Math.max(4.6, span * 2.1), phi: 0.4 });
           } else if (item.kind === "floor" && item.anchor) {
             const a=item.anchor,fv=viewer.floorMap.get(floorId);
-            const target=viewer.controls.view.target.clone().set(a.x,fv.floor.elevation+fv.ty+a.height*.3,a.z);
-            const size=target.clone().set(a.halfX*2,a.height*.5,a.halfZ*2);
+            const target=viewer.controls.view.target.clone().set(a.x,a.elevation+fv.ty+a.height*.3,a.z);
+            const size=target.clone().set(a.halfX*2,a.height,a.halfZ*2);
             const phi=viewer.controls.view.phi;
             viewer.controls.flyTo({target,radius:Math.max(4,viewer.distanceFor(size)*1.07),phi:Math.min(.68,Math.max(.45,phi))},650,true);
             viewer.invalidate();
@@ -810,6 +818,24 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       ));
       return scope.filter((i) => i.kind === this.group);
     }
+    deviceSections(results) {
+      const groups=new Map();
+      for(const item of results){
+        const heading=item.roomName||"Ohne Raum";
+        const key=JSON.stringify([item.planId,item.levelName,item.roomId]);
+        if(!groups.has(key))groups.set(key,{heading,where:[item.planName,item.levelName].filter(Boolean).join(" · "),items:[]});
+        groups.get(key).items.push(item);
+      }
+      const sections=[...groups.values()].sort((a,b)=>a.where.localeCompare(b.where,"de")||a.heading.localeCompare(b.heading,"de"));
+      return html`${sections.map((g,index)=>html`<details class="device-section" ?open=${index===0||sections.length<=4||g.items.some(i=>i===this.selection||this.card?._roomId===this.sceneRoom(i))}>
+        <summary>${icon("room")}<span><b>${g.heading}</b><small>${g.where}</small></span><em>${g.items.length}</em>${icon("next")}</summary>
+        <div class="device-list">${g.items.slice().sort((a,b)=>a.name.localeCompare(b.name,"de")).map(i=>this.row(i,true))}</div>
+      </details>`)}`;
+    }
+    deviceIcon(item) {
+      const domain=item.entity?.split(".")[0];
+      return ({sensor:"sensor",binary_sensor:"sensor",climate:"heat",water_heater:"heat",switch:"switch",input_boolean:"switch",cover:"cover",media_player:"media"})[domain]??"device";
+    }
     row(item, nested = false) {
       const value = readable(this.hass, item.entity);
       return html`<button
@@ -818,7 +844,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         aria-current=${this.selection === item ? "true" : nothing}
         @click=${() => this.go(item)}
       >
-        <span class="glyph">${icon(item.kind)}</span>
+        <span class="glyph">${icon(item.kind==="device"?this.deviceIcon(item):item.kind)}</span>
         <span class="info"><b>${item.name}</b>
           ${!nested || item.kind === "building" ? html`<small>${item.where}</small>` : nothing}
         </span>
@@ -828,8 +854,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     buildingNavigation(results) {
       const plan=this.activePlan;
       const context=!!plan && (!this.wholeSite || !!this.card?.hsPlan);
-      const level=this.card?._floorId?this.floors.find(f=>this.sceneFloor(f)===this.card.currentFloor()):null;
-      const rooms=level?this.targets.filter(r=>r.kind==="room"&&r.planId===level.planId&&r.floorId===level.floorId):[];
+      const level=this.card?._floorId?this.floors.find(f=>this.matchesLevel(f,this.card.currentFloor())):null;
+      const rooms=level?this.targets.filter(r=>r.kind==="room"&&r.planId===level.planId&&level.floorIds.includes(r.floorId)):[];
       const overview=this.labelSettings.sidebarMode==="overview";
       const showBuildings=!context||overview;
       return html`
@@ -909,7 +935,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
               ${!results.length
                 ? html`<p>${this.card?.data?.error || (!this.card?.data?.building ? "Plan wird geladen …" :
                   search ? "Kein Treffer. Versuche einen Raum- oder Gerätenamen." : "Keine passenden Objekte in dieser Ansicht.")}</p>`
-                : results.map(i => this.row(i))}`}
+                : !search&&this.group==="device"?this.deviceSections(results):results.map(i => this.row(i))}`}
         </section>
         ${this.hostPanel.singleDashboard ? nothing : html`<button class="free" @click=${() => this.hostPanel.hsToggleOverview(this.pageData, false)}>${icon("grid")}Freies Layout${icon("next")}</button>`}
       </aside>`;
@@ -1082,7 +1108,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       };
       const site = active.planId === "site";
       const plan = this.activePlan,
-        level = this.floors.find((f) => f.floorId === item?.floorId) ?? (this.card?._floorId && this.floors.find(f=>this.sceneFloor(f)===this.card.currentFloor()));
+        level = this.levelForItem(item) ?? (this.card?._floorId && this.floors.find(f=>this.matchesLevel(f,this.card.currentFloor())));
       const title = site ? "Grundstück" : plan?.name || "Mein Zuhause";
       const building = site && plan?.planId && this.card?.hsPlan ? plan : null;
       const focused = item && (item.kind === "device" || item.kind === "heat");
@@ -1439,6 +1465,22 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .room-list .result { min-height:44px; padding:6px 8px; margin-bottom:4px; background:transparent; }
       .room-list .glyph { width:28px; height:28px; }
       .room-list .info b { font-size:14px; font-weight:500; }
+      .device-section { border:1px solid var(--line); border-radius:12px; margin:6px 0; overflow:hidden; background:var(--hs-raised); }
+      .device-section summary { display:flex; align-items:center; gap:8px; padding:10px 9px; list-style:none; cursor:pointer; }
+      .device-section summary::-webkit-details-marker { display:none; }
+      .device-section summary>svg { flex:none; width:16px; color:var(--soft); }
+      .device-section[open] summary>svg:last-child { transform:rotate(90deg); }
+      .device-section summary span { display:grid; gap:2px; flex:1; min-width:0; overflow-wrap:anywhere; }
+      .device-section summary b { font-weight:600; font-size:13px; }
+      .device-section summary small { font-size:11px; color:var(--soft); }
+      .device-section summary em { font-size:11px; font-weight:500; font-style:normal; color:var(--soft); }
+      .device-list { padding:0 5px 4px; }
+      .device-list .result { min-height:40px; padding:6px; margin:0; border:0; border-radius:8px; background:transparent; }
+      .device-list .result+.result { border-top:1px solid var(--line); }
+      .device-list .result:hover,.device-list .result[aria-current=true] { background:var(--selected); }
+      .device-list .glyph { width:26px; height:26px; border-radius:8px; }
+      .device-list .info b { font-size:13px; }
+      .device-list .value { font-size:12px; }
       .energyEmpty { text-align: center; margin: 12% auto; max-width: 210px; }
       .energyEmpty svg { color: var(--accent); display: block; margin: 0 auto 12px; width: 28px; height: 28px; }
       main {
@@ -1603,7 +1645,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         box-shadow: 0 0 0 4px #a4ffe42b;
       }
       .floor-pin {
-        min-height: calc(36px * var(--floor-pin-size));
+        min-height: calc(28px * var(--floor-pin-size));
+        padding:5px 9px; gap:5px;
         font-size: calc(12px * var(--floor-pin-size));
         background: color-mix(in srgb, var(--hs-chrome) var(--floor-pin-alpha), transparent);
       }

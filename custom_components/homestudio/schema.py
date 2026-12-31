@@ -963,6 +963,7 @@ _THERMAL = vol.Schema(
 
 FLOOR_SCHEMA = vol.Schema(
     {
+        vol.Optional("display_level"): vol.Any(None, vol.All(str, vol.Length(max=120))),
         vol.Required("id"): _ID,
         vol.Required("name"): _NAME,
         vol.Required("elevation"): vol.All(vol.Coerce(float), vol.Range(min=-100, max=500)),
