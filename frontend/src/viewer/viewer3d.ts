@@ -2611,6 +2611,7 @@ export class FloorplanViewer {
   private studioStartFloor: string | null = null;
   private studioTransparent = false;
   studioProject: (() => void) | null = null;
+  thermalLabelDistances?: { badges: number; cards: number };
 
   setStartView(view: StartView | null, floor: string | null = null): void {
     this.startView = view;
@@ -5131,14 +5132,31 @@ export class FloorplanViewer {
    * What lies under a screen point: a lamp, a linked piece of furniture or opening (their entity), or
    * a room. Walls are looked through (the ones in front are glass), furniture without an entity too.
    */
+  /** Only rendered, substantially opaque roof surfaces may obscure dashboard labels. */
+  labelRoofMeshes(): Mesh[] {
+    const meshes: Mesh[] = [];
+    this.roof?.group.traverseVisible(obj => {
+      if (obj instanceof Mesh && (obj.material as Material).opacity > .5) meshes.push(obj);
+    });
+    return meshes;
+  }
+
+  /** Place the label above its own roof instead of inside the attic. */
+  raiseBuildingLabel(point: Vector3, meshes = this.labelRoofMeshes()): void {
+    if (!meshes.length) return;
+    const ray = new Raycaster(new Vector3(point.x, point.y + 100, point.z), new Vector3(0, -1, 0), 0, 100);
+    const hit = ray.intersectObjects(meshes, false)[0];
+    if (hit) point.y = hit.point.y + 1;
+  }
+
   /** A ray from the camera through a screen point of the stage. */
-  buildingBlocked(point: Vector3): boolean {
+  buildingBlocked(point: Vector3, roofMeshes = this.labelRoofMeshes()): boolean {
     const delta = point.clone().sub(this.camera.position);
     const ray = new Raycaster(this.camera.position, delta.clone().normalize(), 0, delta.length() - .08);
     for (const f of this.floors) {
-      if (f.group.visible && f.o > .5 && ray.intersectObjects([f.wallMesh, f.floorMesh], false).length) return true;
+      if (f.group.visible && f.o > .5 && ray.intersectObjects([f.wallMesh, f.floorMesh].filter(m=>m.visible), false).length) return true;
     }
-    return !!this.roof?.group.visible && ray.intersectObject(this.roof.group, true).length > 0;
+    return ray.intersectObjects(roofMeshes, false).length > 0;
   }
 
   private rayAt(x: number, y: number): Raycaster {
@@ -6370,7 +6388,7 @@ export class FloorplanViewer {
     this.renderer.render(this.scene, this.camera);
     this.disposeRetired();
     // labels are placed only when the view or something on it moved (style writes cost layout)
-    if (this.viewChanged() || floorsMoving || this.labelsDirty) {
+    if (this.viewChanged() || floorsMoving || this.labelsDirty || (roofMoving && this.studioProject)) {
       this.labelsDirty = false;
       this.updateLabels();
       this.sky.viewChanged();

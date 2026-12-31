@@ -1,5 +1,12 @@
 # Changelog
 
+## HomeStudio 0.3.46
+
+- Gebäudeschilder liegen oberhalb des eigenen Dachs; tatsächlich verdeckende Gebäude bleiben berücksichtigt.
+- Speicher-Temperaturen und Infokarten erscheinen erst in konfigurierbarer Kameranähe. Rohrleitungen verdecken die Infokarte nicht mehr; Wände und Dächer weiterhin schon.
+- Ein Raumklick führt aus der Hausübersicht zuerst zur jeweiligen Etage. Etagen-Hologramme sind nach Sichtweite, Größe und Deckkraft einstellbar.
+- Die Uhrzeit steht links neben dem Wetter. Auch die Deckkraft des Navigationspfads ist einstellbar.
+
 ## HomeStudio 0.3.45
 
 - Dachausblendung und manuelle Dachsteuerung greifen auch im Live-Dashboard. Beim Einblenden aus einer isolierten Etage wird die Gebäudeansicht wiederhergestellt.

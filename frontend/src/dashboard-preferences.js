@@ -61,7 +61,15 @@ export function dashboardPreferences(html, nothing, icon) {
     return html`
       <details class="studio-section prefs"><summary>Navigation & Seitenleiste</summary>
         ${range("sidebarWidth","Breite")}
+        ${range("pathOpacity","Pfad-Deckkraft","%")}
         ${host.navigationSettings()}
+      </details>
+      <details class="studio-section prefs"><summary>3D-Beschriftungen</summary>
+        ${check("showFloorPins","Etagen-Hologramme anzeigen")}
+        ${ui.showFloorPins?html`${range("floorPinDistance","Etagen sichtbar bis","m")}${range("floorPinSize","Etagen-Größe","%")}${range("floorPinOpacity","Etagen-Deckkraft","%")}`:nothing}
+        ${range("thermalBadgeDistance","Speicher-Temperaturen sichtbar bis","m")}
+        ${range("thermalCardDistance","Speicher-Infokarten sichtbar bis","m")}
+        <small>Entfernung zur Kamera; 0 m blendet die jeweiligen Speicheranzeigen aus.</small>
       </details>
       <details class="studio-section prefs"><summary>Kopfbereich</summary>
         ${select("headerMode","Darstellung",{floating:"Schwebend",classic:"Eigene Zeile"})}

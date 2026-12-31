@@ -138,6 +138,16 @@ try {
       kiosk: !!root?.querySelector('header [aria-label="Kioskmodus"]'),
     };
   });
+  await openPrefs("Navigation & Seitenleiste");
+  await change('[data-chrome="pathOpacity"]',40); await settled();
+  assert.equal(await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".shell").style.getPropertyValue("--path-alpha")),"40%");
+  await openPrefs("3D-Beschriftungen");
+  await change('[data-chrome="floorPinDistance"]',35); await settled();
+  await change('[data-chrome="floorPinSize"]',90); await settled();
+  await change('[data-chrome="floorPinOpacity"]',60); await settled();
+  await change('[data-chrome="thermalBadgeDistance"]',5); await settled();
+  await change('[data-chrome="thermalCardDistance"]',12); await settled();
+  await change('[data-chrome="showFloorPins"]',false); await settled();
   await openPrefs("Kopfbereich");
   assert.equal((await overview()).kiosk,false);
   await change('[data-chrome="showKiosk"]', true); await settled();
@@ -249,6 +259,7 @@ try {
   await change('select[aria-label="Vorschauformat"]',"tablet"); await settled();
   await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty&&!ed._busy);
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.showTitle), false);
+  assert.deepEqual(await page.evaluate(()=>Object.fromEntries(["pathOpacity","floorPinDistance","floorPinSize","floorPinOpacity","thermalBadgeDistance","thermalCardDistance","showFloorPins"].map(k=>[k,savedLayout.pages[0].chrome[k]]))),{pathOpacity:40,floorPinDistance:35,floorPinSize:90,floorPinOpacity:60,thermalBadgeDistance:5,thermalCardDistance:12,showFloorPins:false});
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "furniture").visible), false);
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "fit").showLabel), true);
   const roofPrefs = () => page.evaluate(() => Object.fromEntries(

@@ -225,6 +225,12 @@ _DOCK_BUTTON = vol.Schema(
 )
 _CHROME = vol.Schema(
     {
+        vol.Optional("pathOpacity"): _NUMBER,
+        vol.Optional("floorPinDistance"): _finite_range(2, 60),
+        vol.Optional("floorPinOpacity"): _NUMBER,
+        vol.Optional("floorPinSize"): _finite_range(75, 130),
+        vol.Optional("thermalBadgeDistance"): _finite_range(0, 40),
+        vol.Optional("thermalCardDistance"): _finite_range(0, 60),
         vol.Optional("sidebarWidth"): _finite_range(220, 380),
         vol.Optional("headerMode"): vol.In(["floating", "classic"]),
         vol.Optional("headerAlign"): vol.In(["left", "center", "right"]),
@@ -251,6 +257,7 @@ _CHROME = vol.Schema(
         **{
             vol.Optional(key): bool
             for key in (
+                "showFloorPins",
                 "showKiosk",
                 "headerGlass",
                 "headerShadow",

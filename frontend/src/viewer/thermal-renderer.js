@@ -341,7 +341,7 @@ class ThermalLayer {
     texture.colorSpace = SRGBColorSpace;
     // CanvasTexture defaults to linear magnification and trilinear mipmaps.
     texture.generateMipmaps = true;
-    const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: true, depthWrite: false, toneMapped: false, opacity: 1 }));
+    const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, opacity: 1 }));
     const layout = hsInfoLayout(record.tank.infoCard);
     sprite.scale.set(layout.base, layout.base * 0.7, 1);
     sprite.userData.thermalBase = layout.base;
@@ -469,6 +469,11 @@ class ThermalLayer {
     }
     const parent = sprite.parent;
     parent.updateWorldMatrix(true, false);
+    const center = parent.localToWorld(new Vector3(0, record.tank.height * .5, 0));
+    if(projection?.cardDistance!=null && (projection.cardDistance===0 || center.distanceToSquared(camera)>projection.cardDistance**2)){
+      sprite.visible=false;
+      return;
+    }
     const cam = parent.worldToLocal(camera.clone()), len = Math.hypot(cam.x, cam.z), x = len > 1e-3 ? cam.x / len : 0, z = len > 1e-3 ? cam.z / len : 1;
     const layout = hsInfoLayout(c), side = c.position === "left" ? -1 : 1;
     const place = (size) => {
@@ -480,7 +485,6 @@ class ThermalLayer {
     const widthAt = (world) => hsInfoWorldWidth(layout, depth(world), projection.metersPerPixel, projection.viewportWidth);
     place(projection ? widthAt(parent.localToWorld(new Vector3(0, record.tank.height * 0.5, 0))) : layout.base);
     if (projection) place(widthAt(sprite.getWorldPosition(new Vector3())));
-    const center = parent.localToWorld(new Vector3(0, record.tank.height * .5, 0));
     const world=sprite.getWorldPosition(new Vector3());
     sprite.visible = !occluded?.(center) && !occluded?.(world);
     if (!sprite.visible || !projection?.camera) return;
@@ -539,8 +543,11 @@ class ThermalLayer {
       }
       for (const r of this.tanks) for (let k = 0; k < r.badges.length; k++) {
         const b = r.badges[k];
-        this.scaleChip(b.sprite, n);
-        b.sprite.visible = Zb(r.tank, k, r.target[k]) && !occluded?.(b.sprite.parent.localToWorld(new Vector3(0, r.tank.height * (0.2 + 0.3 * k), 0)));
+        const point=b.sprite.parent.localToWorld(new Vector3(0,r.tank.height*(.2+.3*k),0));
+        const limit=projection?.badgeDistance;
+        b.sprite.visible=Zb(r.tank,k,r.target[k]) &&
+          (limit==null || limit>0 && point.distanceToSquared(n)<=limit**2) && !occluded?.(point);
+        if(b.sprite.visible)this.scaleChip(b.sprite,n);
       }
     }
     for (let r of this.tanks) {
