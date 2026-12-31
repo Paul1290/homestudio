@@ -1097,7 +1097,7 @@ export class FloorplanViewer {
     const xs = room.points.map((p) => p[0]);
     const zs = room.points.map((p) => p[1]);
     const size = new Vector3(Math.max(...xs) - Math.min(...xs), fv.floor.cut_height, Math.max(...zs) - Math.min(...zs));
-    this.controls.flyTo({ target: new Vector3(cx, fv.floor.elevation + fv.ty + 0.3, cz), radius: Math.max(4, this.distanceFor(size) * 1.05), phi: 0.72 });
+    this.controls.flyTo({ target: new Vector3(cx, fv.floor.elevation + fv.ty + 0.3, cz), radius: Math.max(4, this.distanceFor(size) * 1.05, this.adaptiveLabels ? this.controls.view.radius * .8 : 0), phi: this.adaptiveLabels ? this.controls.view.phi : 0.72 });
   }
 
   setWallMode(mode: WallMode): void {
@@ -3839,6 +3839,7 @@ export class FloorplanViewer {
   setThermalMode(mode: "normal"|"focus"|"off"): void {
     if(this.thermalMode===mode)return;
     this.thermalMode=mode;
+    this.labelsDirty=true;
     if(mode==="focus")this.placeRoof(0);
     for(const floor of this.floors){floor.appliedO=-1;this.applyFloor(floor);}
     this.invalidate();
@@ -6547,7 +6548,7 @@ export class FloorplanViewer {
     const placed: { fv: FloorView; left: number; y: number; h: number }[] = [];
     for (const fv of this.floors) {
       const box = fv.bbox;
-      if (!(house && fv.o > 0.5 && box) || this.building?.settings.floor_labels === false) {
+      if (!(house && fv.o > 0.5 && box) || this.thermalMode === "focus" || this.building?.settings.floor_labels === false) {
         this.place(fv.label, null);
         continue;
       }

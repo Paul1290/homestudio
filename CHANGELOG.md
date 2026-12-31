@@ -1,5 +1,11 @@
 # Changelog
 
+## HomeStudio 0.3.49
+
+- Raumwahl im Dashboard richtet die Kamera auf den Raum, ohne den Rest der Etage wegzuzoomen.
+- Grundstücksweite Heizleitungen und Leitungen anderer Etagen werden in der Etagenansicht ausgeblendet. Zusammengefasste versetzte Ebenen und ihre Heizleitungen bleiben sichtbar; die Übersicht stellt das Netz wieder her.
+- Etagenmarkierungen im 3D-Bild werden im Wärme-Fokus ausgeblendet; die Navigation in der Sidebar bleibt verfügbar.
+
 ## HomeStudio 0.3.48
 
 - Zoomabhängige Raumnamen und Gerätesymbole mit gemeinsamer Kollisionsprüfung. Etagenmarkierungen bleiben näher an der jeweiligen Höhe statt sich auf einer Seite zu stapeln.

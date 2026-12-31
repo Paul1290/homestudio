@@ -226,3 +226,34 @@ test("thermal distance applies to pipe labels too, with zero explicitly disablin
   layer.step(0,16,camera,null,{pipeDistance:0});
   assert.equal(sprite.visible,false);
 });
+
+test("floor navigation hides site and other-level heating layers, including stacked reference floors",()=>{
+  const v=fixture(), ground=v.floors[0];
+  const pipe={id:"local",name:"Vorlauf",role:"supply",diameter:.05,entity:"",points:[{x:0,y:0,z:0},{x:3,y:0,z:0}]};
+  const thermal={tanks:[],pipes:[pipe]};
+  ground.floor.thermal=thermal;
+  for(const [id,elevation] of [["split",2],["upper",3]]){
+    const f={...ground,floor:{id,elevation,height:3,thermal},group:new Group()};
+    v.floors.push(f);v.floorMap.set(id,f);v.root.add(f.group);
+  }
+  v.building.siteThermalPipes=[{...pipe,id:"network",hsEndpoints:[]}];
+  const hooks=createThermalController(v,thermalLib);
+  hooks.sync();
+  const visible=()=>[...hooks.layers].filter(([,l])=>l.group.visible).map(([k])=>k);
+  assert.deepEqual(visible(),["ground","split","upper","site"]);
+  const layers=[...hooks.layers.values()];
+  v.floorId="upper";v.floorGroup=new Set(["split","upper"]);
+  hooks.step(0,16);
+  assert.deepEqual(visible(),["split","upper"]);
+  hooks.update({},"focus");
+  assert.deepEqual(visible(),["split","upper"]);
+  hooks.update({},"off");
+  assert.deepEqual(visible(),[]);
+  hooks.update({},"normal");
+  assert.deepEqual(visible(),["split","upper"]);
+  v.floorId=null;v.floorGroup.clear();
+  hooks.step(0,16);
+  assert.deepEqual(visible(),["ground","split","upper","site"]);
+  assert.deepEqual([...hooks.layers.values()],layers,"no thermal mesh rebuild");
+  hooks.clear();
+});

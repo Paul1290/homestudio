@@ -722,7 +722,15 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           } else if (item.kind === "room") {
             const room = viewer.floorMap.get(floorId)?.floor.rooms.find((r) => r.id === roomId);
             const span = room ? Math.max(...room.points.map(([x, z]) => Math.hypot(x - point.x, z - point.z))) : 3;
-            viewer.focus(floorId, point.x, point.z, 0.35, null, { radius: Math.max(4.6, span * 2.1), phi: 0.4 });
+            // Keep the surrounding rooms in view: at most a modest zoom from the
+            // selected (possibly split-level) storey's fitted camera distance.
+            const a=level?.anchor;
+            const size=viewer.controls.view.target.clone();
+            const floorRadius=a?viewer.distanceFor(size.set(a.halfX*2,a.height,a.halfZ*2))*1.07:viewer.controls.view.radius;
+            const back=1/Math.min(1,Math.max(.5,viewer.camera.aspect||1));
+            const target=size.set(point.x,viewer.floorMap.get(floorId).floor.elevation+viewer.floorMap.get(floorId).ty+.35,point.z);
+            viewer.controls.flyTo({target,radius:Math.max(4.6*back,span*2.1*back,floorRadius*.8)},650);
+            viewer.invalidate();
           } else if (item.kind === "floor" && item.anchor) {
             const a=item.anchor,fv=viewer.floorMap.get(floorId);
             const target=viewer.controls.view.target.clone().set(a.x,a.elevation+fv.ty+a.height*.3,a.z);
@@ -1114,7 +1122,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const focused = item && (item.kind === "device" || item.kind === "heat");
 
       const places = this.targets.filter((t) => t.kind === "building" && t.planId && t.anchor);
-      const levelPins=ui.showFloorPins&&!this.card?._roomId&&!this.card?._floorId&&!focused&&!this.card?.roomsLocked
+      const levelPins=opts.thermal_mode!=="focus"&&ui.showFloorPins&&!this.card?._roomId&&!this.card?._floorId&&!focused&&!this.card?.roomsLocked
         ?this.targets.filter(a=>a.kind==="floor"&&a.anchor&&(!this.card?.hsPlan||a.planId===this.card.hsPlan)):[];
       this.anchors=wholeSite&&!focused?[...places,...levelPins]:levelPins;
       const pin = focused && !item.world && this.viewer?.floorMap.get(this.sceneFloor(item));
