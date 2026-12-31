@@ -105,6 +105,15 @@ test("collectors, badges and picking follow the correct roof, free-standing unit
   assert.equal(house.tanks[0].badges[2].sprite.material.opacity,.5);
   assert.equal(house.tanks[0].info.sprite.material.opacity,.5);
   assert.equal(garden.tanks[0].info.sprite.material.opacity,1);
+  assert.equal(garden.tanks[0].info.sprite.material.depthTest,false);
+  v.thermalLabelDistances={badges:1,cards:1};
+  hooks.step(0,16);
+  assert.equal(garden.tanks[0].badges[2].sprite.visible,false);
+  assert.equal(garden.tanks[0].info.sprite.visible,false);
+  v.thermalLabelDistances={badges:30,cards:30};
+  hooks.step(0,16);
+  assert.equal(garden.tanks[0].badges[2].sprite.visible,true);
+  delete v.thermalLabelDistances;
   const pick=x=>{
     const ray=new Raycaster(new Vector3(x,10,0),new Vector3(0,-1,0));
     ray.camera=v.camera;
@@ -156,6 +165,15 @@ test("a nearer wall or roof hides a building pin, geometry beyond the pin does n
   v.roof.group.add(roof);
   v.roof.group.updateMatrixWorld(true);
   assert.equal(v.buildingBlocked(anchor),true);
+  const raised=anchor.clone();
+  v.raiseBuildingLabel(raised);
+  assert.ok(raised.y>5.5);
+  assert.equal(v.buildingBlocked(raised),false);
+  roof.visible=false;
+  assert.equal(v.buildingBlocked(anchor),false);
+  roof.visible=true;
+  roof.material.opacity=.1;
+  assert.equal(v.buildingBlocked(anchor),false);
 });
 
 test("boiler cards stay together and cannot appear through a wall or another card",async()=>{
@@ -175,6 +193,17 @@ test("boiler cards stay together and cannot appear through a wall or another car
   assert.equal(sprite.visible,false);
   place(()=>false);
   assert.equal(sprite.visible,true);
+  place(()=>false);
+  assert.equal(sprite.visible,false);
+  projection.occupied.length=0;
+  projection.cardDistance=8;
+  place(()=>false);
+  assert.equal(sprite.visible,false);
+  projection.cardDistance=20;
+  place(()=>false);
+  assert.equal(sprite.visible,true);
+  projection.occupied.length=0;
+  projection.cardDistance=0;
   place(()=>false);
   assert.equal(sprite.visible,false);
 });

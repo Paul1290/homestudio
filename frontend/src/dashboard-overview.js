@@ -87,6 +87,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       x: x * Math.cos(angle) - z * Math.sin(angle) + (site?.x ?? 0),
       z: x * Math.sin(angle) + z * Math.cos(angle) + (site?.y ?? 0),
       y: floor.elevation + floor.height + 1,
+      halfX: (xMax-xMin)/2, halfZ: (zMax-zMin)/2, angle, elevation: floor.elevation, height: floor.height,
     };
   };
   function heatItems(pipe, points, base) {
@@ -148,6 +149,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           floorId,
           kind: "floor",
           name: floor.name || "Etage",
+          anchor: center(floor, entry.id === "main" ? null : entry.site),
           where: planName + " · " + count(rooms.filter((r) => r.floorId === floorId).length),
         });
         if (card.roomsLocked) continue;
@@ -270,7 +272,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.tapCard = null;
       this.seq++;
       clearTimeout(this.retry);
-      if (this.viewer?.studioProject === this.project) this.viewer.studioProject = null;
+      if (this.viewer?.studioProject === this.project) { this.viewer.studioProject = null; this.viewer.thermalLabelDistances = undefined; }
       this.frameObserver?.disconnect();
       this.alertObserver?.disconnect();
       clearTimeout(this.resizeTimer);
@@ -368,7 +370,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         return;
       }
       if (this.viewer === v) return;
-      if (this.viewer) this.viewer.studioProject = null;
+      if (this.viewer) { this.viewer.studioProject = null; this.viewer.thermalLabelDistances = undefined; }
       this.viewer = v;
       v.studioProject = this.project;
       this.frameObserver?.disconnect();
@@ -423,6 +425,14 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       if (changed.has("selection")) {
         const path=this.renderRoot.querySelector(".crumbs");
         if(path) path.scrollLeft=path.scrollWidth;
+      }
+      if(this.viewer && this.labelSettings) {
+        const {thermalBadgeDistance:badges,thermalCardDistance:cards}=this.labelSettings;
+        const prev=this.viewer.thermalLabelDistances;
+        if(prev?.badges!==badges || prev?.cards!==cards){
+          this.viewer.thermalLabelDistances={badges,cards};
+          this.viewer.invalidate();
+        }
       }
       this.positionBars();
       this.layoutPins();
@@ -495,7 +505,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const rack = this.renderRoot.querySelector(".rack");
       const dock = this.renderRoot.querySelector(".dock");
       const top = rack.offsetTop;
-      const buttons = Array.from(layer.children, button => ({button, width: button.offsetWidth}));
+      const buttons = Array.from(layer.children, button => ({button, width: button.offsetWidth, height: button.offsetHeight}));
       this.pinBounds = {
         width: layer.clientWidth, height: layer.clientHeight, buttons,
         top, bottom: top + rack.offsetHeight,
@@ -512,14 +522,37 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const {width, height, buttons, top, bottom, dock} = this.pinBounds;
       const placed = [];
       const vector = v.controls.view.target.clone();
-      for (const [index, {button, width: w}] of buttons.entries()) {
-        const a = this.anchors[index]?.anchor;
+      const roofMeshes=v.labelRoofMeshes();
+      for (const [index, {button, width: w, height: h}] of buttons.entries()) {
+        const item=this.anchors[index], a = item?.anchor;
         if (!a) {
           button.hidden = true;
           continue;
         }
         const point = vector.set(a.x, a.y, a.z);
-        const blocked = !this.anchors[index].focus && v.buildingBlocked(point);
+        if(item.kind==="floor"){
+          const fv=v.floorMap.get(this.sceneFloor(item));
+          const cam=v.camera.position, dx=cam.x-a.x, dz=cam.z-a.z;
+          point.y=a.elevation+(fv?.y??0)+a.height*.55;
+          if(!fv?.group.visible || point.distanceTo(cam)>this.labelSettings.floorPinDistance){
+            button.hidden=true; continue;
+          }
+          // Put the label just outside the camera-facing edge, even on rotated buildings.
+          const c=Math.cos(a.angle),s=Math.sin(a.angle),len=Math.hypot(dx,dz);
+          if(len>.001){
+            const x=dx/len,z=dz/len;
+            const edge=Math.min(a.halfX/Math.max(.001,Math.abs(x*c+z*s)),a.halfZ/Math.max(.001,Math.abs(z*c-x*s)))+1.15;
+            point.x+=edge*x;point.z+=edge*z;
+            // Eaves can extend beyond the room outline. Move the pin out of
+            // the overhang without letting it travel across the property.
+            if(v.buildingBlocked(point,roofMeshes)){
+              point.x+=1.1*x;point.z+=1.1*z;
+            }
+          }
+        } else if(!item.focus) {
+          v.raiseBuildingLabel(point,roofMeshes);
+        }
+        const blocked = !item.focus && v.buildingBlocked(point,roofMeshes);
         const p = point.project(v.camera),
           x = ((p.x + 1) * width) / 2,
           y = ((1 - p.y) * height) / 2;
@@ -531,10 +564,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           y < top + 46 ||
           y > bottom - 26 ||
           (dock && x + w / 2 > dock.left - 4 && x - w / 2 < dock.right + 4 && y + 26 > dock.top && y - 46 < dock.bottom) ||
-          placed.some((b) => Math.abs(x - b.x) < (w + b.w) / 2 + 8 && Math.abs(y - b.y) < 48);
+          placed.some((b) => Math.abs(x - b.x) < (w + b.w) / 2 + 8 && Math.abs(y - b.y) < Math.max(h,b.h)+4);
         if (button.hidden !== hide) button.hidden = hide;
         if (!hide) {
-          placed.push({ x, y, w });
+          placed.push({ x, y, w, h });
           const pos = "translate(" + Math.round(x) + "px," + Math.round(y) + "px) translate(-50%,-100%)";
           if (button.style.transform !== pos) button.style.transform = pos;
         }
@@ -633,6 +666,11 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     }
     async go(item) {
       if (!item || !this.card) return;
+      const current=this.card;
+      if(item.kind==="room"&&!current.roomsLocked&&!current._config.floor&&
+        ((current.hsPlan??null)!==(item.planId??null)||current._floorId!==this.sceneFloor(item))){
+        item=this.targets.find(a=>a.kind==="floor"&&a.planId===item.planId&&a.floorId===item.floorId)??item;
+      }
       if(this.beforeHeat!=null && item.kind!=="heat" && item.kind!=="device") this.selectGroup("building");
       const card = this.card,
         ticket = ++this.seq;
@@ -937,11 +975,11 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           </div>
         </div>` : nothing}
         ${context ? html`<div class="context">${this.grip("context")}
-          ${ui.showWeather ? this.weather() : nothing}
           ${ui.showClock || ui.showDate ? html`<div class="clock">
             ${ui.showClock ? html`<b>${time.toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"})}</b>` : nothing}
             ${ui.showDate ? html`<span class="date">${time.toLocaleDateString("de-DE", {weekday:"short", day:"numeric", month:"short"})}</span>` : nothing}
           </div>` : nothing}
+          ${ui.showWeather ? this.weather() : nothing}
           ${kiosk ? this.button(this.kiosk ? "shrink" : "expand", this.kiosk ? "Kiosk beenden" : "Kioskmodus",
             () => this.hostPanel.setKiosk?.(!this.kiosk)) : nothing}
         </div>` : nothing}
@@ -1002,13 +1040,14 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const align = ["start", "end"].includes(ui.dockAlign) ? ui.dockAlign : "center";
       const light = rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 > 150;
       return `--dock-fg:${light ? "#14202b" : "#eef4fb"};--dock-align:${align};--sidebar:${ui.sidebarWidth}px;--header-scale:${ui.headerSize / 100};--header-gap:${ui.headerGap}px;
-        --header-alpha:${ui.headerOpacity}%;--header-blur:${ui.headerGlass ? "blur(12px)" : "none"};
+        --path-alpha:${ui.pathOpacity}%;--floor-pin-alpha:${ui.floorPinOpacity}%;--floor-pin-size:${ui.floorPinSize/100};--header-alpha:${ui.headerOpacity}%;--header-blur:${ui.headerGlass ? "blur(12px)" : "none"};
         --header-shadow:${ui.headerShadow ? shadow : "none"};--dock-shadow:${ui.dockShadow ? shadow : "none"};
         --dock-gap:${ui.dockGap}px;--dock-icon:${ui.dockSize}px;--dock-color:${dock};
         --dock-alpha:${ui.dockOpacity}%;--dock-blur:blur(${ui.dockBlur}px)`;
     }
     render() {
       const ui = dashboardChrome(this.pageData.chrome, this.pageData.widgets);
+      this.labelSettings=ui;
       const active = this.effective,
         opts = active.view ?? {},
         item = this.selection;
@@ -1032,7 +1071,9 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
 
       const places = this.targets.filter((t) => t.kind === "building" && t.planId && t.anchor);
       this.anchors =
-        site && !this.card?._roomId && !this.card?._floorId && !focused && places.length > 1 ? places : [];
+        wholeSite && !focused ? places :
+          ui.showFloorPins && !this.card?._roomId && !this.card?._floorId && !focused && !this.card?.roomsLocked && (!site || building)
+            ? this.floors.filter(a=>a.anchor) : [];
       const pin = focused && !item.world && this.viewer?.floorMap.get(this.sceneFloor(item));
       if (pin) {
         const point = this.scenePoint(item);
@@ -1052,7 +1093,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
               @studio-home=${this.reset}
             ></homestudio-studio-building>
             <div class="pins">
-              ${this.anchors.map((a) => html`<button class=${a.focus || building?.planId === a.planId ? "pin selected" : "pin"} @click=${() => this.go(a)}>${icon(a.focus ? "mark" : "building")}<span>${a.name}</span></button>`)}
+              ${this.anchors.map((a) => html`<button data-kind=${a.kind} class=${a.focus ? "pin selected" : a.kind==="floor" ? "pin floor-pin" : "pin"} @click=${() => this.go(a)}>${icon(a.focus ? "mark" : a.kind==="floor" ? "floor" : "building")}<span>${a.name}</span></button>`)}
             </div>
           </div>
           <div class="hud">
@@ -1484,6 +1525,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .grip:active { cursor:grabbing; }
       .tools { gap: 8px; flex: none; }
       .crumbs {
+        background: color-mix(in srgb, var(--hs-chrome) var(--path-alpha, 92%), transparent);
         color: var(--soft);
         overflow: auto;
         scrollbar-width: none;
@@ -1561,6 +1603,11 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         height: 7px;
         border-radius: 50%;
         box-shadow: 0 0 0 4px #a4ffe42b;
+      }
+      .floor-pin {
+        min-height: calc(36px * var(--floor-pin-size));
+        font-size: calc(12px * var(--floor-pin-size));
+        background: color-mix(in srgb, var(--hs-chrome) var(--floor-pin-alpha), transparent);
       }
       .pin:hover,
       .pin.selected {

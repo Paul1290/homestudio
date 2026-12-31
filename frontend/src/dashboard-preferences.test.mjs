@@ -22,3 +22,17 @@ test("zoom presets and legacy dashboard values resolve to ordered endpoints",()=
     assert.deepEqual(roofInterval({roof_fade_start:start,roof_fade_range:span}),[start,start+span]);
   }
 });
+
+test("dashboard label defaults and bounded camera distances",()=>{
+  const defaults=dashboardChrome();
+  assert.equal(defaults.showFloorPins,true);
+  assert.equal(defaults.thermalBadgeDistance,8);
+  assert.equal(defaults.thermalCardDistance,16);
+  const edited=dashboardChrome({showFloorPins:false, floorPinDistance:99, thermalBadgeDistance:0, thermalCardDistance:-5, pathOpacity:0, floorPinSize:20});
+  assert.equal(edited.showFloorPins,false);
+  assert.equal(edited.floorPinDistance,60);
+  assert.equal(edited.thermalBadgeDistance,0);
+  assert.equal(edited.thermalCardDistance,0);
+  assert.equal(edited.pathOpacity,0);
+  assert.equal(edited.floorPinSize,75);
+});

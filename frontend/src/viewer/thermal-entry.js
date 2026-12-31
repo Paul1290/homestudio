@@ -104,7 +104,7 @@ export function createThermalController(viewer, lib) {
     if(!layers.size||mode==="off")return false;
     let moving=false;
     const camera=viewer.camera, blocked=occlusion();
-    const projection={camera,occupied:[],forward:camera.getWorldDirection(new Vector3()),metersPerPixel:2*Math.tan(camera.fov*Math.PI/360)/Math.max(1,viewer.size.h),viewportWidth:viewer.size.w};
+    const projection={camera,occupied:[],badgeDistance:viewer.thermalLabelDistances?.badges,cardDistance:viewer.thermalLabelDistances?.cards,forward:camera.getWorldDirection(new Vector3()),metersPerPixel:2*Math.tan(camera.fov*Math.PI/360)/Math.max(1,viewer.size.h),viewportWidth:viewer.size.w};
     for(const [id,layer] of layers){
       layer.group.visible=place(id,layer);
       if(layer.group.visible&&layer.step(now,dt,camera.position,blocked,projection))moving=true;

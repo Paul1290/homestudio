@@ -246,6 +246,9 @@ try {
   await page.waitForFunction(()=>over().viewer.thermalMode!=="focus");
   assert.deepEqual(await checkBounds(), [], "1280×800 default layout");
   assert.equal(await page.evaluate(() => rootOv().querySelectorAll(".pin").length), 3);
+  assert.ok(await page.evaluate(()=>!!rootOv().querySelector('.context .clock + .weather')), "clock must precede weather");
+  await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="building"]:not([hidden])').length===3);
+  console.log("Visible building labels",await page.evaluate(()=>[...rootOv().querySelectorAll(".pin:not([hidden])")].map(p=>p.textContent.trim())));
   const initial = await page.evaluate(() => JSON.stringify(db.page));
   await page.evaluate(() => {
     window.originalViewer = over().viewer;
@@ -291,7 +294,15 @@ try {
   await click('.result[data-kind="building"]', "Gartenhaus");
   await selected("building");
   await page.waitForFunction(() => rootOv().querySelector('.result[data-kind="building"][aria-current="true"]')?.textContent.includes("Gartenhaus"));
-  await click('.result[data-kind="floor"]');
+  await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="floor"]:not([hidden])').length>0);
+  assert.ok(await page.evaluate(()=>{
+    const o=over(),old=o.labelSettings.floorPinDistance;
+    o.labelSettings.floorPinDistance=2;o.project();
+    const hidden=[...rootOv().querySelectorAll('.pin[data-kind="floor"]')].every(p=>p.hidden);
+    o.labelSettings.floorPinDistance=old;o.project();
+    return hidden;
+  }),"floor labels must be hidden beyond their configured distance");
+  await click('.pin[data-kind="floor"]:not([hidden])');
   await selected("floor");
   assert.ok(await page.evaluate(() => over().card._floorId === over().sceneFloor(over().selection)));
   await click('footer.dock [data-action="roof"]');
@@ -351,6 +362,11 @@ try {
   );
   await search("Kueche");
   await click('[data-kind="room"]');
+  if(await page.evaluate(()=>over().selection?.kind==="floor")){
+    await selected("floor");
+    await search("Kueche");
+    await click('[data-kind="room"]');
+  }
   await selected("room");
   await shot("room");
   assert.ok(await page.evaluate(()=>rootOv().querySelector('.crumbs [aria-current="location"]')?.textContent===over().selection.name));
@@ -364,7 +380,7 @@ try {
   );
   await click('[aria-label="Übersicht"]');
   await page.waitForFunction(() => !over().card.hsPlan && !over().card._roomId && !over().selection);
-  await page.evaluate(() => {
+  const tapGardenRoom=()=>page.evaluate(() => {
     const room = over().targets.find((i) => i.planId === "pgarten" && i.kind === "room");
     over()
       .card.view3d()
@@ -372,6 +388,10 @@ try {
         new CustomEvent("room-tap", { bubbles: true, composed: true, detail: { roomId: "pgarten:" + room.roomId } }),
       );
   });
+  await tapGardenRoom();
+  await selected("floor");
+  assert.equal(await page.evaluate(()=>over().card._roomId),null);
+  await tapGardenRoom();
   await selected("room");
   assert.ok(
     await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().sceneRoom(over().selection)),
