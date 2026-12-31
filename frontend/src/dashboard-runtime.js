@@ -404,9 +404,34 @@ class DashboardStudio extends ne {
     }}><option value="page">${this.singleDashboard?"Zur Grundstücksübersicht":"Dashboard-Seite öffnen"}</option><option value="more-info" ?disabled=${!entities.length && action.kind !== "more-info"}>Entitätsdetails öffnen</option><option value="navigate">HA-Seite öffnen</option><option value="toggle" ?disabled=${!toggles.length && action.kind !== "toggle"}>Gerät ein-/ausschalten</option><option value="scene" ?disabled=${!scenes.length && action.kind !== "scene"}>Szene starten</option></select></label>
     ${action.kind === "page" ? this.singleDashboard ? y : f`<label>Zielseite<select aria-label="Zielseite" .value=${action.pageId} @change=${e => valid({kind:"page", pageId:e.target.value})}>${this._layout.pages.map(page => f`<option value=${page.id} ?selected=${page.id === action.pageId}>${page.title}</option>`)}</select></label>` : ["more-info","toggle","scene"].includes(action.kind) ? f`<label>Entität<select aria-label="Entität" .value=${action.entityId} @change=${e => valid({kind:action.kind, entityId:e.target.value})}>${[...new Set([action.entityId, ...targets(action.kind)])].map(id => f`<option value=${id} ?selected=${id === action.entityId}>${this.hass?.states[id]?.attributes.friendly_name ?? id} · ${id}</option>`)}</select></label>` : f`<label>HA-Pfad<input aria-label="HA-Pfad" maxlength="512" placeholder="/lovelace/energie" .value=${action.path} @change=${e => valid({kind:"navigate", path:e.target.value.trim()})}></label>`}`;
   }
+  navStyle(pos) {
+    return pos ? `position:absolute;z-index:3;left:${pos.x}%;top:${pos.y}%;translate:-${pos.x}% -${pos.y}%` : "";
+  }
+  moveNavigation(e) {
+    if(!e.isPrimary || e.button!==0 || !this.canEdit)return;
+    const handle=e.currentTarget,nav=handle.parentElement,area=nav.parentElement.getBoundingClientRect();
+    const start=nav.getBoundingClientRect(),dx=e.clientX-start.x,dy=e.clientY-start.y;
+    const percent=(offset,size)=>Math.round(10000*Math.max(0,Math.min(1,offset/Math.max(1,size))))/100;
+    let pos;
+    handle.setPointerCapture(e.pointerId);
+    handle.onpointermove=event=>{
+      const box=nav.getBoundingClientRect();
+      pos={x:percent(event.clientX-dx-area.x,area.width-box.width),y:percent(event.clientY-dy-area.y,area.height-box.height)};
+      nav.style.cssText=this.navStyle(pos);
+    };
+    handle.onlostpointercapture=event=>{
+      handle.onpointermove=handle.onlostpointercapture=null;
+      if(pos)this.edit(layout=>{
+        const page=layout.pages.find(p=>p.id===this.page.id);
+        page.chrome??={};
+        page.chrome.positions={...page.chrome.positions,navigation:pos};
+      });
+    };
+  }
   renderNavigation(navigation) {
     if (!navigation.items.length) return y;
-    return f`<nav class="dashboard-nav" aria-label="Dashboard-Navigation">${navigation.items.map(item => {
+    return f`<nav class="dashboard-nav" aria-label="Dashboard-Navigation" style=${this.navStyle(this.page?.chrome?.positions?.navigation)}>
+      ${this.canEdit&&this.moveBars?f`<button style="cursor:grab;touch-action:none" aria-label="Navigation verschieben" @pointerdown=${this.moveNavigation}>⠿</button>`:y}${navigation.items.map(item => {
       const active = item.action.kind === "page" && item.action.pageId === this.page?.id;
       return f`<button class=${active || this.actionPressed(item.action) ? "active" : ""} aria-current=${active ? "page" : y} aria-pressed=${item.action.kind === "toggle" ? String(this.actionPressed(item.action)) : y} aria-label=${item.title} ?disabled=${this.canEdit} @click=${() => this.runAction(item.action)}>${item.icon ? f`<ha-icon icon=${item.icon}></ha-icon>` : y}<span>${item.title}</span></button>`;
     })}</nav>`;
@@ -645,7 +670,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
           <div class="canvas ${free && this.hsAutoStack(t) && !n ? "stacked" : ""} ${free && n && this._grid ? "grid-on" : ""}" @pointerdown=${() => {
       free && n && (this._selected = "", this._inspectorTab = "cards");
     }}>
-            ${overview ? f`<homestudio-overview .hostPanel=${this} .pageData=${t} .hass=${this.hass} .tick=${this._time} .overrides=${this._overrides} .kiosk=${this.kioskActive}></homestudio-overview>` : am(t.widgets, (i) => i.id, (i) => {
+            ${overview ? f`<homestudio-overview .moving=${!!this.moveBars && this.canEdit} .hostPanel=${this} .pageData=${t} .hass=${this.hass} .tick=${this._time} .overrides=${this._overrides} .kiosk=${this.kioskActive}></homestudio-overview>` : am(t.widgets, (i) => i.id, (i) => {
       let r = effectiveBounds(i, this.device);
       return f`<article class=${"widget widget-" + i.kind + " " + (i.transparent ? "transparent " : "") + (n && i.id === this._selected ? "selected" : "")} style=${`left:calc(${r.x}% + var(--hs-gap,0px));top:calc(${r.y}% + var(--hs-gap,0px));width:calc(${r.width}% - 2 * var(--hs-gap,0px));height:calc(${r.height}% - 2 * var(--hs-gap,0px));--studio-card-color:color-mix(in srgb,${i.appearance?.background ?? "var(--hs-panel)"} ${Math.round((i.appearance?.opacity ?? 1) * 100)}%,transparent);--studio-fg:${i.appearance?.color ?? "var(--hs-fg)"};--studio-radius:${i.appearance?.radius ?? 20}px;--studio-font:${i.appearance?.fontScale ?? 1}`} @pointerdown=${(s) => {
         n && (s.stopPropagation(), this._selected = i.id, this._inspectorTab = "element");
@@ -835,7 +860,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
 
     /* All physical controls are inside the same frame in edit, preview and live mode. */
     .display-frame{display:flex;flex-direction:column;min-height:0;min-width:0;width:100%;height:100%;overflow:hidden;background:linear-gradient(150deg,var(--hs-base),var(--hs-canvas));container:dashboard-frame / size}
-    .display-body{display:flex;flex:1;min-height:0;min-width:0;gap:10px;overflow:hidden;align-items:stretch}
+    .display-body{position:relative;display:flex;flex:1;min-height:0;min-width:0;gap:10px;overflow:hidden;align-items:stretch}
     .display-body.nav-top,.display-body.nav-bottom{flex-direction:column}
     .display-body.nav-left,.display-body.nav-right{flex-direction:row}
     .display-body.nav-top nav,.display-body.nav-left nav{order:-1}

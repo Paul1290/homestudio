@@ -200,7 +200,20 @@ _WIDGET = vol.Schema(
         vol.Optional("cardConfig"): _card_config,
     }
 )
-_DOCK_ACTIONS = ("reset", "roof", "furniture", "heat", "settings", "top", "fit", "plus", "minus", "search", "expand")
+_DOCK_ACTIONS = (
+    "reset",
+    "roof",
+    "furniture",
+    "heat",
+    "settings",
+    "top",
+    "fit",
+    "plus",
+    "minus",
+    "search",
+    "expand",
+    "explode",
+)
 _DOCK_BUTTON = vol.Schema(
     {
         vol.Required("action"): vol.In(_DOCK_ACTIONS),
@@ -227,11 +240,18 @@ _CHROME = vol.Schema(
         vol.Optional("dockOpacity"): _NUMBER,
         vol.Optional("dockBlur"): _finite_range(0, 28),
         vol.Optional("dockColor"): _COLOR,
+        vol.Optional("positions"): vol.Schema(
+            {
+                vol.Optional(key): {vol.Required("x"): _finite_range(0, 100), vol.Required("y"): _finite_range(0, 100)}
+                for key in ("camera", "dock", "crumbs", "identity", "context", "navigation")
+            }
+        ),
         vol.Optional("cameraButtons"): vol.All([_DOCK_BUTTON], vol.Length(max=12)),
         vol.Optional("buttons"): vol.All([_DOCK_BUTTON], vol.Length(max=12)),
         **{
             vol.Optional(key): bool
             for key in (
+                "showKiosk",
                 "headerGlass",
                 "headerShadow",
                 "showTitle",

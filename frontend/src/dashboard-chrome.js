@@ -1,6 +1,6 @@
 // Shared by the saved dashboard and its live editor. Missing preferences preserve legacy widgets.
 export const dockActions = {
-  reset: "Übersicht", roof: "Dach", furniture: "Möbel", heat: "Wärme", settings: "Ansicht",
+  explode: "Etagen auseinanderziehen", reset: "Übersicht", roof: "Dach", furniture: "Möbel", heat: "Wärme", settings: "Ansicht",
   top: "Draufsicht wechseln", fit: "Ansicht einpassen", plus: "Vergrößern", minus: "Verkleinern", search: "Suche", expand: "Kioskmodus",
 };
 export const dockIcons = {...dockActions, home: "Haus", building: "Gebäude", floor: "Etage", grid: "Raster", sun: "Sonne", menu: "Menü"};
@@ -12,7 +12,7 @@ export const chromeRanges = {
 export function dashboardChrome(raw = {}, widgets = []) {
   const has = kind => widgets.some(w=>w.kind===kind);
   const result = {
-    headerMode:"floating", headerAlign:"left", headerGlass:true, headerShadow:true,
+    showKiosk:false, headerMode:"floating", headerAlign:"left", headerGlass:true, headerShadow:true,
     showTitle:true, showGreeting:false, greeting:"Willkommen",
     showClock:has("clock"), showDate:has("clock"), showWeather:has("weather"),
     dockPosition:"bottom", dockAlign:"center", dockDirection:"horizontal", dockShadow:true,

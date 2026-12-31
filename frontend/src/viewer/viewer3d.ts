@@ -3679,7 +3679,7 @@ export class FloorplanViewer {
     const auto = mode !== "always" && mode !== "manual";
     const focus = this.thermalMode === "focus";
     const house = this.floorId === null || this.floors.length === 1;
-    const hidden = this.hideRoof || mode === "hidden" || focus;
+    const hidden = !house || this.hideRoof || mode === "hidden" || focus;
     const zoom = !auto || this.keepRoof ? 1 : zoomOpacity(this.roofZoomPercent(), {
       roof_animation: options.roof_animation,
       roof_fade_start: options.roof_fade_start ?? this.building?.settings.roof_fade_start,
@@ -3688,7 +3688,7 @@ export class FloorplanViewer {
     const target = hidden || (auto && (!house || this.wallMode === "cut")) ? 0 : zoom;
     const before = roof.group.visible;
     const previousOpacity = this.roofO;
-    this.roofO = ROOF_OPACITY * (focus ? 0 : roofStep(this.roofShown(), target, dt, options));
+    this.roofO = ROOF_OPACITY * (focus || !house ? 0 : roofStep(this.roofShown(), target, dt, options));
     if (this.anchors?.length && this.roofO !== previousOpacity) this.labelsDirty = true;
     roof.group.visible = this.roofO > 0.02;
     roof.wins.visible = !hidden;
@@ -5132,6 +5132,15 @@ export class FloorplanViewer {
    * a room. Walls are looked through (the ones in front are glass), furniture without an entity too.
    */
   /** A ray from the camera through a screen point of the stage. */
+  buildingBlocked(point: Vector3): boolean {
+    const delta = point.clone().sub(this.camera.position);
+    const ray = new Raycaster(this.camera.position, delta.clone().normalize(), 0, delta.length() - .08);
+    for (const f of this.floors) {
+      if (f.group.visible && f.o > .5 && ray.intersectObjects([f.wallMesh, f.floorMesh], false).length) return true;
+    }
+    return !!this.roof?.group.visible && ray.intersectObject(this.roof.group, true).length > 0;
+  }
+
   private rayAt(x: number, y: number): Raycaster {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ray = new Raycaster();

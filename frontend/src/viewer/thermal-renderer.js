@@ -341,7 +341,7 @@ class ThermalLayer {
     texture.colorSpace = SRGBColorSpace;
     // CanvasTexture defaults to linear magnification and trilinear mipmaps.
     texture.generateMipmaps = true;
-    const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, opacity: 1 }));
+    const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: true, depthWrite: false, toneMapped: false, opacity: 1 }));
     const layout = hsInfoLayout(record.tank.infoCard);
     sprite.scale.set(layout.base, layout.base * 0.7, 1);
     sprite.userData.thermalBase = layout.base;
@@ -480,7 +480,26 @@ class ThermalLayer {
     const widthAt = (world) => hsInfoWorldWidth(layout, depth(world), projection.metersPerPixel, projection.viewportWidth);
     place(projection ? widthAt(parent.localToWorld(new Vector3(0, record.tank.height * 0.5, 0))) : layout.base);
     if (projection) place(widthAt(sprite.getWorldPosition(new Vector3())));
-    sprite.visible = !occluded?.(sprite.getWorldPosition(new Vector3()));
+    const center = parent.localToWorld(new Vector3(0, record.tank.height * .5, 0));
+    const world=sprite.getWorldPosition(new Vector3());
+    sprite.visible = !occluded?.(center) && !occluded?.(world);
+    if (!sprite.visible || !projection?.camera) return;
+    // Never leave a fragment of a card behind a roof edge or across another tank.
+    const halfW=sprite.scale.x/2, halfH=sprite.scale.y/2;
+    const right=new Vector3(1,0,0).applyQuaternion(projection.camera.quaternion);
+    const up=new Vector3(0,1,0).applyQuaternion(projection.camera.quaternion);
+    for(const x of [-halfW,halfW]) for(const y of [-halfH,halfH]){
+      if(occluded?.(world.clone().addScaledVector(right,x).addScaledVector(up,y))){
+        sprite.visible=false;
+        return;
+      }
+    }
+    const pos=world.clone().project(projection.camera);
+    const factor=2/(depth(world)*projection.metersPerPixel*projection.viewportWidth);
+    const w=halfW*factor,h=halfH*factor*projection.camera.aspect;
+    sprite.visible=pos.z>=-1 && pos.z<=1 && Math.abs(pos.x)+w<=1 && Math.abs(pos.y)+h<=1 &&
+      !projection.occupied.some(b=>Math.abs(pos.x-b.x)<w+b.w && Math.abs(pos.y-b.y)<h+b.h);
+    if(sprite.visible) projection.occupied.push({x:pos.x,y:pos.y,w,h});
   }
   scaleChip(sprite, camera) {
     const world = sprite.getWorldPosition(new Vector3()), distance = world.distanceTo(camera), base = sprite.userData.thermalBase ?? 0.62, aspect = sprite.scale.y / sprite.scale.x, scale = Math.max(base, Math.min(distance * 0.085, base * 12));

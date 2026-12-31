@@ -128,6 +128,9 @@ def test_dashboard_chrome_and_roof_settings_are_optional_and_round_trip():
         "sidebarWidth": 280,
         "dockPosition": "left",
         "dockDirection": "vertical",
+        "showKiosk": False,
+        "positions": {"camera": {"x": 22.5, "y": 17}, "dock": {"x": 100, "y": 0}},
+        "cameraButtons": [{"action": "explode", "icon": "explode"}],
         "buttons": [{"action": "heat", "label": "Heizung", "icon": "sun", "showLabel": True}],
         "headerMode": "floating",
         "showDate": False,
@@ -169,6 +172,8 @@ def test_dashboard_chrome_and_roof_settings_are_optional_and_round_trip():
     "chrome",
     [
         {"dockPosition": "fixed"},
+        {"positions": {"camera": {"x": -1, "y": 45}}},
+        {"positions": {"dock": {"x": 12, "y": 120}}},
         {"sidebarWidth": 9999},
         {"headerSize": float("inf")},
         {"buttons": [{"action": "service"}]},

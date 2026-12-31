@@ -238,6 +238,12 @@ try {
     });
   await page.waitForFunction(() => over().targets.filter((i) => i.kind === "building").length === 3);
   await shot("desktop");
+  assert.ok(await page.evaluate(()=>!rootOv().querySelector('header [aria-label="Kioskmodus"]')));
+  await click('[data-group="heat"]');
+  await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && !over().viewer.roof.group.visible);
+  assert.ok(await page.evaluate(()=>rootOv().querySelector(".results").textContent.includes("Pufferspeicher")));
+  await click('[data-group="building"]');
+  await page.waitForFunction(()=>over().viewer.thermalMode!=="focus");
   assert.deepEqual(await checkBounds(), [], "1280×800 default layout");
   assert.equal(await page.evaluate(() => rootOv().querySelectorAll(".pin").length), 3);
   const initial = await page.evaluate(() => JSON.stringify(db.page));
@@ -288,6 +294,10 @@ try {
   await click('.result[data-kind="floor"]');
   await selected("floor");
   assert.ok(await page.evaluate(() => over().card._floorId === over().sceneFloor(over().selection)));
+  await click('footer.dock [data-action="roof"]');
+  await page.waitForFunction(()=>!over().card._floorId && over().viewer.roof.group.visible && over().card.hsPlan==="pgarten");
+  await click('.result[data-kind="floor"]');
+  await selected("floor");
   await click('.result[data-kind="room"]');
   await selected("room");
   assert.ok(await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().sceneRoom(over().selection)));
@@ -317,6 +327,8 @@ try {
   await selected("building");
   await shot("building");
   console.log("Building selected");
+  await click('[data-group="heat"]');
+  await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && rootOv().querySelector(".results").textContent.includes("Pufferspeicher"));
   await search("speicher oben");
   await click(".result", "Pufferspeicher");
   await selected("heat");
@@ -341,6 +353,7 @@ try {
   await click('[data-kind="room"]');
   await selected("room");
   await shot("room");
+  assert.ok(await page.evaluate(()=>rootOv().querySelector('.crumbs [aria-current="location"]')?.textContent===over().selection.name));
   assert.ok(
     await page.evaluate(
       () =>

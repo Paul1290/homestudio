@@ -107,6 +107,18 @@ try {
     if (!summary) throw Error("Missing preference section " + label);
     summary.parentElement.open = true;
   }, label);
+  await change("[data-move-bars]",true);await settled();
+  const grip=await page.evaluate(()=>{
+    const r=ed.shadowRoot.querySelector("homestudio-overview").shadowRoot;
+    const b=r.querySelector('[data-grip="camera"]').getBoundingClientRect();
+    return [b.x+b.width/2,b.y+b.height/2];
+  });
+  await page.mouse.move(...grip);
+  await page.mouse.down();
+  await page.mouse.move(grip[0]-80,grip[1]+100,{steps:4});
+  await page.mouse.up();await settled();
+  assert.ok(await page.evaluate(()=>ed.page.chrome?.positions?.camera?.y>0),"camera drag");
+  await change("[data-move-bars]",false);await settled();
   const overview = () => page.evaluate(() => {
     const root = ed.shadowRoot.querySelector("homestudio-overview")?.shadowRoot;
     const shell = root?.querySelector(".shell");
@@ -123,9 +135,13 @@ try {
       clock: !!root?.querySelector(".clock"),
       date: !!root?.querySelector(".clock span"),
       weather: !!root?.querySelector(".weather"),
+      kiosk: !!root?.querySelector('header [aria-label="Kioskmodus"]'),
     };
   });
   await openPrefs("Kopfbereich");
+  assert.equal((await overview()).kiosk,false);
+  await change('[data-chrome="showKiosk"]', true); await settled();
+  assert.equal((await overview()).kiosk,true);
   await change('[data-chrome="headerMode"]', "classic"); await settled();
   await change('[data-chrome="showGreeting"]', true); await settled();
   await change('[data-chrome="greeting"]', "Hallo, Zuhause!"); await settled();
@@ -158,12 +174,13 @@ try {
   await change(dockItems + ":nth-of-type(3) label.check input", false); await settled();
   await openPrefs("Kameratasten");
   await change('select[aria-label="Kamerataste hinzufügen"]', "reset"); await settled();
+  await change('select[aria-label="Schaltfläche hinzufügen"]', "explode"); await settled();
   const preferenceSnapshot = await overview();
   assert.deepEqual(preferenceSnapshot, {
     header: "classic", title: null, greeting: "Hallo, Zuhause!", position: "left", direction: "vertical", align: "start",
-    buttons: [["reset", "Übersicht"], ["roof", "Dach"], ["heat", "Wärme"], ["fit", "Modell einpassen"], ["settings", "Ansicht"]],
+    buttons: [["reset", "Übersicht"], ["roof", "Dach"], ["heat", "Wärme"], ["fit", "Modell einpassen"], ["settings", "Ansicht"], ["explode", "Etagen auseinanderziehen"]],
     cameraButtons: ["plus", "minus", "top", "fit", "reset"],
-    clock: false, date: false, weather: true,
+    clock: false, date: false, weather: true, kiosk: true,
   });
   await openPrefs("Dachanimation");
   await change('[data-roof="roof_mode"]', "hidden"); await settled();
@@ -208,8 +225,19 @@ try {
   }
   assert.deepEqual(await page.evaluate(()=>serviceCalls),[]);
   const geometry=()=>page.evaluate(()=>{const r=ed.shadowRoot,b=r.querySelector(".canvas"),frame=r.querySelector(".display-frame");return [frame.clientWidth,frame.clientHeight,b.clientWidth,b.clientHeight]});
+  await change("[data-move-bars]",true);await settled();
+  const navGrip=await page.evaluate(()=>{
+    const b=ed.shadowRoot.querySelector('[aria-label="Navigation verschieben"]').getBoundingClientRect();
+    return [b.x+b.width/2,b.y+b.height/2];
+  });
+  await page.mouse.move(...navGrip);await page.mouse.down();
+  await page.mouse.move(navGrip[0]+90,navGrip[1]+30,{steps:4});
+  await page.mouse.up();
+  await page.waitForFunction(()=>ed.page.chrome?.positions?.navigation?.x>0);
+  await change("[data-move-bars]",false);await settled();
   const before=await geometry();
   await click("header button","Live-Vorschau"); await settled();
+  assert.equal((await overview()).kiosk,true);
   assert.deepEqual(await geometry(),before);
   await click(".dashboard-nav button","Energie"); await settled();
   assert.equal(await page.evaluate(()=>location.pathname),"/lovelace/energy");
@@ -239,8 +267,28 @@ try {
   await page.waitForFunction(() => !!ed.shadowRoot.querySelector("homestudio-overview")?.shadowRoot?.querySelector("footer.dock"));
   assert.deepEqual(await overview(), preferenceSnapshot, "saved header and dock after opening dashboard again");
   assert.deepEqual(await roofPrefs(), expectedRoof, "saved roof animation after opening dashboard again");
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview")?.viewer?.roofAnimation);
+  assert.ok(await page.evaluate(()=>{
+    const ov=ed.shadowRoot.querySelector("homestudio-overview");
+    return ov.viewer.roofAnimation.roof_duration===750 && ov.viewer.roofAnimation.roof_fade_start===40 &&
+      !!ov.shadowRoot.querySelector(".camera").style.translate;
+  }),"live viewer after reload");
   assert.equal(await page.evaluate(()=>ed.page.id),"home");
   assert.ok(await page.evaluate(()=>!ed.shadowRoot.querySelector(".widget")&&!ed.shadowRoot.querySelector(".hs-open-overview")&&ed._layout.pages.length===2));
+  await page.evaluate(()=>{
+    window.live=ed.shadowRoot.querySelector("homestudio-overview");
+    window.zoomTo=p=>{
+      const v=live.viewer,start=v.startView?.radius??v.houseRadius;
+      v.controls.flyTo({radius:start-(start-v.controls.minRadius)*p/100},0);
+      v.invalidate();
+    };
+    zoomTo(85);
+  });
+  await page.waitForFunction(()=>live.viewer.roofShown()<.02);
+  await page.evaluate(()=>zoomTo(30));
+  await page.waitForFunction(()=>live.viewer.roofShown()>.98);
+  await page.evaluate(()=>live.shadowRoot.querySelector('[data-action="explode"]').click());
+  await page.waitForFunction(()=>live.viewer.explode===true);
   if(process.env.HS_DASHBOARD_SHOT) await page.screenshot({path:process.env.HS_DASHBOARD_SHOT});
   // Forecast subscriptions must be retired when an entity is removed or the
   // widget is disconnected. Late messages from the retired entity are ignored.

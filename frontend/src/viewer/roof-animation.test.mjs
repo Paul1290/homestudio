@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Group, PerspectiveCamera, Raycaster, Vector3 } from "three";
+import { BoxGeometry, Group, Mesh, PerspectiveCamera, Raycaster, Vector3 } from "three";
 import { FloorplanViewer, thermalLib } from "./viewer3d.ts";
 import { createThermalController } from "./thermal-entry.js";
 import { zoomPercent, zoomOpacity, roofStep } from "./roof-animation.ts";
@@ -125,4 +125,56 @@ test("collectors, badges and picking follow the correct roof, free-standing unit
   hooks.clear();
   assert.equal(hooks.mounted.parent,null);
   assert.equal(hooks.mounted.children.length,0);
+});
+
+test("a manually enabled roof cannot float over an isolated floor",()=>{
+  const v=fixture();
+  v.floors.push({...v.floors[0],floor:{id:"upper",elevation:3,height:3}});
+  v.floorId="ground";
+  v.setRoofAnimation({roof_mode:"manual"});
+  v.placeRoof(16);
+  assert.equal(v.roof.group.visible,false);
+  v.floorId=null;
+  v.placeRoof();
+  assert.equal(v.roof.group.visible,true);
+});
+
+test("a nearer wall or roof hides a building pin, geometry beyond the pin does not",()=>{
+  const v=fixture(),fv=v.floors[0],anchor=new Vector3(0,0,0);
+  fv.floorMesh=new Mesh(new BoxGeometry());
+  fv.wallMesh=new Mesh(new BoxGeometry());
+  fv.group.add(fv.floorMesh,fv.wallMesh);
+  fv.group.position.y=-3;
+  v.root.updateMatrixWorld(true);
+  assert.equal(v.buildingBlocked(anchor),false);
+  fv.wallMesh.position.y=7;
+  v.root.updateMatrixWorld(true);
+  assert.equal(v.buildingBlocked(anchor),true);
+  fv.group.visible=false;
+  const roof=new Mesh(new BoxGeometry());
+  roof.position.y=5;
+  v.roof.group.add(roof);
+  v.roof.group.updateMatrixWorld(true);
+  assert.equal(v.buildingBlocked(anchor),true);
+});
+
+test("boiler cards stay together and cannot appear through a wall or another card",async()=>{
+  const {makeThermalLayer}=await import("./thermal-renderer.js");
+  const layer=new (makeThermalLayer(thermalLib))({tanks:[],pipes:[]});
+  const camera=new PerspectiveCamera(50,1.5,.01,100);
+  camera.position.set(0,1,10);
+  camera.updateMatrixWorld();
+  const projection={camera,occupied:[],forward:camera.getWorldDirection(new Vector3()),metersPerPixel:.0015,viewportWidth:900};
+  const sprite=new Group();
+  new Group().add(sprite);
+  const record={tank:{height:2,diameter:1,infoCard:{}},info:{sprite,valid:true,aspect:.5}};
+  const place=blocked=>layer.placeInfoCard(record,camera.position,blocked,projection);
+  place(point=>point.x===0);
+  assert.equal(sprite.visible,false);
+  place(point=>point.y>1.01);
+  assert.equal(sprite.visible,false);
+  place(()=>false);
+  assert.equal(sprite.visible,true);
+  place(()=>false);
+  assert.equal(sprite.visible,false);
 });
