@@ -65,6 +65,9 @@ try {
     const ed=runtime(), root=ed.shadowRoot, ov=root.querySelector("homestudio-overview"), v=ov.viewer;
     ed._inspectorTab="page";
     await ed.updateComplete;
+    const model=root.querySelector('[data-settings-category="model"]');
+    if(!model)throw Error("3D & Wärme category missing");
+    model.click();await ed.updateComplete;
     const roof=root.querySelector(".roof-settings");
     roof.open=true;
     const distance=v.startView?.radius??v.houseRadius;
