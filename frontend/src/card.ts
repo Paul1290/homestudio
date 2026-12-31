@@ -499,6 +499,9 @@ export class Floorplan3dCard extends LitElement {
     // a card for some rooms: their floor (with rooms on several floors the house of them, or the one chosen)
     const rooms = this.roomFloors;
     if (this.shownRooms.length) return rooms.length === 1 ? rooms[0] : chosen && rooms.includes(chosen) ? chosen : null;
+    // Even a single-level site distinguishes the property overview from an
+    // isolated level, so shared heating lines can follow that navigation.
+    if (this._config?.studio_overview && this.isSite && !chosen) return null;
     return b && b.floors.length === 1 ? b.floors[0].id : b?.floors.some((f) => f.id === chosen) ? chosen : null;
   }
 

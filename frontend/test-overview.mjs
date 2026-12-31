@@ -125,6 +125,11 @@ try {
               rooms:[{...structuredClone(upper.rooms[0]),id:"split-test-room",name:"Versetzter Raum",points:[[12,0],[15,0],[15,3],[12,3]],panel:[]}],
               openings:[],placements:[],furniture:[],walls:[],thermal:undefined,outdoor:[]});
           }
+          const localPipe={id:"floor-pipe",name:"Vorlauf",role:"supply",diameter:.05,entity:"",points:[{x:0,y:.2,z:0},{x:2,y:.2,z:0}]};
+          for(const level of r.building.floors) {
+            level.thermal={tanks:[],pipes:[{...localPipe,id:"pipe-"+level.id}]};
+          }
+          r.building.settings.homestudio_site_thermal=[{...localPipe,id:"site-pipe",points:[{x:0,y:.2,z:0},{x:16,y:.2,z:2}]}];
           f.thermal = {
             tanks: [
               {
@@ -141,7 +146,7 @@ try {
                 infoCard:{enabled:true,showTop:true},
               },
             ],
-            pipes: [],
+            pipes: f.thermal.pipes,
           };
         }
         return r;
@@ -244,6 +249,7 @@ try {
       return issues;
     });
   await page.waitForFunction(() => over().targets.filter((i) => i.kind === "building").length === 3);
+  await page.waitForFunction(()=>over().viewer.thermalHooks?.layers.get("site")?.group.visible);
   await shot("desktop");
   assert.ok(await page.evaluate(()=>!rootOv().querySelector('header [aria-label="Kioskmodus"]')));
   await click('[data-group="heat"]');
@@ -309,9 +315,16 @@ try {
     o.labelSettings.floorPinDistance=old;o.project();
     return hidden;
   }),"floor labels must be hidden beyond their configured distance");
+  // The heat toggle suppresses only the 3D floor signs, not navigation.
+  await click('footer.dock [data-action="heat"]');
+  await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && !rootOv().querySelector('.pin[data-kind="floor"]'));
+  assert.ok(await page.evaluate(()=>rootOv().querySelector('.level-choice[data-kind="floor"]')));
+  await click('footer.dock [data-action="heat"]');
+  await page.waitForFunction(()=>over().viewer.thermalMode==="normal" && rootOv().querySelector('.pin[data-kind="floor"]:not([hidden])'));
   await click('.pin[data-kind="floor"]:not([hidden])');
   await selected("floor");
   assert.ok(await page.evaluate(() => over().card._floorId === over().sceneFloor(over().selection)));
+  await page.waitForFunction(()=>over().viewer.thermalHooks?.layers.get("site")?.group.visible===false);
   await page.waitForFunction(()=>{
     const o=over(),a=o.selection.anchor,target=o.viewer.controls.view.target;
     return Math.abs(target.x-a.x)<.1&&Math.abs(target.z-a.z)<.1&&o.viewer.controls.view.phi<=.68;
@@ -341,9 +354,24 @@ try {
   await page.waitForFunction(()=>over().viewer.floorMap.get("split-test")?.to===1&&over().viewer.floorMap.get(over().sceneFloor(over().selection))?.to===1);
   assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.room-list .result').length>1&&rootOv().textContent.includes("Versetzter Raum")&&over().selection.floorIds.length===2));
   assert.ok(await retainedScene(),"split level selection must not rebuild the site");
+  await page.waitForFunction(()=> {
+    const v=over().viewer,h=v.thermalHooks;
+    return h?.layers.get("site")?.group.visible===false && h.layers.get("split-test")?.group.visible &&
+      [...h.layers].filter(([k])=>typeof k==="string"&&k!=="site").every(([k,l])=>l.group.visible===v.floorGroup.has(k));
+  });
+  await page.waitForFunction(()=>{
+    const o=over(),a=o.selection.anchor,t=o.viewer.controls.view.target;
+    return Math.abs(t.x-a.x)<.1&&Math.abs(t.z-a.z)<.1;
+  });
+  const splitFloorRadius=await page.evaluate(()=>over().viewer.controls.view.radius);
   await click('.room-list .result',"Versetzter Raum");
   await selected("room");
   assert.ok(await page.evaluate(()=>over().card._roomId==="split-test-room"));
+  await page.waitForFunction(()=>{
+    const o=over(),p=o.scenePoint(o.selection),t=o.viewer.controls.view.target;
+    return Math.abs(t.x-p.x)<.1&&Math.abs(t.z-p.z)<.1;
+  });
+  assert.ok(await page.evaluate(radius=>over().viewer.controls.view.radius>=radius*.79,splitFloorRadius),"room selection must not zoom much closer than the selected storey");
   await click('.crumbs button:nth-of-type(3)');
   await selected("floor");
   assert.ok(await page.evaluate(()=>over().viewer.adaptiveLabels===true));
@@ -351,6 +379,7 @@ try {
   await click('[aria-label="Übersicht"]');
   await page.evaluate(()=>{db._layout=oldDashboardLayout;});
   await page.waitForFunction(()=>over().labelSettings.sidebarMode==="context"&&!over().card.hsPlan);
+  await page.waitForFunction(()=>over().viewer.thermalHooks?.layers.get("site")?.group.visible);
   await click('[data-group="energy"]');
   await page.waitForFunction(() => !!rootOv().querySelector(".energyEmpty")?.textContent.trim());
   await shot("energy");

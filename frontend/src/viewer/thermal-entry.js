@@ -37,7 +37,13 @@ export function createThermalController(viewer, lib) {
   // Roof collectors can be stored on a different floor from the one carrying
   // their roof. Keep them independent of that floor's visibility and motion.
   const place=(key,layer)=>{
-    if(typeof key==="string")return key==="site"||!!viewer.floorMap.get(key)?.group.visible;
+    if(typeof key==="string"){
+      // Site-wide connections belong to the property overview. Local heating
+      // layers follow the selected display level, including its split levels.
+      if(key==="site")return viewer.floorId==null;
+      return !!viewer.floorMap.get(key)?.group.visible &&
+        (viewer.floorId==null||key===viewer.floorId||viewer.floorGroup?.has(key));
+    }
     const part=viewer.roof?.parts.find(p=>p.faces.includes(key.face));
     if(!part||!viewer.roof.group.visible)return false;
     layer.group.position.y=key.elevation+part.group.position.y-part.rest;
@@ -65,6 +71,7 @@ export function createThermalController(viewer, lib) {
           const layer=new Layer(thermal,devices);
           layers.set(floor.floor.id,layer);floor.group.add(layer.group);
           layer.update(states,mode);
+          layer.group.visible=mode!=="off"&&place(floor.floor.id,layer);
         }
         for(const [face,tanks] of byFace){
           const key={face,floorId:floor.floor.id,elevation:floor.floor.elevation};
@@ -86,6 +93,7 @@ export function createThermalController(viewer, lib) {
     if(viewer.building?.siteThermalPipes?.length){
       const layer=new Layer({tanks:[],pipes:viewer.building.siteThermalPipes});
       layers.set("site",layer);viewer.root.add(layer.group);layer.update(states,mode);
+      layer.group.visible=mode!=="off"&&place("site",layer);
     }
   };
   const update=(nextStates,nextMode)=>{
