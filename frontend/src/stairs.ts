@@ -6,7 +6,7 @@ export interface StairLayout { cfg: StairConfig; treads: StairTread[]; holes: Ve
 /* HS_STAIR_LAYOUT_BEGIN */
 export function hsStairConfig(type: string, h: number, variant?: string | null): StairConfig {
   const match = /^(?:hs-stair:)(straight|u|l|spiral):(\d{1,2}):(\d{3})$/.exec(variant ?? "");
-  const kind = match ? match[1] as StairKind : type === "stairs_u" ? "u" : "straight";
+  const kind = match ? match[1] as StairKind : type === "stairs_u" ? "u" : type==="stairs_l"?"l":type==="stairs_spiral"?"spiral":"straight";
   const steps = Math.max(6, Math.min(40, match ? Number(match[2]) : Math.round((Number.isFinite(h) ? h : 2.75) / .18)));
   const turn = Math.max(180, Math.min(450, match ? Number(match[3]) : 360));
   return { kind, steps, turn };
@@ -15,7 +15,8 @@ export function hsStairVariant(kind: StairKind, steps: number, turn: number): st
   return "hs-stair:" + kind + ":" + Math.max(6, Math.min(40, Math.round(Number(steps) || 16))) + ":" + Math.max(180, Math.min(450, Math.round(Number(turn) || 360)));
 }
 export function hsStairLayout(type: string, w: number, d: number, h: number, variant?: string | null): StairLayout | null {
-  if ((type !== "stairs" && type !== "stairs_u") || !/^hs-stair:(straight|u|l|spiral):\d{1,2}:\d{3}$/.test(variant ?? "") || ![w,d,h].every(Number.isFinite) || Math.min(w,d,h) <= 0) return null;
+  const newType=["stairs_l","stairs_spiral","stairs_floating","stairs_steel"].includes(type);
+  if ((!newType&&((type!=="stairs"&&type!=="stairs_u")||!/^hs-stair:(straight|u|l|spiral):\d{1,2}:\d{3}$/.test(variant??""))) || ![w,d,h].every(Number.isFinite)||Math.min(w,d,h)<=0)return null;
   const cfg = hsStairConfig(type,h,variant);
   const n = cfg.steps, rise = h/n, treads: StairTread[] = [], holes: Vec2[][] = [];
   const rect = (x0: number,z0: number,x1: number,z1: number): Vec2[] => [[x0,z0],[x1,z0],[x1,z1],[x0,z1]];

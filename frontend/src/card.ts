@@ -1,3 +1,4 @@
+import { floorGroups, mappedFloorId } from "./floor-groups.ts";
 // Lovelace card (loaded automatically by the integration, no resource needed).
 
 import { zonesOf, type Building } from "./model.ts";
@@ -501,6 +502,16 @@ export class Floorplan3dCard extends LitElement {
     return b && b.floors.length === 1 ? b.floors[0].id : b?.floors.some((f) => f.id === chosen) ? chosen : null;
   }
 
+  private dashboardFloorGroup(floorId: string | null): string[] {
+    if (!floorId || !this._config?.studio_overview || this.roomsLocked || this._config.floor) return [];
+    const scene = this.hsShownPlan()?.floors ?? [];
+    const plan = this.isSite ? this.hsPlan ?? "main" : null;
+    const source = this.isSite ? this.watch.all(this.data).get(plan!)?.floors : scene;
+    const groups = floorGroups(source ?? []);
+    const group = groups.find(g => g.floors.some(f => mappedFloorId(f, plan, scene) === floorId));
+    return [...new Set(group?.floors.map(f => mappedFloorId(f,plan,scene)) ?? [floorId])];
+  }
+
   private back(): void {
     if (this._roomId) this._roomId = null;
     else if (this.canSwitch) this._floorId = null;
@@ -592,6 +603,8 @@ export class Floorplan3dCard extends LitElement {
               .rooms=${c?.phone === true && (this._solo ?? c.phone_solo === true) && this._roomId ? [this._roomId] : rooms.length ? rooms : null}
               .packs=${this.data.packs}
               .floorId=${floorId}
+              .floorGroup=${this.dashboardFloorGroup(floorId)}
+              .adaptiveLabels=${!!c?.studio_overview}
               .roomId=${this._roomId}
               .wallMode=${walls}
               .explode=${explode}

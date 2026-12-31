@@ -31,3 +31,29 @@ export function packFloorLabels(labels, top, bottom, gap=5) {
   }
   return ordered;
 }
+
+// Keep each chip close to its physical level. Opposite side is preferable
+// to moving a label several storeys away from the floor it identifies.
+export function positionFloorLabels(labels,width,top,bottom,dock) {
+  const placed=[];
+  const intersects=(a,b)=>a.x-a.width/2 < b.x+b.width/2+5 && a.x+a.width/2 > b.x-b.width/2-5
+    && a.y-a.h < b.y+5 && a.y > b.y-b.h-5;
+  for(const l of labels.slice().sort((a,b)=>a.y-b.y)){
+    const h=l.height||28,w=l.width||100;
+    const preferred=width-l.right>=l.left?"right":"left";
+    const sides=[preferred,preferred==="left"?"right":"left"];
+    let found;
+    for(const shift of [0,-12,12,-24,24,-36,36]){
+      for(const side of sides){
+        const x=Math.min(width-w/2-8,Math.max(w/2+8,side==="right"?l.right+w/2+10:l.left-w/2-10));
+        const y=Math.min(bottom,Math.max(top+h,l.y+h/2+shift));
+        const box={...l,x,y,h,width:w,side};
+        if(dock&&x+w/2>dock.left-4&&x-w/2<dock.right+4&&y>dock.top-5&&y-h<dock.bottom+5)continue;
+        if(!placed.some(p=>intersects(box,p))){found=box;break;}
+      }
+      if(found)break;
+    }
+    if(found)placed.push(found);
+  }
+  return placed;
+}

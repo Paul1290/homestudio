@@ -16,7 +16,7 @@ const content = value => value?.strings ? value.strings.join(" ") + value.values
 test("0.3.32: clicking a floor fits that floor at the stored angle instead of keeping the house distance", () => {
   const calls = [];
   const viewer = {
-    keepView: true, fitted: true, floorId: null, roomId: "old",
+    keepView: true, fitted: true, floorId: null, floorGroup:new Set(), roomId: "old",
     applyHouseLines(){}, applyTargets(){}, applyHighlight(){},
     fit(duration, focus){ calls.push([duration, focus, this.keepNext]); },
   };

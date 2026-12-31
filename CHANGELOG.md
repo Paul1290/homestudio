@@ -1,5 +1,12 @@
 # Changelog
 
+## HomeStudio 0.3.48
+
+- Zoomabhängige Raumnamen und Gerätesymbole mit gemeinsamer Kollisionsprüfung. Etagenmarkierungen bleiben näher an der jeweiligen Höhe statt sich auf einer Seite zu stapeln.
+- Versetzte Ebenen (z. B. Obergeschoss – tiefer) werden im Dashboard automatisch unter der gemeinsamen Etage zusammengefasst; eigene Anzeige-Etagen lassen sich im Etageneditor vergeben. Die physischen Grundrisse bleiben unverändert.
+- Geräte in der Sidebar nach Raum gegliedert, mit kompakteren Zeilen und passenden Symbolen.
+- 13 neue lokal erzeugte 3D-Modelle: Klavier, Flügel, Klavierbank, Gartenbank, Pflanzkübel, vier Treppen und vier Außenleuchten.
+
 ## HomeStudio 0.3.47
 
 - Etagenmarkierungen werden am Rand der Gebäudesilhouette angeordnet und nicht mehr vom eigenen Dach oder von Wänden verschluckt. Bei Nähe zum Gebäude sind sie auch aus der Grundstücksansicht erreichbar.

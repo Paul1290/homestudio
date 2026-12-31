@@ -22,3 +22,14 @@ test("short canvas keeps the closest label rather than hiding every floor",()=>{
   const labels=[{y:90,h:36,distance:20,id:2},{y:100,h:36,distance:8,id:1},{y:101,h:36,distance:4,id:0}];
   assert.deepEqual(packFloorLabels(labels,70,147).map(l=>l.id),[1,0]);
 });
+
+import {positionFloorLabels} from "./dashboard-labels.js";
+test("crowded storeys use either side of the building, without overlapping",()=>{
+  const labels=[0,1,2].map((index)=>({index,left:190,right:330,y:150+index*4,width:110,height:28}));
+  const placed=positionFloorLabels(labels,600,0,400);
+  assert.equal(placed.length,3);
+  assert.ok(new Set(placed.map(l=>l.side)).size>1);
+  for(const a of placed)for(const b of placed)if(a!==b)
+    assert.ok(Math.abs(a.x-b.x)>=(a.width+b.width)/2||Math.abs(a.y-b.y)>=Math.max(a.h,b.h));
+  assert.ok(placed.every(l=>Math.abs(l.y-l.h/2-labels[l.index].y)<=36));
+});

@@ -123,5 +123,5 @@ export function copyFloor(b: Building, floorId: string, id: (prefix: string) => 
     return v;
   };
   const out = swap(floor) as Floor;
-  return { ...out, id: id("floor"), name, elevation, ha_floor: null, start_view: null };
+  return { ...out, id: id("floor"), name, elevation, display_level: null, ha_floor: null, start_view: null };
 }

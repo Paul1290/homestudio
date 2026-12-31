@@ -1,0 +1,25 @@
+// Screen-space admission for dashboard labels. A finite, zoom-dependent budget
+// keeps the building readable even when many rooms have active devices.
+export interface SceneLabel<T> {
+  item:T; x:number; y:number; w:number; h:number;
+  kind:"room"|"device"|"alert"|"person"; priority:number;
+}
+export function sceneLabelBudget(radius:number) {
+  return radius>36?{room:7,device:2,total:10}:radius>23?{room:11,device:4,total:16}:radius>13?{room:16,device:8,total:24}:{room:40,device:28,total:60};
+}
+export function selectSceneLabels<T>(labels:readonly SceneLabel<T>[],width:number,height:number,radius:number): Set<T> {
+  const budget=sceneLabelBudget(radius);
+  const placed:SceneLabel<T>[]=[];
+  let room=0,device=0;
+  const rank=(l:SceneLabel<T>)=>l.priority-Math.hypot((l.x-width/2)/Math.max(1,width),(l.y-height/2)/Math.max(1,height));
+  for(const label of labels.slice().sort((a,b)=>rank(b)-rank(a))){
+    const {x,y,w,h,kind}=label;
+    if(x-w/2<2||x+w/2>width-2||y-h/2<2||y+h/2>height-2)continue;
+    if(placed.length>=budget.total||kind==="room"&&room>=budget.room||kind==="device"&&device>=budget.device)continue;
+    if(placed.some(a=>Math.abs(a.x-x)<(a.w+w)/2+6&&Math.abs(a.y-y)<(a.h+h)/2+5))continue;
+    placed.push(label);
+    if(kind==="room")room++;
+    if(kind==="device")device++;
+  }
+  return new Set(placed.map(a=>a.item));
+}

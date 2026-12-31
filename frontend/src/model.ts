@@ -440,6 +440,8 @@ export interface Background {
 }
 
 export interface Floor {
+  /** Shared name in dashboard navigation; physical levels remain separate. */
+  display_level?: string | null;
   thermal?: ThermalFloor;
   id: string;
   name: string;
@@ -1563,6 +1565,10 @@ export const FURNITURE_TYPES = [
   "lamp_uplight",
   "lamp_bollard",
   "lamp_garden",
+  "lamp_outdoor_updown",
+  "lamp_outdoor_lantern",
+  "lamp_outdoor_flood",
+  "lamp_path_square",
   "radiator",
   "ac_unit",
   "sofa",
@@ -1576,6 +1582,11 @@ export const FURNITURE_TYPES = [
   "sideboard",
   "shelf",
   "plant",
+  "piano",
+  "grand_piano",
+  "piano_bench",
+  "garden_planter",
+  "garden_bench",
   "rug",
   "table",
   "table_round",
@@ -1609,6 +1620,10 @@ export const FURNITURE_TYPES = [
   "coat_rack",
   "stairs",
   "stairs_u",
+  "stairs_l",
+  "stairs_spiral",
+  "stairs_floating",
+  "stairs_steel",
   "robot_vacuum",
   "inverter",
   "home_battery",
@@ -1636,15 +1651,15 @@ export const FURNITURE_TYPES = [
 
 /** Furniture library sections (the editor lists them in this order). */
 export const FURNITURE_GROUPS: Record<string, FurnitureType[]> = {
-  lights: ["lamp_ceiling", "lamp_downlight", "lamp_spot", "lamp_panel", "lamp_pendant", "lamp_fan", "lamp_floor", "lamp_uplight", "lamp_table", "lamp_wall", "led_strip", "lamp_bollard", "lamp_garden"],
-  living: ["sofa", "sofa_l", "sofa_u", "armchair", "stool", "coffee_table", "tv_board", "tv_wall", "sideboard", "shelf", "plant", "rug", "neon_sign"],
+  lights: ["lamp_ceiling", "lamp_downlight", "lamp_spot", "lamp_panel", "lamp_pendant", "lamp_fan", "lamp_floor", "lamp_uplight", "lamp_table", "lamp_wall", "led_strip", "lamp_bollard", "lamp_garden", "lamp_outdoor_updown", "lamp_outdoor_lantern", "lamp_outdoor_flood", "lamp_path_square"],
+  living: ["sofa", "sofa_l", "sofa_u", "armchair", "stool", "coffee_table", "tv_board", "tv_wall", "sideboard", "shelf", "plant", "rug", "neon_sign", "piano", "grand_piano", "piano_bench"],
   dining: ["table", "table_round", "chair", "bench", "corner_bench", "bar_stool"],
   kitchen: ["kitchen", "kitchen_wall", "kitchen_tall", "island", "worktop", "sink", "stove", "dishwasher", "fridge"],
   sleeping: ["bed", "bunk_bed", "nightstand", "wardrobe", "dresser"],
   bath: ["bathtub", "shower", "wc", "washbasin", "washer", "dryer"],
-  work: ["desk", "worktop", "office_chair", "tall_cabinet", "coat_rack", "radiator", "ac_unit", "stairs", "stairs_u", "robot_vacuum"],
+  work: ["desk", "worktop", "office_chair", "tall_cabinet", "coat_rack", "radiator", "ac_unit", "stairs", "stairs_u", "stairs_l", "stairs_spiral", "stairs_floating", "stairs_steel", "robot_vacuum"],
   vehicles: ["parking"],
-  outdoor: ["awning"],
+  outdoor: ["awning", "garden_planter", "garden_bench"],
   household: ["waste_bin", "mailbox"],
   switches: ["wall_switch", "wall_socket", "wifi_ap", "water_heater"],
 };
@@ -1673,6 +1688,10 @@ export const LAMP_TYPES = new Set<string>([
   "led_strip",
   "lamp_bollard",
   "lamp_garden",
+  "lamp_outdoor_updown",
+  "lamp_outdoor_lantern",
+  "lamp_outdoor_flood",
+  "lamp_path_square",
 ]);
 
 /** Default height of the bottom of a wall light above the floor (metres). */
@@ -1703,7 +1722,7 @@ export function spotDepth(type: string, h: number): number {
 }
 
 /** Built-in stairs: they reach up to the next floor and cut its opening (the straight one and the U-stair). */
-export const STAIR_TYPES = new Set<string>(["stairs", "stairs_u"]);
+export const STAIR_TYPES = new Set<string>(["stairs", "stairs_u", "stairs_l", "stairs_spiral", "stairs_floating", "stairs_steel"]);
 
 /**
  * Layout of the built-in U-stair (w × d, height h): n risers of equal height, the landing at the back is
@@ -1963,6 +1982,15 @@ export const FURNITURE_SIZE: Record<FurnitureType, [number, number, number]> = {
   stairs: [1.0, 3.2, 2.75],
   // two flights of 1 m side by side with a small eye between them, a landing at the back
   stairs_u: [2.1, 2.7, 2.75],
+  stairs_l: [2.5, 2.8, 2.75],
+  stairs_spiral: [1.8, 1.8, 2.75],
+  stairs_floating: [1.0, 3.2, 2.75],
+  stairs_steel: [1.0, 3.2, 2.75],
+  piano: [1.48, .62, 1.20],
+  grand_piano: [1.5, 1.85, 1.05],
+  piano_bench: [.65, .36, .49],
+  garden_planter: [1.0, .42, .6],
+  garden_bench: [1.5, .62, .85],
   stool: [0.55, 0.55, 0.42],
   lamp_ceiling: [0.4, 0.4, 0.08],
   lamp_downlight: [0.1, 0.1, 0.02],
@@ -1971,6 +1999,10 @@ export const FURNITURE_SIZE: Record<FurnitureType, [number, number, number]> = {
   lamp_uplight: [0.35, 0.35, 1.8],
   lamp_bollard: [0.16, 0.16, 0.8],
   lamp_garden: [0.12, 0.12, 0.3],
+  lamp_outdoor_updown: [.12,.13,.22],
+  lamp_outdoor_lantern: [.23,.24,.34],
+  lamp_outdoor_flood: [.25,.12,.18],
+  lamp_path_square: [.16,.16,.75],
   radiator: [1.0, 0.1, 0.6],
   ac_unit: [0.85, 0.22, 0.3],
   // width along the wall, the projection (how far it reaches out fully extended), the cassette
@@ -2298,6 +2330,10 @@ export const LAMP_MODEL: Record<string, LampModel> = {
   lamp_uplight: "uplight",
   lamp_bollard: "bollard",
   lamp_garden: "garden",
+  lamp_outdoor_updown: "wall",
+  lamp_outdoor_lantern: "wall",
+  lamp_outdoor_flood: "wall",
+  lamp_path_square: "bollard",
   lamp_pendant: "pendant",
   lamp_fan: "fan",
   lamp_floor: "floor",
@@ -2306,6 +2342,10 @@ export const LAMP_MODEL: Record<string, LampModel> = {
   led_strip: "strip",
 };
 
+/** Distinct procedural fixtures use the existing wall/bollard light behaviour. */
+export function lampVariant(type:string,variant:string|null|undefined):string|null {
+  return ({lamp_outdoor_updown:"updown",lamp_outdoor_lantern:"lantern",lamp_outdoor_flood:"flood",lamp_path_square:"square"} as Record<string,string>)[type] ?? variant ?? null;
+}
 /**
  * A camera and its look (a furniture item, #779) stay together: when one of them moved or turned, the other follows;
  * when the camera's pin is gone, its look goes too.

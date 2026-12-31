@@ -461,3 +461,29 @@ def test_image_ids_include_what_a_module_keeps_with_an_item() -> None:
     settings = {"mods": {"some.module": {"logo": "pic_house001"}}}
     building = {"floors": [{"furniture": [item], "outdoor": [area]}], "settings": settings}
     assert image_ids(building) == {"pic_ab12cd34", "pic_zz99zz99", "pic_area0001", "pic_house001"}
+
+
+def test_dashboard_display_floor_is_optional_and_preserves_physical_levels() -> None:
+    from custom_components.homestudio.schema import BUILDING_SCHEMA, empty_building
+
+    b = empty_building()
+    common = {
+        "height": 2.75,
+        "cut_height": 1.5,
+        "rooms": [],
+        "openings": [],
+        "furniture": [],
+        "placements": [],
+        "background": None,
+    }
+    b["floors"] = [
+        {**common, "id": "og1", "name": "Obergeschoss", "elevation": 3.4, "display_level": "OG"},
+        {**common, "id": "og2", "name": "Obergeschoss tiefer", "elevation": 2.4, "display_level": "OG"},
+        {**common, "id": "eg", "name": "Erdgeschoss", "elevation": 0},
+    ]
+    validated = BUILDING_SCHEMA(b)["floors"]
+    assert [(f["id"], f["elevation"]) for f in validated] == [("og1", 3.4), ("og2", 2.4), ("eg", 0)]
+    assert [f.get("display_level") for f in validated] == ["OG", "OG", None]
+    b["floors"][0]["display_level"] = "x" * 121
+    with pytest.raises(vol.Invalid):
+        BUILDING_SCHEMA(b)
