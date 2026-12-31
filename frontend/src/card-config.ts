@@ -155,6 +155,7 @@ export interface CardConfig extends RoofAnimation {
   /** Weather outside the house: rain, snow, fog, clouds, sun and moon (default on). */
   /** Dashboard's internal camera and background options; standard cards are unchanged. */
   thermal_mode?: "normal"|"focus"|"off";
+  thermal_label_distances?: { badges: number; cards: number; pipes: number };
   studio_overview?: boolean;
   studio_transparent?: boolean;
   studio_weather?: boolean;

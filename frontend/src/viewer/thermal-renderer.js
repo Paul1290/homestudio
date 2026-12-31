@@ -3,6 +3,7 @@
 import { thermalPrimitives } from "./thermal-primitives.js";
 import { hsPipeAt } from "../site-thermal-geometry.ts";
 import { hsInfoRows,hsInfoLayout,hsInfoWorldWidth,hsInfoParts,Ta,Zb,thermalPortPoint,hsPipeActive,hsHeaterActive,resolveThermalPoint,temperatureColor,Fd,readTemperature } from "../thermal-visuals.js";
+export const thermalLabelInRange=(point,camera,limit)=>limit==null||limit>0&&point.distanceToSquared(camera)<=limit*limit;
 export function makeThermalLayer(lib) {
   const {Vector3,Mesh,Group,MeshBasicMaterial,Sprite,CanvasTexture,SpriteMaterial,Float32BufferAttribute,SRGBColorSpace}=lib;
   const {CylinderGeometry,TorusGeometry,BoxGeometry}=thermalPrimitives(lib);
@@ -470,40 +471,42 @@ class ThermalLayer {
     const parent = sprite.parent;
     parent.updateWorldMatrix(true, false);
     const center = parent.localToWorld(new Vector3(0, record.tank.height * .5, 0));
-    if(projection?.cardDistance!=null && (projection.cardDistance===0 || center.distanceToSquared(camera)>projection.cardDistance**2)){
+    if(!thermalLabelInRange(center,camera,projection?.cardDistance)||occluded?.(center)){
       sprite.visible=false;
       return;
     }
     const cam = parent.worldToLocal(camera.clone()), len = Math.hypot(cam.x, cam.z), x = len > 1e-3 ? cam.x / len : 0, z = len > 1e-3 ? cam.z / len : 1;
-    const layout = hsInfoLayout(c), side = c.position === "left" ? -1 : 1;
-    const place = (size) => {
-      sprite.scale.set(size, size * info.aspect, 1);
-      const offset = side * (record.tank.diameter / 2 + size / 2 + (c.offset ?? 0.25));
-      sprite.position.set(z * offset + x * 0.08, record.tank.height * 0.5, -x * offset + z * 0.08);
+    const layout=hsInfoLayout(c),preferred=c.position==="left"?-1:1;
+    const place=(size,side)=>{
+      sprite.scale.set(size,size*info.aspect,1);
+      const offset=side*(record.tank.diameter/2+size/2+(c.offset??.25));
+      sprite.position.set(z*offset+x*.08,record.tank.height*.5,-x*offset+z*.08);
     };
-    const depth = (world) => projection?.forward ? Math.max(1e-3, world.sub(camera).dot(projection.forward)) : world.distanceTo(camera);
-    const widthAt = (world) => hsInfoWorldWidth(layout, depth(world), projection.metersPerPixel, projection.viewportWidth);
-    place(projection ? widthAt(parent.localToWorld(new Vector3(0, record.tank.height * 0.5, 0))) : layout.base);
-    if (projection) place(widthAt(sprite.getWorldPosition(new Vector3())));
-    const world=sprite.getWorldPosition(new Vector3());
-    sprite.visible = !occluded?.(center) && !occluded?.(world);
-    if (!sprite.visible || !projection?.camera) return;
-    // Never leave a fragment of a card behind a roof edge or across another tank.
-    const halfW=sprite.scale.x/2, halfH=sprite.scale.y/2;
-    const right=new Vector3(1,0,0).applyQuaternion(projection.camera.quaternion);
-    const up=new Vector3(0,1,0).applyQuaternion(projection.camera.quaternion);
-    for(const x of [-halfW,halfW]) for(const y of [-halfH,halfH]){
-      if(occluded?.(world.clone().addScaledVector(right,x).addScaledVector(up,y))){
-        sprite.visible=false;
-        return;
-      }
+    const depth=world=>projection?.forward?Math.max(1e-3,world.clone().sub(camera).dot(projection.forward)):world.distanceTo(camera);
+    const widthAt=world=>hsInfoWorldWidth(layout,depth(world),projection.metersPerPixel,projection.viewportWidth);
+    const base=projection?widthAt(center):layout.base;
+    sprite.visible=false;
+    // The preferred side can be obstructed by a wall or outside the screen.
+    // Try the opposite side and a smaller card before hiding the entire card.
+    const right=projection?.camera?new Vector3(1,0,0).applyQuaternion(projection.camera.quaternion):null;
+    const up=projection?.camera?new Vector3(0,1,0).applyQuaternion(projection.camera.quaternion):null;
+    for(const scale of [1,.75]) for(const side of [preferred,-preferred]){
+      place(base*scale,side);
+      if(projection)place(widthAt(sprite.getWorldPosition(new Vector3()))*scale,side);
+      const world=sprite.getWorldPosition(new Vector3());
+      if(occluded?.(world))continue;
+      if(!projection?.camera){sprite.visible=true;return;}
+      const halfW=sprite.scale.x/2,halfH=sprite.scale.y/2;
+      if([-halfW,halfW].some(x=>[-halfH,halfH].some(y=>occluded?.(world.clone().addScaledVector(right,x).addScaledVector(up,y)))))continue;
+      const pos=world.clone().project(projection.camera);
+      const factor=2/(depth(world)*projection.metersPerPixel*projection.viewportWidth);
+      const w=halfW*factor,h=halfH*factor*projection.camera.aspect;
+      if(pos.z < -1||pos.z>1||Math.abs(pos.x)+w>1||Math.abs(pos.y)+h>1||
+        projection.occupied.some(b=>Math.abs(pos.x-b.x)<w+b.w&&Math.abs(pos.y-b.y)<h+b.h))continue;
+      sprite.visible=true;
+      projection.occupied.push({x:pos.x,y:pos.y,w,h});
+      return;
     }
-    const pos=world.clone().project(projection.camera);
-    const factor=2/(depth(world)*projection.metersPerPixel*projection.viewportWidth);
-    const w=halfW*factor,h=halfH*factor*projection.camera.aspect;
-    sprite.visible=pos.z>=-1 && pos.z<=1 && Math.abs(pos.x)+w<=1 && Math.abs(pos.y)+h<=1 &&
-      !projection.occupied.some(b=>Math.abs(pos.x-b.x)<w+b.w && Math.abs(pos.y-b.y)<h+b.h);
-    if(sprite.visible) projection.occupied.push({x:pos.x,y:pos.y,w,h});
   }
   scaleChip(sprite, camera) {
     const world = sprite.getWorldPosition(new Vector3()), distance = world.distanceTo(camera), base = sprite.userData.thermalBase ?? 0.62, aspect = sprite.scale.y / sprite.scale.x, scale = Math.max(base, Math.min(distance * 0.085, base * 12));
@@ -538,15 +541,16 @@ class ThermalLayer {
     let o = false;
     if (n) {
       for (const a of this.attachments) {
-        this.scaleChip(a.sprite, n);
-        a.sprite.visible = !occluded?.(a.sprite.parent.getWorldPosition(new Vector3()));
+        const point=a.sprite.parent.getWorldPosition(new Vector3());
+        a.sprite.visible=thermalLabelInRange(point,n,projection?.pipeDistance)&&!occluded?.(point);
+        if(a.sprite.visible)this.scaleChip(a.sprite,n);
       }
       for (const r of this.tanks) for (let k = 0; k < r.badges.length; k++) {
         const b = r.badges[k];
         const point=b.sprite.parent.localToWorld(new Vector3(0,r.tank.height*(.2+.3*k),0));
         const limit=projection?.badgeDistance;
         b.sprite.visible=Zb(r.tank,k,r.target[k]) &&
-          (limit==null || limit>0 && point.distanceToSquared(n)<=limit**2) && !occluded?.(point);
+          thermalLabelInRange(point,n,limit) && !occluded?.(point);
         if(b.sprite.visible)this.scaleChip(b.sprite,n);
       }
     }

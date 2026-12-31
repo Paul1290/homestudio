@@ -126,6 +126,8 @@ def test_dashboard_chrome_and_roof_settings_are_optional_and_round_trip():
     page = value["pages"][0]
     page["chrome"] = {
         "sidebarWidth": 280,
+        "sidebarMode": "overview",
+        "thermalPipeDistance": 65,
         "pathOpacity": 40,
         "showFloorPins": True,
         "floorPinDistance": 20,
@@ -186,8 +188,10 @@ def test_dashboard_chrome_and_roof_settings_are_optional_and_round_trip():
         {"floorPinDistance": 0},
         {"floorPinOpacity": -1},
         {"floorPinSize": 150},
-        {"thermalBadgeDistance": 41},
+        {"thermalBadgeDistance": 121},
         {"thermalCardDistance": -1},
+        {"thermalPipeDistance": 121},
+        {"sidebarMode": "tree"},
         {"headerSize": float("inf")},
         {"buttons": [{"action": "service"}]},
         {"buttons": [{"action": "roof", "icon": "invalid"}]},

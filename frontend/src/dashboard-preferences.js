@@ -14,7 +14,7 @@ export function dashboardPreferences(html, nothing, icon) {
   const choices = (labels,selected) => Object.entries(labels).map(([key,label]) =>
     html`<option value=${key} ?selected=${selected===key}>${label}</option>`);
   const sides = {left:"Links",center:"Mitte",right:"Rechts"};
-  function chromeFields(host,page) {
+  function chromeFields(host,page,category) {
     const ui=dashboardChrome(page.chrome,page.widgets);
     const set = patch => host.edit(layout=>{
       const target=layout.pages.find(p=>p.id===page.id);
@@ -24,9 +24,14 @@ export function dashboardPreferences(html, nothing, icon) {
       .checked=${ui[key]} @change=${e=>set({[key]:e.target.checked})}>${label}</label>`;
     const select=(key,label,labels)=>html`<label>${label}<select data-chrome=${key}
       @change=${e=>set({[key]:e.target.value})}>${choices(labels,ui[key])}</select></label>`;
-    const range=(key,label,unit="px")=>html`<label>${label} · ${ui[key]} ${unit}
-      <input type="range" data-chrome=${key} min=${chromeRanges[key][0]} max=${chromeRanges[key][1]}
-        .value=${String(ui[key])} @input=${e=>set({[key]:e.target.valueAsNumber})}></label>`;
+    const range=(key,label,unit="px")=>{
+      const [min,max]=chromeRanges[key];
+      return html`<label class="setting-range"><span>${label}</span><span class="range-value">
+        <input type="number" aria-label=${label+" ("+unit+")"} min=${min} max=${max} .value=${String(ui[key])}
+          @change=${e=>{const value=e.target.valueAsNumber;if(Number.isFinite(value))set({[key]:Math.min(max,Math.max(min,value))});else e.target.value=String(ui[key]);}}>
+        ${unit}</span><input type="range" aria-label=${label} data-chrome=${key} min=${min} max=${max}
+          .value=${String(ui[key])} @input=${e=>set({[key]:e.target.valueAsNumber})}></label>`;
+    };
     function buttonFields(key) {
       const update=(index,patch)=>set({[key]:ui[key].map((b,i)=>i===index?{...b,...patch}:b)});
       const move=(index,offset)=>{
@@ -58,20 +63,37 @@ export function dashboardPreferences(html, nothing, icon) {
         }}><option value="">＋ Schaltfläche hinzufügen</option>${choices(dockActions,"")}</select>
         <button @click=${()=>set({[key]:undefined})}>Standardschaltflächen</button>`;
     }
-    return html`
-      <details class="studio-section prefs"><summary>Navigation & Seitenleiste</summary>
-        ${range("sidebarWidth","Breite")}
+    const captureDistance=e=>{
+      const widget=page.widgets.find(w=>w.kind==="building");
+      const distance=host.cameraElement(widget)?.viewer?.thermalHooks?.nearestCardDistance?.();
+      const status=e.currentTarget.parentElement.querySelector("[role=status]");
+      if(!Number.isFinite(distance)){status.textContent="Bitte einen Speicher mit Infokarte in die Sicht der Kamera bringen.";return;}
+      const value=Math.min(chromeRanges.thermalCardDistance[1],Math.ceil(distance)+1);
+      status.textContent="Gemessene Entfernung: "+distance.toFixed(1)+" m · Sichtweite "+value+" m";
+      set({thermalCardDistance:value});
+    };
+    const sections={
+      navigation:()=>html`<details class="studio-section prefs" open><summary>Navigation & Seitenleiste</summary>
+        ${select("sidebarMode","Ansicht",{context:"Kontext · Ebenen und Räume",overview:"Übersicht · Alle Gebäude sichtbar"})}
+        ${range("sidebarWidth","Breite der Seitenleiste")}
         ${range("pathOpacity","Pfad-Deckkraft","%")}
-        ${host.navigationSettings()}
-      </details>
-      <details class="studio-section prefs"><summary>3D-Beschriftungen</summary>
+      </details><details class="studio-section prefs"><summary>Zusätzliche Navigationsleiste</summary>${host.navigationSettings()}</details>`,
+      model:()=>html`<details class="studio-section prefs" open><summary>3D-Beschriftungen</summary>
         ${check("showFloorPins","Etagen-Hologramme anzeigen")}
         ${ui.showFloorPins?html`${range("floorPinDistance","Etagen sichtbar bis","m")}${range("floorPinSize","Etagen-Größe","%")}${range("floorPinOpacity","Etagen-Deckkraft","%")}`:nothing}
-        ${range("thermalBadgeDistance","Speicher-Temperaturen sichtbar bis","m")}
-        ${range("thermalCardDistance","Speicher-Infokarten sichtbar bis","m")}
-        <small>Entfernung zur Kamera; 0 m blendet die jeweiligen Speicheranzeigen aus.</small>
-      </details>
-      <details class="studio-section prefs"><summary>Kopfbereich</summary>
+        <div class="settings-subgroup">
+          <h4>Wärme-Hologramme</h4>
+          ${range("thermalBadgeDistance","Speicher-Temperaturen","m")}
+          ${range("thermalCardDistance","Speicher-Infokarten","m")}
+          <button @click=${captureDistance}>Entfernung in Vorschau übernehmen</button>
+          <small role="status" aria-live="polite"></small>
+          ${range("thermalPipeDistance","Messpunkte an Leitungen","m")}
+          <small>Maximaler Abstand von der Kamera zum Objekt. 0 m bedeutet aus. Wände verdecken weiterhin Anzeigen.</small>
+        </div>
+      </details><details class="studio-section prefs"><summary>Performance</summary>
+        ${check("compactEffects","Glaseffekte reduzieren")}
+      </details>`,
+      header:()=>html`<details class="studio-section prefs" open><summary>Kopfbereich</summary>
         ${select("headerMode","Darstellung",{floating:"Schwebend",classic:"Eigene Zeile"})}
         ${check("showTitle","Titel anzeigen")}${check("showKiosk","Kiosktaste anzeigen")}
         ${check("showGreeting","Begrüßung anzeigen")}
@@ -93,8 +115,8 @@ export function dashboardPreferences(html, nothing, icon) {
             else if(id) target.widgets.push({kind:"weather",id:"weather_"+Date.now(),title:"Wetter",entityId:id,bounds:{x:0,y:0,width:20,height:20}});
           });
         }}>${choices({"":"Automatisch",...Object.fromEntries(Object.keys(host.hass.states).filter(id=>id.startsWith("weather.")).map(id=>[id,host.hass.states[id].attributes.friendly_name||id]))},page.widgets.find(w=>w.kind==="weather")?.entityId||"")}</select></label>`:nothing}
-      </details>
-      <details class="studio-section prefs"><summary>Leisten verschieben</summary>
+      </details>`,
+      controls:()=>html`<details class="studio-section prefs" open><summary>Leisten verschieben</summary>
         <label class="check"><input type="checkbox" data-move-bars .checked=${!!host.moveBars}
           @change=${e=>{host.moveBars=e.target.checked;host.requestUpdate();}}>Griffe in der Vorschau anzeigen</label>
         <small>Leisten am Griff ziehen und das Dashboard speichern.</small>
@@ -112,10 +134,9 @@ export function dashboardPreferences(html, nothing, icon) {
       </details>
       <details class="studio-section prefs"><summary>Kameratasten</summary>
         ${buttonFields("cameraButtons")}
-      </details>
-      <details class="studio-section prefs"><summary>Performance</summary>
-        ${check("compactEffects","Glaseffekte reduzieren")}
-      </details>`;
+      </details>`
+    };
+    return sections[category]?.()??nothing;
   }
 
   function roofFields(host,widget,defaults) {

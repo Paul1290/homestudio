@@ -102,11 +102,15 @@ try {
   });
   await click(".inspector-tabs button","Dashboard"); await settled();
   assert.ok(await page.evaluate(()=>ed.singleDashboard && ed.shadowRoot.querySelector("homestudio-overview") && !ed.shadowRoot.querySelector('[aria-label="Seitendarstellung"]') && !ed.shadowRoot.querySelector(".toolbar select")));
-  const openPrefs = async (label) => page.evaluate(label => {
+  const openPrefs = async (label) => page.evaluate(async label => {
+    const category={"Navigation & Seitenleiste":"navigation","Zusätzliche Navigationsleiste":"navigation","3D-Beschriftungen":"model","Dachanimation":"model","Kopfbereich":"header","Wetter & Uhrzeit":"header","Leisten verschieben":"controls","Bedienleiste":"controls","Kameratasten":"controls"}[label];
+    const tab=ed.shadowRoot.querySelector('[data-settings-category="'+category+'"]');
+    if(tab&&tab.getAttribute("aria-pressed")!=="true"){tab.click();await ed.updateComplete;}
     const summary = [...ed.shadowRoot.querySelectorAll("details.prefs > summary")].find(el => el.textContent.includes(label));
     if (!summary) throw Error("Missing preference section " + label);
     summary.parentElement.open = true;
   }, label);
+  await openPrefs("Leisten verschieben");
   await change("[data-move-bars]",true);await settled();
   const grip=await page.evaluate(()=>{
     const r=ed.shadowRoot.querySelector("homestudio-overview").shadowRoot;
@@ -139,6 +143,7 @@ try {
     };
   });
   await openPrefs("Navigation & Seitenleiste");
+  await change('[data-chrome="sidebarMode"]',"overview"); await settled();
   await change('[data-chrome="pathOpacity"]',40); await settled();
   assert.equal(await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".shell").style.getPropertyValue("--path-alpha")),"40%");
   await openPrefs("3D-Beschriftungen");
@@ -147,6 +152,9 @@ try {
   await change('[data-chrome="floorPinOpacity"]',60); await settled();
   await change('[data-chrome="thermalBadgeDistance"]',5); await settled();
   await change('[data-chrome="thermalCardDistance"]',12); await settled();
+  await change('[data-chrome="thermalPipeDistance"]',7); await settled();
+  await page.waitForFunction(()=>{const v=ed.shadowRoot.querySelector("homestudio-overview")?.viewer;return v?.thermalLabelDistances?.cards===12&&v.thermalLabelDistances.badges===5&&v.thermalLabelDistances.pipes===7;});
+
   await change('[data-chrome="showFloorPins"]',false); await settled();
   await openPrefs("Kopfbereich");
   assert.equal((await overview()).kiosk,false);
@@ -203,7 +211,7 @@ try {
   await change('[data-roof="roof_fade_end"]', "77"); await settled();
   await change('[data-roof="roof_duration"]', "750"); await settled();
   await change('[data-roof="roof_fade_only"]', "fade"); await settled();
-  await openPrefs("Navigation & Seitenleiste");
+  await openPrefs("Zusätzliche Navigationsleiste");
   await change('select[aria-label="Navigationsmodus"]',"custom"); await settled();
   for (const position of ["top","right","bottom","left"]) {
     await click(".nav-settings button","Button hinzufügen").catch(()=>{});
@@ -235,6 +243,7 @@ try {
   }
   assert.deepEqual(await page.evaluate(()=>serviceCalls),[]);
   const geometry=()=>page.evaluate(()=>{const r=ed.shadowRoot,b=r.querySelector(".canvas"),frame=r.querySelector(".display-frame");return [frame.clientWidth,frame.clientHeight,b.clientWidth,b.clientHeight]});
+  await openPrefs("Leisten verschieben");
   await change("[data-move-bars]",true);await settled();
   const navGrip=await page.evaluate(()=>{
     const b=ed.shadowRoot.querySelector('[aria-label="Navigation verschieben"]').getBoundingClientRect();
@@ -259,7 +268,7 @@ try {
   await change('select[aria-label="Vorschauformat"]',"tablet"); await settled();
   await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty&&!ed._busy);
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.showTitle), false);
-  assert.deepEqual(await page.evaluate(()=>Object.fromEntries(["pathOpacity","floorPinDistance","floorPinSize","floorPinOpacity","thermalBadgeDistance","thermalCardDistance","showFloorPins"].map(k=>[k,savedLayout.pages[0].chrome[k]]))),{pathOpacity:40,floorPinDistance:35,floorPinSize:90,floorPinOpacity:60,thermalBadgeDistance:5,thermalCardDistance:12,showFloorPins:false});
+  assert.deepEqual(await page.evaluate(()=>Object.fromEntries(["pathOpacity","floorPinDistance","floorPinSize","floorPinOpacity","thermalBadgeDistance","thermalCardDistance","thermalPipeDistance","sidebarMode","showFloorPins"].map(k=>[k,savedLayout.pages[0].chrome[k]]))),{pathOpacity:40,floorPinDistance:35,floorPinSize:90,floorPinOpacity:60,thermalBadgeDistance:5,thermalCardDistance:12,thermalPipeDistance:7,sidebarMode:"overview",showFloorPins:false});
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "furniture").visible), false);
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "fit").showLabel), true);
   const roofPrefs = () => page.evaluate(() => Object.fromEntries(

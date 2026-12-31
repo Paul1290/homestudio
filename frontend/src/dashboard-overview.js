@@ -1,5 +1,6 @@
 // Interactive house overview and embedded map, migrated from the shipped HomeStudio bundle.
 import { dashboardChrome } from "./dashboard-chrome.js";
+import { floorDistance, packFloorLabels } from "./dashboard-labels.js";
 
 export function defineStudioOverview({ LitElement, html, css, nothing, indexBuilding, weatherEntity, weatherNames, hsHeatCatalog, hsPipeAt }) {
   if (customElements.get("homestudio-overview")) return;
@@ -200,7 +201,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     return items;
   }
   const groups = { building: "Gebäude", device: "Geräte", heat: "Wärme", energy: "Energie" };
-  const branchKey = ({ planId, floorId }) => JSON.stringify([planId, floorId]);
 
   class HomeOverview extends LitElement {
     static properties = {
@@ -213,7 +213,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       query: { state: true },
       group: { state: true },
       moving: {type:Boolean},
-      expanded: { state: true },
       popup: { state: true },
       drawer: { state: true },
       selection: { state: true },
@@ -230,7 +229,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.targets = [];
       this.notice = "";
       this.seq = 0;
-      this.expanded = new Set();
     }
     get widget() {
       return this.pageData.widgets.find((w) => w.kind === "building");
@@ -272,7 +270,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.tapCard = null;
       this.seq++;
       clearTimeout(this.retry);
-      if (this.viewer?.studioProject === this.project) { this.viewer.studioProject = null; this.viewer.thermalLabelDistances = undefined; }
+      if (this.viewer?.studioProject === this.project) this.viewer.studioProject = null;
       this.frameObserver?.disconnect();
       this.alertObserver?.disconnect();
       clearTimeout(this.resizeTimer);
@@ -291,7 +289,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         ]);
         if (this.pageKey !== key) {
           this.pageKey = key;
-          this.expanded = new Set();
           this.scope = null;
           this.release();
           this.query = "";
@@ -370,7 +367,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         return;
       }
       if (this.viewer === v) return;
-      if (this.viewer) { this.viewer.studioProject = null; this.viewer.thermalLabelDistances = undefined; }
+      if (this.viewer) this.viewer.studioProject = null;
       this.viewer = v;
       v.studioProject = this.project;
       this.frameObserver?.disconnect();
@@ -425,14 +422,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       if (changed.has("selection")) {
         const path=this.renderRoot.querySelector(".crumbs");
         if(path) path.scrollLeft=path.scrollWidth;
-      }
-      if(this.viewer && this.labelSettings) {
-        const {thermalBadgeDistance:badges,thermalCardDistance:cards}=this.labelSettings;
-        const prev=this.viewer.thermalLabelDistances;
-        if(prev?.badges!==badges || prev?.cards!==cards){
-          this.viewer.thermalLabelDistances={badges,cards};
-          this.viewer.invalidate();
-        }
       }
       this.positionBars();
       this.layoutPins();
@@ -517,59 +506,81 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.project();
     }
     project = () => {
-      const v = this.viewer;
-      if (!v || !this.pinBounds || !this.anchors?.length) return;
-      const {width, height, buttons, top, bottom, dock} = this.pinBounds;
-      const placed = [];
-      const vector = v.controls.view.target.clone();
+      const v=this.viewer;
+      if(!v||!this.pinBounds||!this.anchors?.length)return;
+      const {width,height,buttons,top,bottom,dock}=this.pinBounds;
+      if(!width||!height)return;
+      const vector=v.controls.view.target.clone(),cam=v.camera.position;
+      const project=(x,y,z)=>{
+        const p=vector.set(x,y,z).project(v.camera);
+        return {x:(p.x+1)*width/2,y:(1-p.y)*height/2,z:p.z};
+      };
+      const levels=[];
+      // No roof/wall ray test for a floor-navigation rail: its labels are placed
+      // outside the facade, not on a hidden point inside the room.
+      for(const [index,box] of buttons.entries()){
+        const item=this.anchors[index],a=item?.anchor;
+        if(item?.kind!=="floor"||!a)continue;
+        const fv=v.floorMap.get(this.sceneFloor(item));
+        if(!fv?.group.visible)continue;
+        const y=fv.floor.elevation+fv.y;
+        const distance=floorDistance(a,cam,y);
+        if(distance>this.labelSettings.floorPinDistance)continue;
+        const mid=project(a.x,y+a.height*.55,a.z);
+        if(mid.z < -1||mid.z>1)continue;
+        const c=Math.cos(a.angle),s=Math.sin(a.angle),corners=[];
+        for(const x of [-a.halfX,a.halfX])for(const z of [-a.halfZ,a.halfZ]){
+          corners.push(project(a.x+x*c-z*s,y+a.height*.55,a.z+x*s+z*c));
+        }
+        const left=Math.min(...corners.map(p=>p.x)),right=Math.max(...corners.map(p=>p.x));
+        if(right<0||left>width||mid.y < -80||mid.y>height+80)continue;
+        levels.push({...box,index,item,distance,left,right,y:mid.y});
+      }
+      // With the whole property in view, keep the building names. Only reveal
+      // levels of the nearby building when the user actually zooms towards it.
+      const near=levels.slice().sort((a,b)=>a.distance-b.distance)[0];
+      const plan=near?.item.planId;
+      const chosen=near&&(!this.wholeSite||v.controls.view.radius<=this.labelSettings.floorPinDistance)
+        ?levels.filter(l=>l.item.planId===plan):[];
+      const floorPositions=new Map();
+      if(chosen.length){
+        const left=Math.min(...chosen.map(l=>l.left)),right=Math.max(...chosen.map(l=>l.right));
+        const w=Math.max(...chosen.map(l=>l.width));
+        const side=width-right>=left?"right":"left";
+        const x=Math.min(width-w/2-8,Math.max(w/2+8,side==="right"?right+w/2+14:left-w/2-14));
+        const dockHere=dock&&x+w/2>dock.left-4&&x-w/2<dock.right+4;
+        const entries=chosen.map(l=>({...l,h:l.height||36,x,side}));
+        for(const l of packFloorLabels(entries,top+8,Math.min(bottom-8,dockHere&&dock.top>top+80?dock.top-8:bottom-8))){
+          floorPositions.set(l.index,l);
+        }
+      }
+      const placed=[...floorPositions.values()].map(l=>({x:l.x,y:l.y,w:l.width,h:l.h}));
       const roofMeshes=v.labelRoofMeshes();
-      for (const [index, {button, width: w, height: h}] of buttons.entries()) {
-        const item=this.anchors[index], a = item?.anchor;
-        if (!a) {
-          button.hidden = true;
+      for(const [index,{button,width:w,height:h}] of buttons.entries()){
+        const item=this.anchors[index],a=item?.anchor;
+        const floor=floorPositions.get(index);
+        if(item?.kind==="floor"){
+          button.hidden=!floor;
+          if(floor){
+            button.dataset.side=floor.side;
+            const pos="translate("+Math.round(floor.x)+"px,"+Math.round(floor.y)+"px) translate(-50%,-100%)";
+            if(button.style.transform!==pos)button.style.transform=pos;
+          }
           continue;
         }
-        const point = vector.set(a.x, a.y, a.z);
-        if(item.kind==="floor"){
-          const fv=v.floorMap.get(this.sceneFloor(item));
-          const cam=v.camera.position, dx=cam.x-a.x, dz=cam.z-a.z;
-          point.y=a.elevation+(fv?.y??0)+a.height*.55;
-          if(!fv?.group.visible || point.distanceTo(cam)>this.labelSettings.floorPinDistance){
-            button.hidden=true; continue;
-          }
-          // Put the label just outside the camera-facing edge, even on rotated buildings.
-          const c=Math.cos(a.angle),s=Math.sin(a.angle),len=Math.hypot(dx,dz);
-          if(len>.001){
-            const x=dx/len,z=dz/len;
-            const edge=Math.min(a.halfX/Math.max(.001,Math.abs(x*c+z*s)),a.halfZ/Math.max(.001,Math.abs(z*c-x*s)))+1.15;
-            point.x+=edge*x;point.z+=edge*z;
-            // Eaves can extend beyond the room outline. Move the pin out of
-            // the overhang without letting it travel across the property.
-            if(v.buildingBlocked(point,roofMeshes)){
-              point.x+=1.1*x;point.z+=1.1*z;
-            }
-          }
-        } else if(!item.focus) {
-          v.raiseBuildingLabel(point,roofMeshes);
-        }
-        const blocked = !item.focus && v.buildingBlocked(point,roofMeshes);
-        const p = point.project(v.camera),
-          x = ((p.x + 1) * width) / 2,
-          y = ((1 - p.y) * height) / 2;
-        const hide =
-          blocked || p.z > 1 ||
-          p.z < -1 ||
-          x < w / 2 ||
-          x > width - w / 2 ||
-          y < top + 46 ||
-          y > bottom - 26 ||
-          (dock && x + w / 2 > dock.left - 4 && x - w / 2 < dock.right + 4 && y + 26 > dock.top && y - 46 < dock.bottom) ||
-          placed.some((b) => Math.abs(x - b.x) < (w + b.w) / 2 + 8 && Math.abs(y - b.y) < Math.max(h,b.h)+4);
-        if (button.hidden !== hide) button.hidden = hide;
-        if (!hide) {
-          placed.push({ x, y, w, h });
-          const pos = "translate(" + Math.round(x) + "px," + Math.round(y) + "px) translate(-50%,-100%)";
-          if (button.style.transform !== pos) button.style.transform = pos;
+        if(!a||item.kind==="building"&&floorPositions.size&&item.planId===plan){button.hidden=true;continue;}
+        const point=vector.set(a.x,a.y,a.z);
+        if(!item.focus)v.raiseBuildingLabel(point,roofMeshes);
+        const blocked=!item.focus&&v.buildingBlocked(point,roofMeshes);
+        const p=point.project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
+        const hide=blocked||p.z>1||p.z < -1||x<w/2||x>width-w/2||y<top+46||y>bottom-26||
+          (dock&&x+w/2>dock.left-4&&x-w/2<dock.right+4&&y+26>dock.top&&y-46<dock.bottom)||
+          placed.some(b=>Math.abs(x-b.x)<(w+b.w)/2+8&&Math.abs(y-b.y)<Math.max(h,b.h)+4);
+        if(button.hidden!==hide)button.hidden=hide;
+        if(!hide){
+          placed.push({x,y,w,h});
+          const pos="translate("+Math.round(x)+"px,"+Math.round(y)+"px) translate(-50%,-100%)";
+          if(button.style.transform!==pos)button.style.transform=pos;
         }
       }
     };
@@ -584,7 +595,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.seq++;
       if (this.beforeHeat != null) this.selectGroup("building");
       this.selection = null;
-      this.expanded = new Set();
       this.group = "building";
       this.query = "";
       this.popup = "";
@@ -659,10 +669,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.roofAuto = true;
       this.group = item.kind==="device" && this.group==="heat" ? "heat" : ["device", "heat"].includes(item.kind) ? item.kind : "building";
       this.query = "";
-      const expanded = new Set(this.expanded);
-      expanded.add(branchKey({ planId: item.planId }));
-      if (item.floorId) expanded.add(branchKey(item));
-      this.expanded = expanded;
     }
     async go(item) {
       if (!item || !this.card) return;
@@ -709,7 +715,14 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
             const room = viewer.floorMap.get(floorId)?.floor.rooms.find((r) => r.id === roomId);
             const span = room ? Math.max(...room.points.map(([x, z]) => Math.hypot(x - point.x, z - point.z))) : 3;
             viewer.focus(floorId, point.x, point.z, 0.35, null, { radius: Math.max(4.6, span * 2.1), phi: 0.4 });
-          } else if (card.isSite && item.planId && (item.kind === "building" || item.kind === "floor")) this.focusBuilding(viewer, item);
+          } else if (item.kind === "floor" && item.anchor) {
+            const a=item.anchor,fv=viewer.floorMap.get(floorId);
+            const target=viewer.controls.view.target.clone().set(a.x,fv.floor.elevation+fv.ty+a.height*.3,a.z);
+            const size=target.clone().set(a.halfX*2,a.height*.5,a.halfZ*2);
+            const phi=viewer.controls.view.phi;
+            viewer.controls.flyTo({target,radius:Math.max(4,viewer.distanceFor(size)*1.07),phi:Math.min(.68,Math.max(.45,phi))},650,true);
+            viewer.invalidate();
+          } else if (card.isSite && item.planId && item.kind === "building") this.focusBuilding(viewer, item);
           else viewer.fit(650, true);
           return;
         }
@@ -812,32 +825,36 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         ${value ? html`<span class="value">${value}</span>` : nested ? nothing : icon("next")}
       </button>`;
     }
-    branch(item) {
-      const key = branchKey(item);
-      const open = this.expanded.has(key);
-      const children = open ? this.targets.filter(i => i.planId === item.planId &&
-        (item.kind === "building" ? i.kind === "floor" : i.kind === "room" && i.floorId === item.floorId)) : [];
-      const toggle = () => {
-        const expanded = new Set(this.expanded);
-        if (open) expanded.delete(key);
-        else expanded.add(key);
-        this.expanded = expanded;
-      };
-      return html`<li>
-        <div class="branch">
-          ${this.row(item, true)}
-          <button class="tool" data-expand=${item.kind} aria-expanded=${open}
-            aria-label=${item.name + (open ? " einklappen" : " aufklappen")} @click=${toggle}>${icon("next")}</button>
-        </div>
-        ${open ? html`<ul>${children.map(child => child.kind === "floor" ? this.branch(child) :
-          html`<li>${this.row(child, true)}</li>`)}</ul>` : nothing}
-      </li>`;
+    buildingNavigation(results) {
+      const plan=this.activePlan;
+      const context=!!plan && (!this.wholeSite || !!this.card?.hsPlan);
+      const level=this.card?._floorId?this.floors.find(f=>this.sceneFloor(f)===this.card.currentFloor()):null;
+      const rooms=level?this.targets.filter(r=>r.kind==="room"&&r.planId===level.planId&&r.floorId===level.floorId):[];
+      const overview=this.labelSettings.sidebarMode==="overview";
+      const showBuildings=!context||overview;
+      return html`
+        ${showBuildings?html`<h3>Gebäude <span>${results.length}</span></h3><div class="building-list">${results.map(i=>this.row(i))}</div>`:nothing}
+        ${context?html`
+          ${!overview&&(results.length>1||this.card?.isSite)?html`<label class="building-switch"><span>Gebäude wechseln</span><select aria-label="Gebäude wechseln"
+            .value=${plan.planId??""} @change=${e=>{const key=e.target.value;if(key==="__site"){this.home();return;}this.go(results.find(r=>(r.planId??"")===key));}}>
+            ${this.card?.isSite?html`<option value="__site">Gesamtes Grundstück</option>`:nothing}
+            ${results.map(r=>html`<option value=${r.planId??""} ?selected=${r.planId===plan.planId}>${r.name}</option>`)}
+          </select></label>`:nothing}
+          <h3>Etagen <span>${this.floors.length}</span></h3>
+          <div class="level-grid">
+            <button class="level-choice" aria-label="Gesamtes Gebäude" aria-pressed=${!level} @click=${()=>this.go(plan)}>${icon("building")}<span>Gesamt</span></button>
+            ${this.floors.slice().reverse().map(f=>html`<button class="level-choice" data-kind="floor" aria-pressed=${level===f} @click=${()=>this.go(f)}>${icon("floor")}<span>${f.name}</span></button>`)}
+          </div>
+          ${level?html`<h3>Räume <span>${rooms.length}</span></h3><div class="room-list">${rooms.map(r=>this.row(r,true))}</div>`:nothing}
+        `:nothing}`;
     }
     get activePlan() {
-      return this.targets.find((a) => a.kind === "building" && a.planId === (this.card?.hsPlan ?? null));
+      const buildings=this.targets.filter(a=>a.kind==="building");
+      return buildings.find(a=>a.planId===(this.card?.hsPlan??null))??(buildings.length===1?buildings[0]:undefined);
     }
     get floors() {
-      return this.targets.filter((a) => a.kind === "floor" && a.planId === (this.card?.hsPlan ?? null));
+      const plan=this.activePlan;
+      return plan?this.targets.filter(a=>a.kind==="floor"&&a.planId===plan.planId):[];
     }
     selectGroup(group) {
       this.query = "";
@@ -887,13 +904,12 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
             ? html`<div class="energyEmpty" role="status">${icon("energy")}
                 <strong>Energie</strong><p>Noch keine Energiedaten verfügbar.</p>
               </div>`
+            : !search && this.group === "building" && results.length ? this.buildingNavigation(results)
             : html`<h3 aria-live="polite">${heading} <span>${results.length}</span></h3>
               ${!results.length
                 ? html`<p>${this.card?.data?.error || (!this.card?.data?.building ? "Plan wird geladen …" :
                   search ? "Kein Treffer. Versuche einen Raum- oder Gerätenamen." : "Keine passenden Objekte in dieser Ansicht.")}</p>`
-                : !search && this.group === "building"
-                  ? html`<ul class="tree">${results.map(i => this.branch(i))}</ul>`
-                  : results.map(i => this.row(i))}`}
+                : results.map(i => this.row(i))}`}
         </section>
         ${this.hostPanel.singleDashboard ? nothing : html`<button class="free" @click=${() => this.hostPanel.hsToggleOverview(this.pageData, false)}>${icon("grid")}Freies Layout${icon("next")}</button>`}
       </aside>`;
@@ -1054,11 +1070,13 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const inRoom = this.card?._roomId && opts.room_panel !== false;
       const interior = this.autoCutaway;
       const wholeSite = active.planId==="site"&&!this.card?.hsPlan&&!this.card?._floorId&&!this.card?._roomId&&!this.card?.roomsLocked&&(this.targets.filter(a=>a.kind==="building").length>1);
+      this.wholeSite=wholeSite;
 
       const model = {
         ...active,
         showRoof: opts.roof_mode === "always" ? true : opts.roof_mode === "hidden" || interior ? false : active.showRoof,
         view: { studio_transparent: true, surroundings: false, ...opts, ...(this.hostPanel.canEdit?{view_only:true}:{}), studio_overview: true,
+          thermal_label_distances:{badges:ui.thermalBadgeDistance,cards:ui.thermalCardDistance,pipes:ui.thermalPipeDistance},
           room_names:wholeSite?this.overrides?.[active.id]?.view?.room_names===true:opts.room_names!==false,
           markers: wholeSite&&opts.markers==null?"none":opts.markers??"important" },
       };
@@ -1066,14 +1084,13 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const plan = this.activePlan,
         level = this.floors.find((f) => f.floorId === item?.floorId) ?? (this.card?._floorId && this.floors.find(f=>this.sceneFloor(f)===this.card.currentFloor()));
       const title = site ? "Grundstück" : plan?.name || "Mein Zuhause";
-      const building = site && plan?.planId ? plan : null;
+      const building = site && plan?.planId && this.card?.hsPlan ? plan : null;
       const focused = item && (item.kind === "device" || item.kind === "heat");
 
       const places = this.targets.filter((t) => t.kind === "building" && t.planId && t.anchor);
-      this.anchors =
-        wholeSite && !focused ? places :
-          ui.showFloorPins && !this.card?._roomId && !this.card?._floorId && !focused && !this.card?.roomsLocked && (!site || building)
-            ? this.floors.filter(a=>a.anchor) : [];
+      const levelPins=ui.showFloorPins&&!this.card?._roomId&&!this.card?._floorId&&!focused&&!this.card?.roomsLocked
+        ?this.targets.filter(a=>a.kind==="floor"&&a.anchor&&(!this.card?.hsPlan||a.planId===this.card.hsPlan)):[];
+      this.anchors=wholeSite&&!focused?[...places,...levelPins]:levelPins;
       const pin = focused && !item.world && this.viewer?.floorMap.get(this.sceneFloor(item));
       if (pin) {
         const point = this.scenePoint(item);
@@ -1409,38 +1426,19 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .free svg:last-child {
         margin-left: auto;
       }
-      .tree, .tree ul {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-      }
-      .tree ul {
-        margin: 0 0 5px 14px;
-        padding-left: 7px;
-        border-left: 1px solid var(--line);
-      }
-      .branch { display: flex; align-items: center; }
-      .branch .tool { color: var(--soft); }
-      .branch [aria-expanded=true] svg { transform: rotate(90deg); }
-      .tree > li { margin-bottom: 6px; }
-      .tree .result {
-        margin: 0;
-        padding: 5px 6px;
-        gap: 7px;
-        border: 0;
-        border-radius: 11px;
-      }
-      .tree .result[data-kind=building] { min-height: 60px; }
-      .tree ul .result:not([aria-current]) { background: transparent; }
-      .tree ul .glyph { width: 24px; height: 24px; background: transparent; }
-      .tree ul .glyph svg { width: 17px; height: 17px; }
-      .tree ul .info b { font-size: 14px; }
-      .tree [data-kind=room] .glyph { color: var(--soft); }
-      .tree [data-kind=room] .info b { font-weight: 450; }
-      .tree button[aria-current=true] {
-        background: var(--selected);
-        box-shadow: inset 3px 0 var(--accent);
-      }
+      .building-switch { display:grid; gap:6px; margin:12px 4px 4px; color:var(--soft); font-size:12px; }
+      .building-switch select { width:100%; padding:10px; border:1px solid var(--line); border-radius:11px;
+        background:var(--hs-panel); color:var(--fg); font:inherit; font-size:14px; }
+      .building-list .result { min-height:56px; }
+      .level-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+      .level-choice { min-width:0; min-height:54px; padding:8px 6px; display:flex; gap:6px;
+        justify-content:flex-start; text-align:left; border:1px solid var(--line); border-radius:11px;
+        background:var(--hs-raised); font-size:12px; overflow-wrap:anywhere; }
+      .level-choice svg { width:17px; flex:none; color:var(--soft); }
+      .level-choice[aria-pressed=true],.result[aria-current=true] { background:var(--selected); border-color:var(--accent); }
+      .room-list .result { min-height:44px; padding:6px 8px; margin-bottom:4px; background:transparent; }
+      .room-list .glyph { width:28px; height:28px; }
+      .room-list .info b { font-size:14px; font-weight:500; }
       .energyEmpty { text-align: center; margin: 12% auto; max-width: 210px; }
       .energyEmpty svg { color: var(--accent); display: block; margin: 0 auto 12px; width: 28px; height: 28px; }
       main {
@@ -1609,6 +1607,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         font-size: calc(12px * var(--floor-pin-size));
         background: color-mix(in srgb, var(--hs-chrome) var(--floor-pin-alpha), transparent);
       }
+      .floor-pin:before { display:none; }
+      .floor-pin:after { top:50%; height:0; width:12px; border-left:0; border-top:1px solid var(--accent); }
+      .floor-pin[data-side=right]:after { left:auto; right:100%; }
+      .floor-pin[data-side=left]:after { left:100%; }
       .pin:hover,
       .pin.selected {
         background: var(--hs-selected,#214840);
