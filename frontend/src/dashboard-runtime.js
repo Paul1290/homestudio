@@ -510,6 +510,23 @@ class DashboardStudio extends ne {
     }
     return e.kind === "sensor" ? f`<div class="widget-content">${e.icon ? f`<ha-icon icon=${e.icon}></ha-icon>` : y}${e.showTitle !== false ? f`<small>${r}</small>` : y}<div class="widget-value">${n} ${i}</div></div>` : f`<div class="widget-content">${e.showTitle !== false ? f`<small>${r}</small>` : y}<span class="widget-text">${e.text ?? ""}</span></div>`;
   }
+  dashboardSettings(page,layout,building) {
+    const categories=[["general","Allgemein","cog-outline"],["navigation","Navigation","dock-left"],["header","Kopfbereich","page-layout-header"],["model","3D & Wärme","cube-outline"],["controls","Bedienung","gesture-tap-button"]];
+    const available=this.singleDashboard?categories:categories.slice(0,2);
+    const category=available.some(([key])=>key===this._settingsCategory)?this._settingsCategory:"general";
+    return f`<div class="settings-categories" role="group" aria-label="Dashboard-Einstellungen">
+      ${available.map(([key,label,icon])=>f`<button data-settings-category=${key} aria-pressed=${category===key} @click=${()=>{this._settingsCategory=key;this.requestUpdate();}}><ha-icon icon=${"mdi:"+icon}></ha-icon><span>${label}</span></button>`)}
+    </div>
+    ${category==="general"?f`<section class="studio-section general-settings"><h3>Dashboard</h3>
+      <label>Name<input .value=${page.title} maxlength="120" @change=${i=>this.edit(r=>{r.pages.find(p=>p.id===page.id).title=i.target.value||"Seite";})}></label>
+      <label>Ansicht in Home Assistant<select .value=${layout.displayLayout??"tablet"} @change=${i=>this.edit(r=>r.displayLayout=i.target.value)}>${["tablet","desktop","phone","auto"].map(i=>f`<option value=${i} ?selected=${i===(layout.displayLayout??"tablet")}>${{tablet:"Tablet",desktop:"PC",phone:"Handy",auto:"Automatisch"}[i]}</option>`)}</select></label>
+      <label class="check"><input type="checkbox" .checked=${layout.kiosk===true} @change=${ev=>this.edit(r=>r.kiosk=ev.target.checked)}> Kioskmodus</label>
+      <small class="muted">Vollbild verlassen per Escape oder Kiosktaste.</small>
+    </section>${this.hsChooseColor()}`:
+      this.singleDashboard?f`${chromeFields(this,page,category)}${category==="model"&&building?f`
+        <button class="model-link" @click=${()=>{this._selected=building.id;this._inspectorTab="element"}}>Gebäude, Räume & 3D-Modell konfigurieren →</button>
+        ${roofFields(this,building,this._catalog[building.planId==="site"?"main":building.planId]?.settings)}`:y}`:this.navigationSettings()}`;
+  }
   cameraElement(e) {
     if(this.singleDashboard) return this.renderRoot.querySelector("homestudio-overview")?.card?.view3d();
     let host = Array.from(this.renderRoot.querySelectorAll("homestudio-studio-building")).find((v) => v.dataset.widgetId === e.id);
@@ -686,16 +703,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
           </div>
           </div>
         </div>
-        ${n ? f`<div class="side-grip" @pointerdown=${(i) => this.resizeSide(i)}></div><aside style=${"width:" + this._sideWidth + "px"}><div class="inspector-tabs">${[["cards", "Karten"], ["element", "Eigenschaften"], ["page", "Dashboard"]].map(([i, r]) => f`<button class=${this._inspectorTab === i ? "active" : ""} @click=${() => this._inspectorTab = i}>${r}</button>`)}</div>${this._inspectorTab === "page" ? f`<h3>Dashboard-Einstellungen</h3><label>Name<input .value=${t.title} maxlength="120" @change=${(i) => this.edit((r) => {
-      r.pages.find((s) => s.id === t.id).title = i.target.value || "Seite";
-    })}></label>
-          ${this.singleDashboard ? f`
-            ${chromeFields(this,t)}
-            <button class="model-link" @click=${()=>{this._selected=building.id;this._inspectorTab="element"}}>Gebäude, Räume & 3D-Modell →</button>
-            ${roofFields(this,building,this._catalog[building.planId==="site"?"main":building.planId]?.settings)}
-          ` : this.navigationSettings()}
-          ${this.hsChooseColor()}
-          <label>Layout in HA-Seitenleiste<select .value=${e.displayLayout ?? "tablet"} @change=${(i) => this.edit((r) => r.displayLayout = i.target.value)}>${["tablet", "desktop", "phone", "auto"].map((i) => f`<option value=${i} ?selected=${i === (e.displayLayout ?? "tablet")}>${{ tablet: "Tablet", desktop: "PC", phone: "Handy", auto: "Automatisch" }[i]}</option>`)}</select></label><span class="muted">Die Anzeige verwendet dieses gespeicherte Layout. Die Tablet-Ansicht öffnet immer das Tablet-Layout.</span><label><input type="checkbox" .checked=${e.kiosk === true} @change=${(ev) => this.edit((r) => r.kiosk = ev.target.checked)}> Kioskmodus (Dashboard in HA-Seitenleiste)</label><span class="muted">Vollbild mit Ausstieg per Escape oder Symbol. Gilt nur für die Dashboard-Ansicht.</span>` : this._inspectorTab === "cards" ? f`<h3>Kartenbibliothek</h3><p class="muted">Uhr und Wetter können optional eingeblendet werden.</p><div class="card-library">${mm.filter(([i])=>!this.singleDashboard||["clock","weather"].includes(i)&&!t.widgets.some(w=>w.kind===i)).map(([i, r]) => f`<button @click=${() => this.add(i)}><ha-icon icon=${"mdi:" + um[i]}></ha-icon><span>${r}</span><small>＋</small></button>`)}</div><h3>In der Übersicht</h3>${t.widgets.map((i) => f`<button class="layer-row" @click=${() => {
+        ${n ? f`<div class="side-grip" @pointerdown=${(i) => this.resizeSide(i)}></div><aside style=${"width:" + this._sideWidth + "px"}><div class="inspector-tabs">${[["cards", "Karten"], ["element", "Eigenschaften"], ["page", "Dashboard"]].map(([i, r]) => f`<button class=${this._inspectorTab === i ? "active" : ""} @click=${() => this._inspectorTab = i}>${r}</button>`)}</div>${this._inspectorTab === "page" ? this.dashboardSettings(t,e,building) : this._inspectorTab === "cards" ? f`<h3>Kartenbibliothek</h3><p class="muted">Uhr und Wetter können optional eingeblendet werden.</p><div class="card-library">${mm.filter(([i])=>!this.singleDashboard||["clock","weather"].includes(i)&&!t.widgets.some(w=>w.kind===i)).map(([i, r]) => f`<button @click=${() => this.add(i)}><ha-icon icon=${"mdi:" + um[i]}></ha-icon><span>${r}</span><small>＋</small></button>`)}</div><h3>In der Übersicht</h3>${t.widgets.map((i) => f`<button class="layer-row" @click=${() => {
       this._selected = i.id, this._inspectorTab = "element";
     }}><ha-icon icon=${"mdi:" + um[i.kind]}></ha-icon>${i.title}</button>`)} ` : this.inspector()}</aside>` : y}
       </main>
@@ -844,6 +852,19 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
       .root .stacked .widget-building{grid-column:2;grid-row:1/-1}.root .stacked .hs-tiles button span{display:none}.root .stacked .hs-tiles button svg{display:block}
     }
     .root aside > *{flex-shrink:0;min-width:0}
+    .settings-categories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;position:sticky;top:0;z-index:2;background:#111d2e;padding:5px;border:1px solid #2e435a;border-radius:12px}
+    .settings-categories button{display:flex;align-items:center;justify-content:flex-start;gap:7px;min-width:0;padding:9px 6px;font-size:12px;text-align:left;background:transparent;border:1px solid transparent}
+    .settings-categories button[aria-pressed=true]{background:#253e52;border-color:#82c9d8;color:#e3f7ff}
+    .settings-categories ha-icon{--mdc-icon-size:18px;flex:none}
+    .settings-categories span{overflow-wrap:anywhere}
+    .prefs .nav-settings{border:0;padding:0;background:transparent}
+    .prefs .nav-settings>h3{display:none}
+    .settings-subgroup{display:grid;gap:10px;border-top:1px solid #2e435a;padding-top:12px}
+    .settings-subgroup h4{font-size:13px;margin:0;color:#dcebf7}
+    .prefs .setting-range{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 8px}
+    .setting-range input[type=range]{grid-column:1/-1;accent-color:#83d9ec;margin:0}
+    .range-value{display:flex;align-items:center;gap:4px;color:#b5c7d9;white-space:nowrap;font-size:12px}
+    .range-value input[type=number]{width:60px;padding:5px;text-align:right}
     .root aside .prefs{display:block;min-width:0}
     .prefs :is(label,summary,select,button,input){min-width:0;max-width:100%}
     .prefs > :not(summary),.prefs .dock-item > :not(summary),.roof-range>label{margin-top:10px}

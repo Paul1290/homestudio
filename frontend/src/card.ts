@@ -657,6 +657,7 @@ export class Floorplan3dCard extends LitElement {
               }}
               .weather=${c?.weather !== false}
               .thermalMode=${c?.thermal_mode ?? "normal"}
+              .thermalLabelDistances=${c?.thermal_label_distances}
               .thermalReadOnly=${c?.view_only === true}
               .studioWeather=${c?.studio_weather === true}
               .studioTransparent=${c?.studio_transparent === true}

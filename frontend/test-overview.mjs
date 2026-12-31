@@ -132,6 +132,7 @@ try {
                 height: 2,
                 ports: [],
                 top: "sensor.speicher_oben",
+                infoCard:{enabled:true,showTop:true},
               },
             ],
             pipes: [],
@@ -245,7 +246,7 @@ try {
   await click('[data-group="building"]');
   await page.waitForFunction(()=>over().viewer.thermalMode!=="focus");
   assert.deepEqual(await checkBounds(), [], "1280×800 default layout");
-  assert.equal(await page.evaluate(() => rootOv().querySelectorAll(".pin").length), 3);
+  assert.equal(await page.evaluate(() => rootOv().querySelectorAll('.pin[data-kind="building"]').length), 3);
   assert.ok(await page.evaluate(()=>!!rootOv().querySelector('.context .clock + .weather')), "clock must precede weather");
   await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="building"]:not([hidden])').length===3);
   console.log("Visible building labels",await page.evaluate(()=>[...rootOv().querySelectorAll(".pin:not([hidden])")].map(p=>p.textContent.trim())));
@@ -293,7 +294,7 @@ try {
   assert.ok(await retainedScene(), "return to overview rebuilt the site");
   await click('.result[data-kind="building"]', "Gartenhaus");
   await selected("building");
-  await page.waitForFunction(() => rootOv().querySelector('.result[data-kind="building"][aria-current="true"]')?.textContent.includes("Gartenhaus"));
+  await page.waitForFunction(()=>rootOv().querySelector('.building-switch select')?.value==="pgarten");
   await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="floor"]:not([hidden])').length>0);
   assert.ok(await page.evaluate(()=>{
     const o=over(),old=o.labelSettings.floorPinDistance;
@@ -305,30 +306,34 @@ try {
   await click('.pin[data-kind="floor"]:not([hidden])');
   await selected("floor");
   assert.ok(await page.evaluate(() => over().card._floorId === over().sceneFloor(over().selection)));
+  await page.waitForFunction(()=>{
+    const o=over(),a=o.selection.anchor,target=o.viewer.controls.view.target;
+    return Math.abs(target.x-a.x)<.1&&Math.abs(target.z-a.z)<.1&&o.viewer.controls.view.phi<=.68;
+  });
   await click('footer.dock [data-action="roof"]');
   await page.waitForFunction(()=>!over().card._floorId && over().viewer.roof.group.visible && over().card.hsPlan==="pgarten");
-  await click('.result[data-kind="floor"]');
+  await click('.level-choice[data-kind="floor"]');
   await selected("floor");
   await click('.result[data-kind="room"]');
   await selected("room");
   assert.ok(await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().sceneRoom(over().selection)));
   assert.ok(await retainedScene(), "building → floor → room rebuilt the site");
   await click('[aria-label="Übersicht"]');
-  const beforeBranch = await page.evaluate(() => rootOv().querySelector('[data-expand="building"]')?.getAttribute("aria-expanded"));
-  assert.ok(["true", "false"].includes(beforeBranch));
-  await click('[data-expand="building"]');
-  await page.waitForFunction(before =>
-    rootOv().querySelector('[data-expand="building"]')?.getAttribute("aria-expanded") === String(before !== "true"),
-  {}, beforeBranch);
-  assert.equal(await page.evaluate(() => over().selection), null, "expanding a branch moved the camera selection");
-  if (beforeBranch === "true") await click('[data-expand="building"]');
-  await page.waitForFunction(() => !!rootOv().querySelector('[data-expand="floor"]'));
-  const beforeFloor = await page.evaluate(() => rootOv().querySelector('[data-expand="floor"]').getAttribute("aria-expanded"));
-  await click('[data-expand="floor"]');
-  await page.waitForFunction(before =>
-    rootOv().querySelector('[data-expand="floor"]')?.getAttribute("aria-expanded") === String(before !== "true"),
-  {}, beforeFloor);
-  assert.equal(await page.evaluate(() => over().selection), null, "expanding a floor moved the camera selection");
+  // No duplicated tree: select a building, see all its levels, then the rooms of
+  // the chosen level. The optional overview mode keeps the building list.
+  await page.evaluate(()=>{window.oldDashboardLayout=db._layout;db._layout=structuredClone(db._layout);db._layout.pages[0].chrome={sidebarMode:"overview",floorPinDistance:120};});
+  await page.waitForFunction(()=>over().labelSettings.sidebarMode==="overview");
+  await click('.result[data-kind="building"]',"Haus");
+  await selected("building");
+  await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="floor"]:not([hidden])').length===over().floors.length);
+  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.building-list .result').length===3&&rootOv().querySelectorAll('.level-choice[data-kind="floor"]').length===over().floors.length));
+  assert.ok(await page.evaluate(()=>!rootOv().querySelector('.tree')));
+  await click('.level-choice[data-kind="floor"]');
+  await selected("floor");
+  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.room-list .result').length>0));
+  await click('[aria-label="Übersicht"]');
+  await page.evaluate(()=>{db._layout=oldDashboardLayout;});
+  await page.waitForFunction(()=>over().labelSettings.sidebarMode==="context"&&!over().card.hsPlan);
   await click('[data-group="energy"]');
   await page.waitForFunction(() => !!rootOv().querySelector(".energyEmpty")?.textContent.trim());
   await shot("energy");
@@ -360,6 +365,19 @@ try {
         rootOv().querySelector(".focusDetail").textContent.includes("62"),
     ),
   );
+  await page.waitForFunction(()=>over().viewer.thermalHooks?.nearestCardDistance?.()!=null);
+  const heatDistance=await page.evaluate(()=>over().viewer.thermalHooks.nearestCardDistance());
+  assert.ok(heatDistance>0);
+  await page.evaluate(()=>{window.heatLayout=db._layout;db._layout=structuredClone(db._layout);db._layout.pages[0].chrome={thermalBadgeDistance:0,thermalCardDistance:0,thermalPipeDistance:0};});
+  await page.waitForFunction(()=>over().viewer.thermalLabelDistances?.cards===0&&[...over().viewer.thermalHooks.layers.values()].every(l=>l.tanks.every(r=>!r.info?.sprite.visible&&r.badges.every(b=>!b.sprite.visible))));
+  const below=Math.max(1,Math.floor(heatDistance)-1),above=Math.ceil(heatDistance)+1;
+  await page.evaluate(distance=>{db._layout=structuredClone(db._layout);db._layout.pages[0].chrome.thermalCardDistance=distance;},below);
+  await page.waitForFunction(distance=>over().viewer.thermalLabelDistances?.cards===distance&&[...over().viewer.thermalHooks.layers.values()].every(l=>l.tanks.every(r=>!r.info?.sprite.visible)),{},below);
+  await page.evaluate(distance=>{db._layout=structuredClone(db._layout);db._layout.pages[0].chrome.thermalCardDistance=distance;},above);
+  await page.waitForFunction(distance=>over().viewer.thermalLabelDistances?.cards===distance&&[...over().viewer.thermalHooks.layers.values()].some(l=>l.tanks.some(r=>r.info?.sprite.visible)),{},above);
+  await page.evaluate(()=>{db._layout=heatLayout;});
+  await page.waitForFunction(()=>over().viewer.thermalLabelDistances?.cards===16);
+  assert.ok(await retainedScene(),"distance changes rebuilt the site");
   await search("Kueche");
   await click('[data-kind="room"]');
   if(await page.evaluate(()=>over().selection?.kind==="floor")){

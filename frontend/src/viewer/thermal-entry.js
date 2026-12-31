@@ -3,13 +3,13 @@ export function thermalOcclusion(viewer,Raycaster,layers,mode){
     if(mode==="off"||!layers.size)return null;
     const walls=new Map(),objects=[];
     for(const f of viewer.floors){
-      if(!f.group.visible||f.o<=.02)continue;
+      if(!f.group.visible||f.o<=.5)continue;
       if(f.wallMesh.visible){walls.set(f.wallMesh,f);objects.push(f.wallMesh);}
       if(f.floorMesh.visible)objects.push(f.floorMesh);
     }
     if(viewer.roof?.group.visible){
       viewer.roof.group.updateMatrixWorld(true);
-      viewer.roof.group.traverseVisible(o=>{if(o.isMesh&&o.material?.opacity>.02)objects.push(o);});
+      viewer.roof.group.traverseVisible(o=>{if(o.isMesh&&o.material?.opacity>.5)objects.push(o);});
     }
     const ray=new Raycaster(),origin=viewer.camera.position;
     viewer.root.updateMatrixWorld(true);
@@ -104,12 +104,29 @@ export function createThermalController(viewer, lib) {
     if(!layers.size||mode==="off")return false;
     let moving=false;
     const camera=viewer.camera, blocked=occlusion();
-    const projection={camera,occupied:[],badgeDistance:viewer.thermalLabelDistances?.badges,cardDistance:viewer.thermalLabelDistances?.cards,forward:camera.getWorldDirection(new Vector3()),metersPerPixel:2*Math.tan(camera.fov*Math.PI/360)/Math.max(1,viewer.size.h),viewportWidth:viewer.size.w};
+    const projection={camera,occupied:[],badgeDistance:viewer.thermalLabelDistances?.badges,cardDistance:viewer.thermalLabelDistances?.cards,pipeDistance:viewer.thermalLabelDistances?.pipes,forward:camera.getWorldDirection(new Vector3()),metersPerPixel:2*Math.tan(camera.fov*Math.PI/360)/Math.max(1,viewer.size.h),viewportWidth:viewer.size.w};
     for(const [id,layer] of layers){
       layer.group.visible=place(id,layer);
       if(layer.group.visible&&layer.step(now,dt,camera.position,blocked,projection))moving=true;
     }
     return moving;
+  };
+  const nearestCardDistance=()=>{
+    const blocked=occlusion();
+    viewer.camera.updateMatrixWorld();
+    let nearest=Infinity;
+    for(const [key,layer] of layers){
+      if(!layer.group.visible||!place(key,layer))continue;
+      for(const record of layer.tanks){
+        if(!record.info?.valid)continue;
+        const point=record.info.sprite.parent.localToWorld(new Vector3(0,record.tank.height*.5,0));
+        if(blocked?.(point))continue;
+        const pos=point.clone().project(viewer.camera);
+        if(pos.z < -1||pos.z>1||Math.abs(pos.x)>1||Math.abs(pos.y)>1)continue;
+        nearest=Math.min(nearest,point.distanceTo(viewer.camera.position));
+      }
+    }
+    return Number.isFinite(nearest)?nearest:null;
   };
   const pick=ray=>{
     if(mode==="off")return null;
@@ -130,5 +147,5 @@ export function createThermalController(viewer, lib) {
     }
     return null;
   };
-  return {clear,sync,update,step,pick,layers,mounted};
+  return {clear,sync,update,step,pick,layers,mounted,nearestCardDistance};
 }

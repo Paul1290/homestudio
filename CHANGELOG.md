@@ -1,5 +1,13 @@
 # Changelog
 
+## HomeStudio 0.3.47
+
+- Etagenmarkierungen werden am Rand der Gebäudesilhouette angeordnet und nicht mehr vom eigenen Dach oder von Wänden verschluckt. Bei Nähe zum Gebäude sind sie auch aus der Grundstücksansicht erreichbar.
+- Auswahl einer Etage richtet die Kamera auf deren tatsächliche Position und Fläche.
+- Zwei aufgeräumte Seitenleisten: Kontextansicht mit Gebäudewechsel, Etagen und Räumen; alternativ eine flache Übersicht mit allen Gebäuden.
+- Sichtweiten der Wärme-Hologramme werden direkt an die Live-3D-Ansicht übergeben. Infokarten weichen bei Bedarf auf die andere Seite aus. Leitungsanzeigen erhalten eine eigene Sichtweite.
+- Dashboard-Einstellungen in Allgemein, Navigation, Kopfbereich, 3D & Wärme und Bedienung gegliedert. Abstände auch numerisch eingeben oder aus der Vorschau übernehmen.
+
 ## HomeStudio 0.3.46
 
 - Gebäudeschilder liegen oberhalb des eigenen Dachs; tatsächlich verdeckende Gebäude bleiben berücksichtigt.

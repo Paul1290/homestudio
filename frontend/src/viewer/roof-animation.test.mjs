@@ -193,6 +193,11 @@ test("boiler cards stay together and cannot appear through a wall or another car
   assert.equal(sprite.visible,false);
   place(()=>false);
   assert.equal(sprite.visible,true);
+  const preferred=sprite.position.x;
+  place(()=>false);
+  assert.equal(sprite.visible,true);
+  assert.ok(preferred*sprite.position.x<0,"the second card may use the other side");
+  projection.occupied=[{x:0,y:0,w:2,h:2}];
   place(()=>false);
   assert.equal(sprite.visible,false);
   projection.occupied.length=0;
@@ -205,5 +210,19 @@ test("boiler cards stay together and cannot appear through a wall or another car
   projection.occupied.length=0;
   projection.cardDistance=0;
   place(()=>false);
+  assert.equal(sprite.visible,false);
+});
+
+test("thermal distance applies to pipe labels too, with zero explicitly disabling them",async()=>{
+  const {makeThermalLayer}=await import("./thermal-renderer.js");
+  const layer=new (makeThermalLayer(thermalLib))({tanks:[],pipes:[]});
+  const camera=new Vector3(0,0,10),sprite=new Group(),parent=new Group();
+  parent.add(sprite);sprite.userData.thermalBase=.62;
+  layer.attachments.push({sprite});
+  layer.step(0,16,camera,null,{pipeDistance:9});
+  assert.equal(sprite.visible,false);
+  layer.step(0,16,camera,null,{pipeDistance:10});
+  assert.equal(sprite.visible,true);
+  layer.step(0,16,camera,null,{pipeDistance:0});
   assert.equal(sprite.visible,false);
 });

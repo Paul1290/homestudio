@@ -320,6 +320,7 @@ export class Fp3dView3d extends LitElement {
     sunFx: { attribute: false },
     weatherEntityId: { attribute: false },
     thermalMode: { attribute: false },
+    thermalLabelDistances: { attribute: false },
     thermalReadOnly: { attribute: false },
     _hsHeatSelection: { state: true },
     _hsHeatBusy: { state: true },
@@ -509,6 +510,7 @@ export class Fp3dView3d extends LitElement {
   /** The weather entity to use (null: the first one). */
   declare weatherEntityId: string | null;
   declare thermalMode: ThermalMode;
+  declare thermalLabelDistances?: { badges: number; cards: number; pipes: number };
   declare thermalReadOnly: boolean;
   private declare _hsHeatSelection: ThermalSelection|null;
   private declare _hsHeatBusy: string|null;
@@ -1160,6 +1162,7 @@ export class Fp3dView3d extends LitElement {
       countView("3d");
       this.viewer.setAutoOrbit(this.autoOrbit ? 0.06 : 0);
       this.viewer.setRoofAnimation(this.roofAnimation);
+      this.viewer.thermalLabelDistances=this.thermalLabelDistances;
       this.viewer.setKeepRoof(this.keepRoof);
       this.viewer.setHideRoof(this.roofHidden);
       this._low = this.viewer.low;
@@ -1298,6 +1301,7 @@ export class Fp3dView3d extends LitElement {
     if (changed.has("angleLock")) v.setAngleLock(this.angleLock);
     if (changed.has("explode")) v.setExplode(this.explode);
     if (changed.has("roofAnimation")) v.setRoofAnimation(this.roofAnimation);
+    if(changed.has("thermalLabelDistances")){v.thermalLabelDistances=this.thermalLabelDistances;v.invalidate();}
     if (changed.has("keepRoof")) v.setKeepRoof(this.keepRoof);
     if (changed.has("roofAnimation") || changed.has("hideRoof") || changed.has("rooms")) v.setHideRoof(this.roofHidden);
     if (changed.has("floorStack")) v.setFloorStack(this.floorStack);

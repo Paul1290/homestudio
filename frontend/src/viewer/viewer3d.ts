@@ -39,6 +39,7 @@ export interface ThermalHooks {
   update(states: Record<string,unknown>,mode: "normal"|"focus"|"off"): void;
   step(now:number,dt:number): boolean;
   pick(ray:Raycaster):ThermalSelection|null;
+  nearestCardDistance?(): number|null;
 }
 export type { PipeTube };
 import { groundUnder, isCooktopZone, mountBase, packItem, packMotion, packSpinAxis, setPacks, type FurniturePack } from "../packs.ts";
@@ -2611,7 +2612,7 @@ export class FloorplanViewer {
   private studioStartFloor: string | null = null;
   private studioTransparent = false;
   studioProject: (() => void) | null = null;
-  thermalLabelDistances?: { badges: number; cards: number };
+  thermalLabelDistances?: { badges: number; cards: number; pipes?: number };
 
   setStartView(view: StartView | null, floor: string | null = null): void {
     this.startView = view;
