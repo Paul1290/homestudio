@@ -144,6 +144,8 @@ const BASIC: Record<string, [Kind, Room[]]> = {
   piano_bench: ["seating", ["living"]],
   garden_planter: ["plant", ["garden"]],
   garden_bench: ["seating", ["garden"]],
+  garden_tree: ["plant", ["garden"]],
+  garden_conifer: ["plant", ["garden"]],
   radiator: ["heating", []],
   ac_unit: ["heating", []],
   sofa: ["sofa", ["living"]],

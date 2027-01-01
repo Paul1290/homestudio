@@ -391,3 +391,21 @@ test("a huge lawn takes light cells only near the house and near what stands on 
   for (let v = 0; v < s.room.length; v++) if (s.room[v] === outside && colors[v * 3] > 0.05) lit++;
   assert.ok(lit > 20);
 });
+
+test("up/down exterior wall light forms two lobes and does not light the room",()=>{
+  const f={...newFloor("f","F",0),height:3,rooms:[rect("a",0,0,6,4)]};
+  const s=surfaceOf(f,.125),outside=f.rooms.length;
+  const colors=lightColors(s,[lamp(3,4.42,[1,1,1],outside,{y:1.5,kind:"updown"})]);
+  let above=0,below=0,side=0,inside=0;
+  for(let i=0;i<s.room.length;i++){
+    const [x,y,z]=s.pos.slice(i*3,i*3+3),c=colors[i*3];
+    if(s.room[i]===0)inside=Math.max(inside,c);
+    if(s.room[i]!==outside||Math.abs(z-4.25)>.1||s.normal[i*3+2]<.5)continue;
+    if(Math.abs(x-3)<.2&&y>1.85)above=Math.max(above,c);
+    if(Math.abs(x-3)<.2&&y<1.25)below=Math.max(below,c);
+    if(y>.9&&y<1.3&&Math.abs(x-3)>1.4)side=Math.max(side,c);
+  }
+  assert.ok(above>.07&&below>.07,`up ${above}, down ${below}`);
+  assert.ok(side<Math.min(above,below)*.4,`side ${side}`);
+  assert.equal(inside,0);
+});

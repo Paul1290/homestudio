@@ -204,6 +204,11 @@ class Builder {
     if (edges) for (let i = 0; i < n; i++) this.line(poly[i], poly[(i + 1) % n], y1, y1, edges);
   }
 
+  crown(cx:number,cz:number,r0:number,r1:number,y0:number,y1:number):void {
+    const ring=(r:number)=>Array.from({length:10},(_,i)=>this.tf(cx+Math.cos(i*Math.PI/5)*r,cz+Math.sin(i*Math.PI/5)*r));
+    pushLoft(this.buf,ccw(ring(r0)),ccw(ring(r1)),y0,y1,C.plant,C.plantTop);
+  }
+
   /** Line between two local points at heights ya and yb. */
   seg(xa: number, ya: number, za: number, xb: number, yb: number, zb: number, color: Color = EDGE_FURN): void {
     this.line(this.tf(xa, za), this.tf(xb, zb), ya, yb, color);
@@ -1890,6 +1895,23 @@ function buildModel(buf: GeoBuffer, lines: LineBuffer, shadow: GeoBuffer, f: Fur
     case "garden_bench":
       gardenBench(b,w,d,h);
       break;
+    case "garden_tree":
+    case "garden_conifer": {
+      const conifer=f.type==="garden_conifer",r=Math.min(w,d)/2;
+      b.cyl(0,0,r*.075,0,h*.72,C.wood,C.wood,9);
+      if(conifer)for(let i=0;i<6;i++){
+        const t=i/5,y=h*(.2+t*.64),radius=r*(1-.8*t);
+        b.crown(0,0,radius,radius*.12,y,Math.min(h,y+h*.23));
+      }
+      else for(let i=0;i<6;i++){
+        const center=i===0,a=i*Math.PI*2/5;
+        const cx=center?0:Math.cos(a)*r*.46,cz=center?0:Math.sin(a)*r*.46;
+        const radius=r*(center?.76:.54),y=h*(center?.66:.57)+(i%2)*h*.035;
+        b.crown(cx,cz,radius*.32,radius,y-h*.22,y);
+        b.crown(cx,cz,radius,radius*.22,y,y+h*(center?.34:.24));
+      }
+      break;
+    }
     case "plant":
       plant(b, w, d, h);
       break;

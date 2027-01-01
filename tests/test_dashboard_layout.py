@@ -204,3 +204,72 @@ def test_dashboard_rejects_invalid_chrome(chrome):
     value["pages"][0]["chrome"] = chrome
     with pytest.raises(vol.Invalid):
         validate_layout(value)
+
+
+def test_free_info_pins_save_safely():
+    value = layout()
+    card = {
+        "id": "pv",
+        "title": "PV-Anlage",
+        "scene": "site",
+        "building": "main",
+        "floor": "upper",
+        "x": 3.4,
+        "y": 8.5,
+        "z": -2.0,
+        "kind": "card",
+        "visibility": "all",
+        "distance": 45,
+        "width": 210,
+        "opacity": 88,
+        "size": 100,
+        "columns": 2,
+        "background": "#172731",
+        "accent": "#a7e8db",
+        "foreground": "#edf5f7",
+        "iconPosition": "top",
+        "occlusion": True,
+        "rows": [
+            {"id": "pv", "type": "chart", "entity": "sensor.pv", "icon": "mdi:solar-power"},
+            {"id": "switch", "type": "button", "entity": "switch.light", "action": "toggle"},
+        ],
+    }
+    value["pages"][0]["chrome"] = {"infoPins": [card]}
+    assert validate_layout(value) == value
+    for patch in ({"distance": -1}, {"x": float("nan")}, {"background": "url(bad)"}, {"columns": 4}):
+        invalid = copy.deepcopy(value)
+        invalid["pages"][0]["chrome"]["infoPins"][0].update(patch)
+        with pytest.raises(vol.Invalid):
+            validate_layout(invalid)
+    invalid = copy.deepcopy(value)
+    invalid["pages"][0]["chrome"]["infoPins"][0]["rows"][1]["entity"] = "lock.front_door"
+    with pytest.raises(vol.Invalid):
+        validate_layout(invalid)
+    invalid = copy.deepcopy(value)
+    invalid["pages"][0]["chrome"]["infoPins"].append(card)
+    with pytest.raises(vol.Invalid):
+        validate_layout(invalid)
+
+
+def test_info_pins_reject_arbitrary_action_and_duplicate_rows():
+    value = layout()
+    row = {"id": "r", "type": "button", "entity": "sensor.test", "action": "service"}
+    pin = {
+        "id": "pin",
+        "title": "Pin",
+        "scene": "main",
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "kind": "pin",
+        "visibility": "overview",
+        "distance": 10,
+        "rows": [row],
+    }
+    value["pages"][0]["chrome"] = {"infoPins": [pin]}
+    with pytest.raises(vol.Invalid):
+        validate_layout(value)
+    row["action"] = "more-info"
+    pin["rows"].append(copy.deepcopy(row))
+    with pytest.raises(vol.Invalid):
+        validate_layout(value)

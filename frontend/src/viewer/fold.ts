@@ -15,6 +15,7 @@ export interface FoldMask {
 export interface FoldMasks {
   standing: FoldMask;
   glass: FoldMask;
+  glassAlpha?: FoldMask;
 }
 
 export type FoldRole = "plain" | "solid" | "glass";
@@ -44,12 +45,14 @@ export function makeFoldable<T extends Material>(material: T, masks: FoldMasks, 
       }`,
     );
     if (role === "glass") {
+      shader.uniforms.uWallAlpha = masks.glassAlpha ?? { value: .2 };
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uWallAlpha;");
       // dark walls become a faint cyan-tinted glass
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
         diffuseColor.rgb = diffuseColor.rgb * 1.7 + vec3(0.015, 0.05, 0.075);
-        diffuseColor.a *= 0.2;`,
+        diffuseColor.a *= uWallAlpha;`,
       );
     }
   };

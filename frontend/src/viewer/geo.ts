@@ -242,11 +242,11 @@ export function triangulate(poly: Vec2[], holes: Vec2[][] = []): number[][] {
 export function pushLoft(buf: GeoBuffer, lo: Vec2[], hi: Vec2[], y0: number, y1: number, side: number, top: number): void {
   const topC = new Color(top);
   const k = (y: number) => 0.5 + 0.5 * Math.min(1, Math.max(0, y / 1.6));
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < lo.length; i++) {
     const a = lo[i];
-    const b = lo[(i + 1) % 4];
+    const b = lo[(i + 1) % lo.length];
     const A = hi[i];
-    const B = hi[(i + 1) % 4];
+    const B = hi[(i + 1) % lo.length];
     const dx = b[0] - a[0];
     const dz = b[1] - a[1];
     const l = Math.hypot(dx, dz);
@@ -261,10 +261,9 @@ export function pushLoft(buf: GeoBuffer, lo: Vec2[], hi: Vec2[], y0: number, y1:
     buf.tri([a[0], y0, a[1]], [A[0], y1, A[1]], [B[0], y1, B[1]], lo1, hi1, hi1);
     buf.tri([a[0], y0, a[1]], [B[0], y1, B[1]], [b[0], y0, b[1]], lo1, hi1, lo1);
   }
-  const [h0, h1, h2, h3] = hi;
-  if (Math.hypot(h2[0] - h0[0], h2[1] - h0[1]) > 1e-4) {
-    buf.tri([h0[0], y1, h0[1]], [h2[0], y1, h2[1]], [h1[0], y1, h1[1]], topC);
-    buf.tri([h0[0], y1, h0[1]], [h3[0], y1, h3[1]], [h2[0], y1, h2[1]], topC);
+  for(let i=1;i<hi.length-1;i++){
+    const [a,b,c]=[hi[0],hi[i+1],hi[i]];
+    if(Math.hypot(b[0]-a[0],b[1]-a[1])>1e-4)buf.tri([a[0],y1,a[1]],[b[0],y1,b[1]],[c[0],y1,c[1]],topC);
   }
 }
 

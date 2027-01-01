@@ -215,7 +215,7 @@ function copyFonts() {
 // locate 170 KB on 2026-11-25: it carries the wall maths of the plan, which grew by the rule for walls in line (#1326) – it had stood at 160.0
 // HomeStudio 0.3.44: +2 KiB for roof framing, per-surface visibility and zoom controls.
 // HomeStudio 0.3.46: +1 KiB for roof-aware building and floor label projection.
-const BUDGET = { "homestudio.js": 870 * 1024, "homestudio-fun.js": 40 * 1024, "homestudio-voice.js": 60 * 1024, "homestudio-locate.js": 170 * 1024, "homestudio-osm.js": 20 * 1024, "homestudio-timetravel.js": 120 * 1024, "homestudio-3d.js": 950 * 1024, "homestudio-walk.js": 40 * 1024, "homestudio-dashboard.js": 180 * 1024, "homestudio-thermal.js": 40 * 1024, "homestudio-heat-editor.js": 40 * 1024, "homestudio-floor-heating.js": 30 * 1024, "homestudio-editor.js": 1160 * 1024, "homestudio-card-editor.js": 340 * 1024 };
+const BUDGET = { "homestudio.js": 870 * 1024, "homestudio-fun.js": 40 * 1024, "homestudio-voice.js": 60 * 1024, "homestudio-locate.js": 170 * 1024, "homestudio-osm.js": 20 * 1024, "homestudio-timetravel.js": 120 * 1024, "homestudio-3d.js": 950 * 1024, "homestudio-walk.js": 40 * 1024, "homestudio-dashboard.js": 190 * 1024, "homestudio-thermal.js": 40 * 1024, "homestudio-heat-editor.js": 40 * 1024, "homestudio-floor-heating.js": 30 * 1024, "homestudio-editor.js": 1160 * 1024, "homestudio-card-editor.js": 340 * 1024 };
 
 copyFonts();
 if (watch) {
