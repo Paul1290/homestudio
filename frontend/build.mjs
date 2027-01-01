@@ -31,7 +31,7 @@ const heatEditorConfig = { ...common, entryPoints: ["src/site-thermal-editor.js"
 const dashboardStyles = {
   name: "dashboard-styles",
   setup(b) {
-    b.onLoad({ filter: /[/\\]dashboard-(overview|runtime|info-layout|info|preferences)\.js$/ }, ({path}) => ({
+    b.onLoad({ filter: /[/\\]dashboard-(overview|runtime|info-layout|info|preferences|support)\.js$/ }, ({path}) => ({
       contents: readFileSync(path,"utf8").replace(/\n +(?=<[a-z/]|\$\{)/g,"\n").replace(/\b(css|se)`([^`$]*)`/g, (_,tag,source) => {
         const {code}=transformSync(source,{loader:"css",minify:true,target:common.target});
         return tag+"`"+code.trim().replaceAll("\\","\\\\")+"`";
@@ -229,7 +229,9 @@ function copyFonts() {
 // locate 170 KB on 2026-11-25: it carries the wall maths of the plan, which grew by the rule for walls in line (#1326) – it had stood at 160.0
 // HomeStudio 0.3.44: +2 KiB for roof framing, per-surface visibility and zoom controls.
 // HomeStudio 0.3.46: +1 KiB for roof-aware building and floor label projection.
-const BUDGET = { "homestudio.js": 870 * 1024, "homestudio-fun.js": 40 * 1024, "homestudio-voice.js": 60 * 1024, "homestudio-locate.js": 170 * 1024, "homestudio-osm.js": 20 * 1024, "homestudio-timetravel.js": 120 * 1024, "homestudio-3d.js": 950 * 1024, "homestudio-walk.js": 40 * 1024, "homestudio-dashboard.js": 200 * 1024, "homestudio-thermal.js": 40 * 1024, "homestudio-heat-editor.js": 40 * 1024, "homestudio-floor-heating.js": 30 * 1024, "homestudio-editor.js": 1160 * 1024, "homestudio-card-editor.js": 340 * 1024 };
+// HomeStudio 0.3.54: roof collector focus, two trees, daily weather and card effects.
+// Only the lazy 3D and dashboard chunks grow. Keep the startup ceiling unchanged.
+const BUDGET = { "homestudio.js": 870 * 1024, "homestudio-fun.js": 40 * 1024, "homestudio-voice.js": 60 * 1024, "homestudio-locate.js": 170 * 1024, "homestudio-osm.js": 20 * 1024, "homestudio-timetravel.js": 120 * 1024, "homestudio-3d.js": 952 * 1024, "homestudio-walk.js": 40 * 1024, "homestudio-dashboard.js": 208 * 1024, "homestudio-thermal.js": 40 * 1024, "homestudio-heat-editor.js": 40 * 1024, "homestudio-floor-heating.js": 30 * 1024, "homestudio-editor.js": 1160 * 1024, "homestudio-card-editor.js": 340 * 1024 };
 
 copyFonts();
 if (watch) {

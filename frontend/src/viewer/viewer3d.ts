@@ -32,7 +32,7 @@ export type { WalkState } from "./walk.ts"; // walking geometry and camera load 
 export const funLib = { Group, Mesh, MeshBasicMaterial, CanvasTexture, Color, PlaneGeometry, BufferGeometry: Geometry, Float32BufferAttribute, DoubleSide };
 
 export const thermalLib = {...funLib,Vector3,Sprite,SpriteMaterial,SRGBColorSpace,Raycaster};
-export type ThermalSelection = {floorId:string;kind:"tank"|"pipe";id:string;entity?:string;point?:Vector3};
+export type ThermalSelection = {floorId:string;kind:"tank"|"pipe";id:string;entity?:string;point?:Vector3;roofFace?:string};
 export interface ThermalHooks {
   readonly mounted: Group;
   clear(): void;
@@ -715,6 +715,14 @@ export class FloorplanViewer {
   thermalHooks: ThermalHooks | null = null;
   /** The roof stays put while the camera comes close (no lift, no fade): the editor's roof tool, or a choice of the viewer. */
   private keepRoof = false;
+  private collectorFace?:string;
+  setCollectorFace(face?:string):void {
+    if(this.collectorFace===face)return;
+    this.collectorFace=face;
+    this.placeRoof();
+    this.labelsDirty=true;
+    this.invalidate();
+  }
   private roofAnimation: RoofAnimation = {};
   private hideRoof = false;
   /** Robot vacuums: their info from Home Assistant, how they move, and their meshes. */
@@ -3691,15 +3699,17 @@ export class FloorplanViewer {
     const options = this.roofAnimation;
     const mode = options.roof_mode;
     const auto = mode !== "always" && mode !== "manual";
-    const focus = this.thermalMode === "focus";
     const house = this.floorId === null || this.floors.length === 1;
-    const hidden = !house || this.hideRoof || mode === "hidden" || focus;
+    // A selected roof collector needs its supporting slope even in heat focus.
+    const face = house && this.collectorFace;
+    const focus = this.thermalMode === "focus" && !face;
+    const hidden = !house || !face && (this.hideRoof || mode === "hidden" || focus);
     const zoom = !auto || this.keepRoof ? 1 : zoomOpacity(this.roofZoomPercent(), {
       roof_animation: options.roof_animation,
       roof_fade_start: options.roof_fade_start ?? this.building?.settings.roof_fade_start,
       roof_fade_range: options.roof_fade_range ?? this.building?.settings.roof_fade_range,
     });
-    const target = hidden || (auto && (!house || this.wallMode === "cut")) ? 0 : zoom;
+    const target = face ? 1 : hidden || (auto && (!house || this.wallMode === "cut")) ? 0 : zoom;
     const before = roof.group.visible;
     const previousOpacity = this.roofO;
     this.roofO = ROOF_OPACITY * (focus || !house ? 0 : roofStep(this.roofShown(), target, dt, options));
@@ -3714,6 +3724,8 @@ export class FloorplanViewer {
     roof.cheekSolid.depthWrite = house && roof.cheekSolid.opacity > 0.9;
     // each part rides on its floor (pulled apart or stacked), lifted while it fades in or out
     for (const part of roof.parts) {
+      const visible = !face || this.thermalMode!=="focus" || part.faces.includes(face);
+      part.group.visible = visible;
       const fv = this.floorMap.get(part.floorId);
       if (!fv) continue;
       // floors pulled apart: the roof rides with the highest floor beneath it (an attic or a loft under
@@ -3727,7 +3739,7 @@ export class FloorplanViewer {
       // the windows stay in the slope over their floor's rooms while the roof lifts away (not in the cut view)
       if (part.win) {
         part.win.position.y = fv.floor.elevation + ride.y + part.base + gap;
-        part.win.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut";
+        part.win.visible = visible && fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut";
       }
       // a dormer's cheeks: in the house view they go with the roof (lifted, gone once it has faded – a box stood in
       // the room below while the roof was lifted, #1167); in the floor view they stay as the room's walls
@@ -3736,7 +3748,7 @@ export class FloorplanViewer {
         // (only an attic's: over a floor with its own ceiling they stood in its rooms or floated over it, #1167 –
         // and only where they stand on the floor like walls: a dormer high up on the slope left its cheeks hanging
         // over the bed as slanting triangles once the slope around them was gone, #1315)
-        part.cheeks.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut" && (house ? roof.cheekSolid.opacity > 0.02 : part.attic && part.cheekFoot <= CHEEK_FOOT);
+        part.cheeks.visible = visible && fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut" && (house ? roof.cheekSolid.opacity > 0.02 : part.attic && part.cheekFoot <= CHEEK_FOOT);
       }
     }
     // windows in a slope over a lower floor: with that floor, wherever it glides
@@ -5310,11 +5322,6 @@ export class FloorplanViewer {
     }
     if(!this.furnish && this.options.onThermalTap){
       const heat=this.thermalHooks?.pick(this.rayAt(x,y));
-      if (heat?.point && this.studioProject) {
-        const back = 1 / Math.min(1, Math.max(.5, this.camera.aspect || 1));
-        const radius = Math.min(this.controls.view.radius, (heat.kind === "tank" ? 5 : 4.4) * back);
-        this.controls.flyTo({target:heat.point, radius, phi:.68}, 650);
-      }
       if(heat)return this.options.onThermalTap(heat);
     }
     let hit = this.pick(x, y, !this.tapOpens);
@@ -6325,13 +6332,34 @@ export class FloorplanViewer {
     if (ids.length) this.invalidate();
   }
 
+  /** Use the actual floor or roof offset for taps and dashboard links alike. */
+  focusThermal(hit:ThermalSelection):void {
+    this.setCollectorFace(hit.roofFace);
+    if(!this.studioProject)return;
+    const fv=this.floorMap.get(hit.floorId);
+    const tank=hit.kind==="tank"&&fv?.floor.thermal?.tanks.find(t=>t.id===hit.id);
+    let target=hit.point;
+    if(tank&&fv){
+      const part=hit.roofFace&&this.roof?.parts.find(p=>p.faces.includes(hit.roofFace!));
+      const offset=part?part.group.position.y-part.rest:fv.y;
+      target=new Vector3(tank.x,fv.floor.elevation+offset+(tank.y??0)+tank.height/2,tank.z);
+    }
+    if(!target)return;
+    const back=1/Math.min(1,Math.max(.5,this.camera.aspect||1));
+    const radius=(tank?Math.max(8,tank.diameter*1.75):7)*back;
+    const theta=tank&&tank.kind==="solar_thermal"&&tank.pitch
+      ? (tank.rotation??0)*Math.PI/180+(tank.pitch>0?Math.PI:0) : undefined;
+    this.controls.flyTo({target,radius,phi:hit.roofFace ? .94 : 1.04,theta},650);
+    this.invalidate();
+  }
+
   /** Fly to a point of a floor (search) and let the device there flash. */
   focus(floorId: string, x: number, z: number, y: number, entityId: string | null, view?: { radius?: number; phi?: number; theta?: number }): void {
     const fv = this.floorMap.get(floorId);
     if (!fv) return;
     // an upright picture (a phone) shows less to the sides: step back until as much width is in view as on a square one
     const back = 1 / Math.min(1, Math.max(0.5, this.camera.aspect || 1));
-    this.controls.flyTo({ target: new Vector3(x, fv.floor.elevation + fv.ty + y, z), radius: (view?.radius ?? 5.5) * back, phi: view?.phi ?? 0.78, ...(view?.theta !== undefined ? { theta: view.theta } : {}) }, 900);
+    this.controls.flyTo({ target: new Vector3(x, fv.floor.elevation + fv.ty + y, z), radius: (view?.radius ?? (this.studioProject ? 7 : 5.5)) * back, phi: view?.phi ?? (this.studioProject ? 1.04 : 0.78), ...(view?.theta !== undefined ? { theta: view.theta } : {}) }, 900);
     if (entityId) {
       this.flashes.set(entityId, performance.now() + 2400);
       const pin = this.host.querySelector<HTMLElement>(`.hs3d-dev[data-entity="${CSS.escape(entityId)}"]`);
@@ -6757,9 +6785,8 @@ export class FloorplanViewer {
         pin.classList.toggle("hs3d-dev-dim", mode === "dim");
       }
       const x=(v.x+1)*w/2,y=(1-v.y)*h/2;
-      // Room names and alerts win over ordinary device pins. When the room
-      // itself is open its devices take priority instead.
-      if(offer)offer(pin,x,y,alert?"alert":"device",alert?8:d.roomId===this.roomId&&this.roomId?5:d.active?2:1,mode==="full"||!!d.caption||!!d.ownName);
+      // Keep thermostats ahead of room captions, below alerts and selected-room devices.
+      if(offer)offer(pin,x,y,alert?"alert":"device",alert?8:d.roomId===this.roomId&&this.roomId?5:d.id.startsWith("climate.")?4:d.active?2:1,mode==="full"||!!d.caption||!!d.ownName);
       else this.place(pin,`translate(${x}px, ${y}px) translate(-50%, -50%)`);
     }
   }

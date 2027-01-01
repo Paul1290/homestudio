@@ -45,7 +45,7 @@ export function createThermalController(viewer, lib) {
         (viewer.floorId==null||key===viewer.floorId||viewer.floorGroup?.has(key));
     }
     const part=viewer.roof?.parts.find(p=>p.faces.includes(key.face));
-    if(!part||!viewer.roof.group.visible)return false;
+    if(!part||!part.group.visible||!viewer.roof.group.visible)return false;
     layer.group.position.y=key.elevation+part.group.position.y-part.rest;
     const opacity=viewer.roofShown();
     if(layer.opacity!==opacity){
@@ -146,7 +146,7 @@ export function createThermalController(viewer, lib) {
         if(!obj.isMesh&&!obj.isSprite)return;
         let node=obj;
         while(node&&!node.userData.hsThermal&&node!==layer.group)node=node.parent;
-        if(node?.userData.hsThermal){targets.push(obj);metadata.set(obj,{layer,selection:{...node.userData.hsThermal,floorId}});}
+        if(node?.userData.hsThermal){targets.push(obj);metadata.set(obj,{layer,selection:{...node.userData.hsThermal,floorId,roofFace:key.face}});}
       });
     }
     const blocked=occlusion();

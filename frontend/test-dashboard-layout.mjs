@@ -398,7 +398,12 @@ try {
   await pinInput("24-Stunden-Graph",false);await settled();
   await click('[data-card-area="home"]');await settled();
   await addTemplate("light");
-  await pinInput("Titel","Außenlicht");await settled();
+  await pinInput("Titel","Außenbeleuchtung");await settled();
+  await pinInput("Nur Symbol",true);await settled();
+  await pinInput("Animation","pulse");await settled();
+  assert.ok(await page.evaluate(()=>ed.shadowRoot.querySelector(".info-preview-card ha-icon").getBoundingClientRect().width>0),"a button has a visible icon while the HA element loads");
+  await pinInput("Auslöser","sensor.test_pv");await settled();
+  assert.ok(await page.evaluate(()=>ed.shadowRoot.querySelector('.info-preview-card .info-cell[data-icon-pos=only][data-effect=pulse] ha-icon')&&!ed.shadowRoot.querySelector(".info-preview-card small")));
   await rowInput(0,"Entität","light.test_light");await settled();
   await pinInput("Design","ink");await settled();
   assert.equal(await page.evaluate(()=>ed.page.chrome.homeCards[0].rows[0].action),"toggle");
@@ -414,6 +419,8 @@ try {
   const frame=await page.evaluate(()=>ed.page.chrome.homeCards[0].frame);
   assert.ok(frame.x>2&&frame.y>5&&frame.w<90&&frame.h>96,JSON.stringify(frame));
   await addTemplate("solar");
+  await pinInput("Höhe (px)",156);await settled();
+  assert.equal(await page.evaluate(()=>ed.shadowRoot.querySelector(".info-preview-card").offsetHeight),150);
   await rowInput(0,"Entität","sensor.test_temp");await settled();
   await rowInput(1,"Entität","sensor.test_temp");await settled();
   assert.equal(await page.evaluate(()=>serviceCalls.length),2,"editing Home must not switch devices");
@@ -460,7 +467,7 @@ try {
         bounds:{...o.pinBounds,info:o.pinBounds.info.map(({el,w,h})=>({w,h,hidden:el.hidden,transform:el.style.transform,text:el.textContent.trim()}))}};
     }));if(process.env.HS_INFO_SHOT)await page.screenshot({path:process.env.HS_INFO_SHOT.replace(".png","-live.png")});throw e;
   });
-  await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-cell:is(button)").click());
+  await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-pin .info-cell:is(button)").click());
   assert.deepEqual(await page.evaluate(()=>serviceCalls.at(-1)),["light","toggle",{entity_id:"light.test_light"}]);
   await page.evaluate(()=>{window.live=ed.shadowRoot.querySelector("homestudio-overview")});
   await page.waitForFunction(()=>live.shadowRoot.querySelector(".info-pin[data-simple]:not([hidden])"));
@@ -479,11 +486,12 @@ try {
   assert.deepEqual(await page.evaluate(()=>live.homeItems[0].frame),frame);
   assert.equal(await page.evaluate(()=>live.shadowRoot.querySelectorAll(".home-card").length),2);
   await page.waitForFunction(()=>live.shadowRoot.querySelector(".home-card polyline"));
+  assert.ok(await page.evaluate(()=>live.shadowRoot.querySelector('.home-card button[data-effect=pulse][aria-label="Außenbeleuchtung"]')&&live.shadowRoot.querySelector(".home-card[data-solar]").offsetHeight===150));
   if(process.env.HS_INFO_SHOT)await page.screenshot({path:process.env.HS_INFO_SHOT.replace(".png","-live.png")});
   await page.evaluate(()=>live.shadowRoot.querySelector(".home-card[data-design=ink] button.info-cell").click());
   assert.equal(await page.evaluate(()=>serviceCalls.length),4);
   assert.deepEqual(await page.evaluate(()=>serviceCalls.at(-1)),["light","toggle",{entity_id:"light.test_light"}]);
-  await page.evaluate(()=>live.selectGroup("building"));await settled();
+  await page.evaluate(()=>live.selectGroup("home"));await settled();
   assert.ok(await page.evaluate(()=>{
     const v=ed.shadowRoot.querySelector("homestudio-overview").viewer;
     return v.floors.every(f=>f.geo.buckets.every((n,i)=>!n||!!(f.mask.glass.value&(1<<i))))&&v.floors.every(f=>f.mask.glassAlpha.value===.38)&&v.studioRoofOpacity===.65;
@@ -523,15 +531,25 @@ try {
       weatherSubs.push(item);
       return ()=>{item.unsubscribed=true;};
     }};
-    window.weatherHass={...mockHass,connection:weatherConnection,states:{
+    window.weatherHass={...mockHass,config:{time_zone:"Europe/Berlin"},connection:weatherConnection,states:{
       "weather.test":{entity_id:"weather.test",state:"sunny",attributes:{temperature:12,supported_features:3}},
     }};
     window.wx=document.createElement("homestudio-studio-weather");
     wx.hass=weatherHass;wx.widget={entityId:"weather.test"};document.body.append(wx);
   });
   await page.waitForFunction(()=>weatherSubs.length===2);
-  await page.evaluate(()=>weatherSubs[0].cb({forecast:[{temperature:14,templow:7,datetime:"2026-12-30T12:00:00Z",condition:"sunny"}]}));
-  await page.waitForFunction(()=>wx._forecasts.daily?.length===1);
+  await page.evaluate(()=>{
+    weatherSubs[0].cb({forecast:[{temperature:14,templow:7,datetime:"2026-12-30",condition:"sunny"},
+      {temperature:9,templow:2,datetime:"2026-12-31",condition:"rainy",precipitation_probability:65}]});
+    weatherSubs[1].cb({forecast:[{datetime:"2026-12-30T21:15:00Z",temperature:11},{datetime:"2026-12-30T23:15:00Z",temperature:4}]});
+  });
+  await page.waitForFunction(()=>wx.shadowRoot.querySelectorAll(".day").length===2);
+  await page.evaluate(()=>wx.shadowRoot.querySelectorAll(".day")[1].click());
+  await page.waitForFunction(()=>wx.shadowRoot.querySelector('.day[aria-pressed=true]'));
+  assert.deepEqual(await page.evaluate(()=>[wx.shadowRoot.querySelector(".reading strong").textContent,
+    wx.shadowRoot.querySelector(".meta").textContent.includes("65 %"),[...wx.shadowRoot.querySelectorAll(".hours b")].map(b=>b.textContent)]),["9°",true,["4°"]]);
+  await page.evaluate(()=>wx.shadowRoot.querySelector("header button").click());
+  await page.waitForFunction(()=>wx.shadowRoot.querySelector(".reading strong").textContent==="12°");
   await page.evaluate(()=>{wx.hass={...weatherHass,states:{}}});
   await page.waitForFunction(()=>weatherSubs.every(s=>s.unsubscribed)&&Object.keys(wx._forecasts).length===0);
   await page.evaluate(()=>weatherSubs[0].cb({forecast:[{temperature:99}]}));

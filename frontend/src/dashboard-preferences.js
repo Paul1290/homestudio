@@ -76,7 +76,7 @@ export function dashboardPreferences(html, nothing, icon) {
     const sections={
       info:()=>renderInfoSettings(html,nothing,host,page),
       navigation:()=>html`<details class="studio-section prefs" open><summary>Navigation & Seitenleiste</summary>
-        ${select("sidebarMode","Ansicht",{context:"Kontext · Ebenen und Räume",overview:"Übersicht · Alle Gebäude sichtbar"})}
+        ${select("sidebarMode","Gebäude in Home",{context:"Kacheln",overview:"Liste"})}
         ${range("sidebarWidth","Breite der Seitenleiste")}
         ${range("pathOpacity","Pfad-Deckkraft","%")}
       </details><details class="studio-section prefs"><summary>Zusätzliche Navigationsleiste</summary>${host.navigationSettings()}</details>`,

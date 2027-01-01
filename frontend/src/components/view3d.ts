@@ -1259,6 +1259,7 @@ export class Fp3dView3d extends LitElement {
     const sameHouse = changed.has("building") && drawn === this.drawnPlan;
     this.drawnPlan = drawn;
     if(this._hsHeatSelection && ((changed.has("building")&&!sameHouse)||changed.has("floorId")||changed.has("roomId")||changed.has("thermalMode")&&this.thermalMode==="off"))this._hsHeatSelection=null;
+    v.setCollectorFace(this._hsHeatSelection?.roofFace);
     if (changed.has("building") && this.building && !sameHouse) {
       // a new start view (just remembered in the editor) shows right away in the house view
       const start = JSON.stringify(this.startViewOf());
@@ -6791,11 +6792,16 @@ export class Fp3dView3d extends LitElement {
     next();
   }
 
-  private onThermalTap(hit:ThermalSelection):void {
+  closeThermalDetails():void {
+    this._hsHeatSelection=null;
+  }
+
+  onThermalTap(hit:ThermalSelection):void {
     if(this.thermalMode==="off"||this._walk)return;
     this._menu=null;
     this._hsHeatError="";
     this._hsHeatSelection=hit;
+    this.viewer?.focusThermal(hit);
   }
 
   private hsHeatSwitchable(id:string):boolean{
@@ -6823,7 +6829,7 @@ export class Fp3dView3d extends LitElement {
     if(!detail)return nothing;
     const stop=(e:Event)=>e.stopPropagation();
     return html`<section class="hs3d-heat-detail" aria-label="Wärme-Details" @pointerdown=${stop} @pointerup=${stop} @click=${stop} @wheel=${stop}>
-      <header><ha-icon icon=${detail.tank?"mdi:water-boiler":"mdi:pipe"}></ha-icon><h3>${detail.name}</h3><button aria-label="Schließen" @click=${()=>this._hsHeatSelection=null}>✕</button></header>
+      <header><ha-icon icon=${selected.roofFace?"mdi:solar-power":detail.tank?"mdi:water-boiler":"mdi:pipe"}></ha-icon><h3>${detail.name}</h3><button aria-label="Schließen" @click=${()=>this._hsHeatSelection=null}>✕</button></header>
       ${detail.layers?html`<div class="hs3d-heat-storage">
         <div class="hs3d-heat-tank" style=${"background:linear-gradient("+detail.layers.map(l=>l.color).join(",")+")"} aria-hidden="true">
           ${detail.heaters.map(h=>html`<i title=${h.label} class=${h.active?"active":""} style=${"bottom:"+h.height+"%"}></i>`)}
@@ -6891,6 +6897,10 @@ export class Fp3dView3d extends LitElement {
         overflow:auto;box-sizing:border-box;padding:16px;border:1px solid #71869b77;border-radius:20px;
         background:linear-gradient(145deg,#223344f5,#111b29f5);backdrop-filter:blur(18px);color:#eaf2f8;
         box-shadow:0 12px 35px #0006;pointer-events:auto;font:14px system-ui;
+      }
+      :host([studio-overview]) .hs3d-heat-detail{top:80px;max-height:calc(100% - 162px)}
+      @media(max-width:760px){
+        :host([studio-overview]) .hs3d-heat-detail{top:auto;bottom:76px;max-height:32%;right:8px}
       }
       .hs3d-heat-detail header,.hs3d-heat-row,.hs3d-heat-delta{display:flex;gap:10px;align-items:center;}
       .hs3d-heat-detail h3,.hs3d-heat-row>span,.hs3d-heat-delta>span{flex:1;min-width:0;overflow-wrap:anywhere;}

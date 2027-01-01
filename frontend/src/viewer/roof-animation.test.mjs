@@ -126,6 +126,15 @@ test("collectors, badges and picking follow the correct roof, free-standing unit
   assert.equal(shed.group.visible,false);
   assert.equal(pick(0),undefined);
   assert.equal(pick(8),"garden");
+  v.controls.view.radius=3;
+  v.setCollectorFace("main:a");
+  hooks.step(0,16);
+  assert.equal(v.roofShown(),1);
+  assert.equal(pick(0),"onroof");
+  assert.equal(pick(4),undefined);
+  v.setCollectorFace();
+  assert.equal(v.roofShown(),0);
+  v.controls.view.radius=22;
   hooks.update(states,"normal");
   v.placeRoof();
   hooks.step(0,16);

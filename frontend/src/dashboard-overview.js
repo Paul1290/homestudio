@@ -191,7 +191,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         for (const tank of floor.thermal?.tanks ?? []) {
           items.push({
             ...heat,
-            name: tank.name || "Speicher",
+            ...(tank.kind==="solar_thermal"?{collector:(planId&&planId!=="main"?planId+":":"")+tank.id}:{}),
+            name: tank.name || (tank.kind==="solar_thermal"?"Solarthermie":"Speicher"),
             x: tank.x,
             z: tank.z,
             y: (tank.y ?? 0) + (tank.height ?? 1.6) / 2,
@@ -216,7 +217,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         items.push(...heatItems(pipe, pipe.points, { kind: "heat", where: "Grundstück", world: true, planId: null }));
     return items;
   }
-  const groups = { home:"Home", building:"Gebäude", heat:"Wärme", energy:"Energie" };
+  const groups = { home:"Home", heat:"Wärme", energy:"Energie" };
 
   class HomeOverview extends LitElement {
     static properties = {
@@ -238,7 +239,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     constructor() {
       super();
       this.query = "";
-      this.group = "building";
+      this.group = "home";
       this.popup = "";
       this.drawer = false;
       this.selection = null;
@@ -312,7 +313,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           this.drawer = false;
           this.selection = null;
           this.targets = [];
-          this.group = "building";
+          this.group = "home";
           this.notice = "";
         }
       }
@@ -408,7 +409,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         if(oldRatio&&Math.abs(ratio/oldRatio-1)>.18){
           clearTimeout(this.resizeTimer);
           this.resizeTimer=setTimeout(()=>{
-            if(this.viewer===v&&!this.selection&&!this.card?._roomId&&!this.card?._floorId&&!this.card?._config?.start_view)v.fit(0,true);
+            if(this.viewer===v&&!v.collectorFace&&!this.selection&&!this.card?._roomId&&!this.card?._floorId&&!this.card?._config?.start_view)v.fit(0,true);
           },160)
         }
         oldRatio=ratio
@@ -589,6 +590,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         }
         if(!a||item.kind==="building"&&floorPositions.size&&item.planId===plan){button.hidden=true;continue;}
         const point=vector.set(a.x,a.y,a.z);
+        if(v.collectorFace&&item.kind==="building"){button.hidden=true;continue;}
         if(!item.focus)v.raiseBuildingLabel(point,roofMeshes);
         const blocked=!item.focus&&v.buildingBlocked(point,roofMeshes);
         const p=point.project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
@@ -606,6 +608,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       for(const [i,box] of info.entries()){
         const pin=this.infoItems?.[i],{el,w,h}=box;
         let show=!!pin&&pinInView(pin,scope);
+        if(show&&v.collectorFace&&pin.solar&&pin.roofKey&&v.roof?.parts.some(p=>p.faces.includes(v.collectorFace)&&p.faces.includes(pin.roofKey)))show=false;
         const anchor=pin?infoAnchor(v,pin):null;
         if(!anchor?.visible||anchor.fade<=0)show=false;
         if(show){
@@ -651,11 +654,12 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.change({showRoof:widget.showRoof !== false,view:{roof_mode:widget.view?.roof_mode ?? (widget.view?.roof_fade===false?"always":"auto")}});
     }
     reset = () => {
+      this.card?.view3d()?.closeThermalDetails();
       this.restoreRoof();
       this.seq++;
-      if (this.beforeHeat != null) this.selectGroup("building");
+      if (this.beforeHeat != null) this.selectGroup("home");
       this.selection = null;
-      this.group = "building";
+      this.group = "home";
       this.query = "";
       this.popup = "";
       this.drawer = false;
@@ -729,18 +733,20 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       if (!item) return;
       this.restoreRoof();
       this.roofAuto = true;
-      this.group = item.kind==="device" ? this.group : item.kind==="heat" ? "heat" : "building";
+      this.group = item.kind==="device" ? this.group : item.kind==="heat" ? "heat" : "home";
       this.query = "";
     }
     async go(item) {
       if (!item || !this.card) return;
+      if(item.collector)return this.openCollector(item);
       const current=this.card;
+      current.view3d()?.closeThermalDetails();
       const level=this.levelForItem(item);
       if(item.kind==="room"&&!current.roomsLocked&&!current._config.floor&&
         ((current.hsPlan??null)!==(item.planId??null)||!current._floorId||!(level?this.matchesLevel(level,current._floorId):current._floorId===this.sceneFloor(item)))){
         item=level??item;
       }
-      if(this.beforeHeat!=null && item.kind!=="heat" && item.kind!=="device") this.selectGroup("building");
+      if(this.beforeHeat!=null && item.kind!=="heat" && item.kind!=="device") this.selectGroup("home");
       const card = this.card,
         ticket = ++this.seq;
       this.selectTarget(item);
@@ -767,12 +773,12 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         if (viewer && (!floorId || viewer.floorMap.has(floorId))) {
           if (item.world) {
             const target = viewer.controls.view.target.clone().set(item.x, item.y, item.z);
-            viewer.controls.flyTo({ target, radius: 10, phi: 0.58 }, 650);
+            viewer.controls.flyTo({ target, radius: 11, phi: 1 }, 650);
             viewer.invalidate();
           } else if (item.kind === "device" || item.kind === "heat") {
             viewer.focus(floorId, point.x, point.z, item.y ?? 0, item.entity || null, {
-              radius: item.kind === "heat" ? 5 : 4.4,
-              phi: 0.68,
+              radius: item.kind === "heat" ? 8 : 7,
+              phi: 1.04,
             });
           } else if (item.kind === "room") {
             const room = viewer.floorMap.get(floorId)?.floor.rooms.find((r) => r.id === roomId);
@@ -844,7 +850,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       >
         ${icon(symbol)}<b
           >${Number.isFinite(value) ? Math.round(value) + (state.attributes.temperature_unit || "°") : "–"}</b
-        ><span>${weatherNames[condition]?.[1] ?? "Wetter"}</span>
+        ><span>${weatherNames[condition]?.[1] ?? "Wetter"}</span><i class="info-chevron" aria-hidden="true"></i>
       </button>`;
     }
     toggle(kind) {
@@ -866,14 +872,14 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
                 ...ids,
                 ...ids.map((id) => this.hass?.states?.[id]?.attributes?.friendly_name),
                 a.where,
-                a.kind === "room" ? "Räume" : a.kind === "floor" ? "Etage" : a.kind==="device"?"Geräte":groups[a.kind],
+                a.kind === "room" ? "Räume" : a.kind === "floor" ? "Etage" : a.kind==="device"?"Geräte":a.kind==="building"?"Gebäude":groups[a.kind],
               ].join(" "),
             );
             return words.every((w) => text.includes(w));
           })
           .sort((a, b) => Number(clean(b.name).startsWith(words[0])) - Number(clean(a.name).startsWith(words[0])));
       }
-      if (this.group === "building") return this.targets.filter((i) => i.kind === "building");
+      if (this.group === "home") return this.targets.filter((i) => i.kind === "building");
       if (this.group === "heat") return this.targets.filter(i=>i.kind==="heat" || i.kind==="device" && (
         i.heating || /^(climate|water_heater|valve)\./.test(i.entity) ||
         this.hass?.states?.[i.entity]?.attributes?.device_class==="temperature" ||
@@ -895,7 +901,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       >
         <span class="glyph">${icon(item.kind==="device"?this.deviceIcon(item):item.kind)}</span>
         <span class="info"><b>${item.name}</b>
-          ${!nested || item.kind === "building" ? html`<small>${item.where}</small>` : nothing}
+          ${!nested ? html`<small>${item.where}</small>` : nothing}
         </span>
         ${value ? html`<span class="value">${value}</span>` : nested ? nothing : icon("next")}
       </button>`;
@@ -905,23 +911,21 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const context=!!plan && (!this.wholeSite || !!this.card?.hsPlan);
       const level=this.card?._floorId?this.floors.find(f=>this.matchesLevel(f,this.card.currentFloor())):null;
       const rooms=level?this.targets.filter(r=>r.kind==="room"&&r.planId===level.planId&&level.floorIds.includes(r.floorId)):[];
-      const overview=this.labelSettings.sidebarMode==="overview";
-      const showBuildings=!context||overview;
+      if(!context)return html`<div class="building-list" aria-label="Gebäude" data-mode=${this.labelSettings.sidebarMode}>
+        ${results.map(i=>this.row(i,true))}
+      </div>`;
       return html`
-        ${showBuildings?html`<h3>Gebäude <span>${results.length}</span></h3><div class="building-list">${results.map(i=>this.row(i))}</div>`:nothing}
-        ${context?html`
-          ${!overview&&(results.length>1||this.card?.isSite)?html`<label class="building-switch"><span>Gebäude wechseln</span><select aria-label="Gebäude wechseln"
+          ${results.length>1||this.card?.isSite?html`<label class="building-switch">${icon("building")}<select aria-label="Gebäude wechseln"
             .value=${plan.planId??""} @change=${e=>{const key=e.target.value;if(key==="__site"){this.home();return;}this.go(results.find(r=>(r.planId??"")===key));}}>
             ${this.card?.isSite?html`<option value="__site">Gesamtes Grundstück</option>`:nothing}
             ${results.map(r=>html`<option value=${r.planId??""} ?selected=${r.planId===plan.planId}>${r.name}</option>`)}
-          </select></label>`:nothing}
-          <h3>Etagen <span>${this.floors.length}</span></h3>
+          </select></label>`:html`<h3>${plan.name}</h3>`}
           <div class="level-grid">
             <button class="level-choice" aria-label="Gesamtes Gebäude" aria-pressed=${!level} @click=${()=>this.go(plan)}>${icon("building")}<span>Gesamt</span></button>
             ${this.floors.slice().reverse().map(f=>html`<button class="level-choice" data-kind="floor" aria-pressed=${level===f} @click=${()=>this.go(f)}>${icon("floor")}<span>${f.name}</span></button>`)}
           </div>
           ${level?html`<h3>Räume <span>${rooms.length}</span></h3><div class="room-list">${rooms.map(r=>this.row(r,true))}</div>`:nothing}
-        `:nothing}`;
+        `;
     }
     get activePlan() {
       const buildings=this.targets.filter(a=>a.kind==="building");
@@ -934,13 +938,65 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     homeCards(){
       const cards=this.homeItems,host=this.hostPanel;
       const editing=host.editHome;
-      if(!cards.length)return html`<div class="energyEmpty">${icon("home")}<strong>Home</strong><p>Lege unter Dashboard → Karten → Home deine Favoriten an.</p></div>`;
+      if(!cards.length)return !editing?nothing:html`<div class="energyEmpty">${icon("home")}<strong>Home</strong><p>Lege unter Dashboard → Karten → Home deine Favoriten an.</p></div>`;
       const bottom=Math.max(...cards.map(c=>c.frame.y+c.frame.h));
       return html`${editing?html`<p>Karten ziehen oder am Eckgriff skalieren.</p>`:nothing}
         <div class="home-board" style=${"height:"+(bottom+(editing?180:0))+"px"}>${renderInfoCards(html,nothing,this,cards)}</div>`;
     }
+    collectorFor(pin) {
+      const all=this.targets.filter(i=>i.collector);
+      if(pin.collector)return all.find(i=>i.collector===pin.collector);
+      const linked=all.filter(i=>i.refs.some(id=>pin.rows.some(r=>r.entity===id)));
+      if(pin.roofKey){
+        const roof=this.viewer?.roof?.parts.find(p=>p.faces.includes(pin.roofKey));
+        const onRoof=(linked.length?linked:all).filter(i=>{
+          const tanks=this.viewer?.floorMap.get(this.sceneFloor(i))?.floor.thermal?.tanks;
+          return roof?.faces.includes(tanks?.find(t=>t.id===i.collector)?.roof_face);
+        });
+        if(onRoof.length===1)return onRoof[0];
+      }
+      if(linked.length===1)return linked[0];
+      if(!pin.solar&&!linked.length)return;
+      const matches=(linked.length?linked:all).filter(i=>!pin.building||pin.building===i.planId);
+      if(matches.length<=1)return matches[0];
+      if(!pin.frame){
+        const distance=i=>{const p=this.scenePoint(i);return Math.hypot(p.x-pin.x,p.z-pin.z);};
+        return matches.sort((a,b)=>distance(a)-distance(b))[0];
+      }
+    }
+    async openCollector(item) {
+      const card=this.card,ticket=++this.seq;
+      this.popup="";this.query="";this.drawer=false;this.notice="";
+      this.beforeHeat??=this.effective.view?.thermal_mode==="off"?"off":"normal";
+      this.group="heat";
+      this.selection=null;
+      card.touch();
+      if(card.hsPlan)card.hsPlan=item.planId;
+      card._roomId=null;
+      card._floorId=card._config.floor??null;
+      card.roomApplied=true;
+      card.requestUpdate();
+      this.change({view:{thermal_mode:"focus"}});
+      await this.hostPanel.updateComplete;
+      await this.updateComplete;
+      await this.renderRoot.querySelector("homestudio-studio-building")?.updateComplete;
+      await card.updateComplete;
+      const view=card.view3d();
+      await view?.updateComplete;
+      if(ticket!==this.seq||!view?.viewer||!this.isConnected)return;
+      const floorId=this.sceneFloor(item);
+      const tank=view.viewer.floorMap.get(floorId)?.floor.thermal?.tanks.find(t=>t.id===item.collector);
+      if(!tank){this.notice="Kollektor in der aktuellen Ansicht nicht gefunden.";return;}
+      const face=tank.roof_face;
+      const roofFace=face&&face!=="ground"&&!face.startsWith("wall:")?face:undefined;
+      view.onThermalTap({kind:"tank",id:tank.id,floorId,roofFace});
+    }
     openInfo(pin,target,id) {
       if(this.hostPanel.canEdit)return;
+      if(target==="heat"){
+        const item=this.collectorFor(pin);
+        if(item)return this.openCollector(item);
+      }
       if(Object.prototype.hasOwnProperty.call(groups,target)){
         if(target==="energy")this.energyId=pin.id;
         this.selectGroup(target);
@@ -974,10 +1030,12 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     toggleHeat(){
       if(this.effective.view?.thermal_mode==="focus"){
         if(this.beforeHeat==null)this.beforeHeat="normal";
-        this.selectGroup("building");
+        this.selectGroup("home");
       }else this.selectGroup("heat");
     }
     selectGroup(group) {
+      this.card?.view3d()?.closeThermalDetails();
+      this.seq++;
       if(group==="heat"&&(this.group!=="heat"||this.effective.view?.thermal_mode!=="focus"||this.selection)){
         // Dropping the room/building first lets the camera fit the complete site.
         const drawer=this.drawer;
@@ -1000,7 +1058,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const results = this.filters();
       const search = !!this.query.trim();
       const choices = Object.keys(groups);
-      const heading = search ? "Treffer" : this.group === "building" ? "Gebäude" :
+      const heading = search ? "Treffer" : this.group === "home" ? "Gebäude" :
         (this.group === "heat" ? "Alle Gebäude" : this.activePlan?.name ?? "Alle Gebäude");
       return html`<aside class=${this.drawer ? "open" : ""} aria-label="Ziele" ?inert=${!!this.popup}>
         <div class="mobileHead">
@@ -1026,9 +1084,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           ${choices.map((k) => html`<button data-group=${k} aria-pressed=${!search && this.group === k} @click=${() => this.selectGroup(k)}>${icon(k)}${groups[k]}</button>`)}
         </div>
         <section class="results">
-          ${!search && this.group === "home"?this.homeCards():!search && this.group === "energy"
+          ${!search && this.group === "home"?html`${results.length?this.buildingNavigation(results):nothing}${this.homeCards()}`:!search && this.group === "energy"
             ? this.energyDetails()
-            : !search && this.group === "building" && results.length ? this.buildingNavigation(results)
             : html`<h3 aria-live="polite">${heading} <span>${results.length}</span></h3>
               ${!results.length
                 ? html`<p>${this.card?.data?.error || (!this.card?.data?.building ? "Plan wird geladen …" :
@@ -1139,6 +1196,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           this.change({view:{explode:!pressed.explode}});
         },
         roof: () => {
+          this.card?.view3d()?.closeThermalDetails();
           // In auto mode the camera can have hidden the roof since the last UI update.
           // Use the actual scene visibility, and leave isolated floors before showing it.
           const interior = !!(this.card?._floorId || this.card?._roomId);
@@ -1554,12 +1612,17 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .free svg:last-child {
         margin-left: auto;
       }
-      .building-switch { display:grid; gap:6px; margin:12px 4px 4px; color:var(--soft); font-size:12px; }
+      .building-switch { display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; gap:6px; margin:9px 2px 6px; color:var(--soft); font-size:12px; }
       .building-switch select { width:100%; padding:10px; border:1px solid var(--line); border-radius:11px;
         background:var(--hs-panel); color:var(--fg); font:inherit; font-size:14px; }
-      .building-list .result { min-height:56px; }
+      .building-list { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:10px }
+      .building-list[data-mode=overview]{grid-template-columns:1fr}
+      .building-list .result { min-height:44px;margin:0;padding:5px;gap:4px;display:flex }
+      .building-list .result .info b { font-size:12px;white-space:normal;overflow-wrap:anywhere }
+      .building-list .result .glyph{width:21px;height:24px;flex:none;background:transparent}
+      .building-list .result .glyph svg,.building-switch svg{width:17px}
       .level-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
-      .level-choice { min-width:0; min-height:54px; padding:8px 6px; display:flex; gap:6px;
+      .level-choice { min-width:0; min-height:42px; padding:5px; display:flex; gap:6px;
         justify-content:flex-start; text-align:left; border:1px solid var(--line); border-radius:11px;
         background:var(--hs-raised); font-size:12px; overflow-wrap:anywhere; }
       .level-choice svg { width:17px; flex:none; color:var(--soft); }
@@ -1573,6 +1636,11 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         .home-board .home-card[data-device] .info-cell{padding:3px;gap:4px}
         .home-board .home-card[data-device] ha-icon{--mdc-icon-size:18px}
         .home-board .home-card[data-device] .info-cell small{font-size:11px}
+        .home-board .home-card[data-device] .info-cell b{font-size:12px}
+      }
+      .home-board .info-card[data-device] .info-cell small{white-space:normal;hyphens:auto;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+      @container tile (max-width:104px){
+        .home-board .home-card[data-device] .info-cell:not([data-icon-pos=only]) ha-icon{display:none}
       }
       .home-tile[data-edit]{cursor:grab;touch-action:none;user-select:none}
       .home-tile[data-current]{outline:1px dashed var(--accent);outline-offset:-1px;border-radius:16px}
@@ -1580,7 +1648,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .home-tile .info-handle{width:26px;height:26px;--info-accent:var(--accent)}
       .home-tile .home-card{width:100%;height:100%;box-shadow:0 2px 6px #0001}
       .home-board .info-cell{margin:0;max-height:none;justify-content:flex-start}
-      .home-board .info-cell svg{flex:0 0 100%;height:32px}
+      .home-board .info-cell svg{flex:0 0 100%}
+      .home-board .home-card:not([data-solar]) .info-cell svg{height:32px}
       .home-board .info-card[data-simple] .info-cell b{font-size:1.25em}
       .home-board .info-card[data-simple] .info-cell small{font-size:.9em}
       .home-board .info-cell[aria-pressed=true]{background:color-mix(in srgb,var(--info-accent) 14%,transparent)}
@@ -1669,6 +1738,9 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .context span { font-size: .91em; }
       .context .weather { padding: 0 4px; }
       .weather svg { color: var(--accent); width: 1.7em; height: 1.7em; }
+      .context .weather .info-chevron{width:8px;height:8px;margin:0 4px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+      .context .weather[aria-expanded=true] .info-chevron{transform:rotate(225deg)}
+      .panel.weather{width:min(540px,calc(100% - 20px))}
       .weather b { font-size: 1.15em; font-weight: 550; }
       .clock { display: grid; gap: 2px; text-align: center; line-height: 1.12; white-space: nowrap; }
       .clock b { font-size: 1.64em; letter-spacing: -.035em; font-weight: 550; }
@@ -1887,7 +1959,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       }
       homestudio-studio-weather {
         display: block;
-        height: min(480px, 65cqh);
+        height: min(620px, 76cqh);
         margin-top: 8px;
       }
       .shell button:hover { color: var(--fg); background-color: var(--hs-raised); }

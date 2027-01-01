@@ -15,3 +15,10 @@ test("zoomed out views have fewer device pins and room labels",()=>{
  assert.equal(selectSceneLabels(labels,1000,500,40).size,sceneLabelBudget(40).device);
  assert.ok(selectSceneLabels(labels,1000,500,10).size>selectSceneLabels(labels,1000,500,40).size);
 });
+
+test("a modest zoom out still admits devices and gives thermostats priority over overlapping captions",()=>{
+  assert.ok(sceneLabelBudget(15).device>=20);
+  assert.ok(sceneLabelBudget(25).device>=8);
+  const make=(item:string,kind:"room"|"device",priority:number)=>({item,kind,priority,x:100,y:100,w:40,h:40});
+  assert.deepEqual([...selectSceneLabels([make("room","room",3),make("climate","device",4)],500,300,25)],["climate"]);
+});

@@ -6908,8 +6908,8 @@ export class Fp3dEditor extends LitElement {
       this.updateRoom({ wall_colors: list.some(Boolean) ? list : null });
       if (hex) this.showWallColours();
     };
-    return html`<div class="hs3d-edge-box">
-      <h4>${this.t("wall_settings")}</h4>
+    return html`<details class="hs3d-edge-box">
+      <summary>${this.t("wall_settings")}</summary>
       <div class="hs3d-wall-all">
         <span>🎨 ${this.t("wall_colors_all")}</span>
         <input type="color" title=${this.t("wall_colors")} ?disabled=${!this.isAdmin} .value=${room.wall_color ?? "#f0ede8"} @change=${(e: Event) => setAllColours((e.target as HTMLInputElement).value)} />
@@ -6992,7 +6992,7 @@ export class Fp3dEditor extends LitElement {
         });
       })}
       <p class="hs3d-sub">${this.t("room_wall_hint")}</p>
-    </div>`;
+    </details>`;
   }
 
 
@@ -17333,7 +17333,9 @@ export class Fp3dEditor extends LitElement {
         border-radius: 12px;
         background: color-mix(in srgb, var(--hs3d-accent) 6%, transparent);
       }
-      .hs3d-edge-box h4 {
+      .hs3d-edge-box summary {
+        cursor: pointer;
+        font-weight: 650;
         margin: 0 0 4px;
         color: var(--hs3d-accent);
         font-size: 13px;

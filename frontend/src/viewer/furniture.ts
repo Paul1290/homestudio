@@ -1895,6 +1895,26 @@ function buildModel(buf: GeoBuffer, lines: LineBuffer, shadow: GeoBuffer, f: Fur
     case "garden_bench":
       gardenBench(b,w,d,h);
       break;
+    case "garden_cypress": {
+      const r=Math.min(w,d)/2;
+      b.cyl(0,0,r*.16,0,h*.32,C.wood,C.wood,9);
+      b.crown(0,0,r*.37,r,h*.1,h*.32);
+      b.crown(0,0,r,r*.72,h*.32,h*.73);
+      b.crown(0,0,r*.72,r*.04,h*.73,h);
+      break;
+    }
+    case "garden_pine": {
+      const r=Math.min(w,d)/2;
+      b.cyl(0,0,r*.065,0,h*.78,C.wood,C.wood,10);
+      b.crown(0,0,r*.12,r*.81,h*.6,h*.81);
+      for(let i=0;i<7;i++){
+        const a=i*Math.PI/3, x=i?r*.55*Math.cos(a):0, z=i?r*.55*Math.sin(a):0;
+        const y=i?h*(.8+.02*(i%3)):h*.88, s=r*(i?.45:.64);
+        b.crown(x,z,s*.46,s,y-h*.1,y);
+        b.crown(x,z,s,s*.45,y,y+h*.12);
+      }
+      break;
+    }
     case "garden_tree":
     case "garden_conifer": {
       const conifer=f.type==="garden_conifer",r=Math.min(w,d)/2;

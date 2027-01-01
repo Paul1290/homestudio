@@ -14,7 +14,7 @@ function defineDashboardSupport({ LitElement: ne, html: f, css: se, nothing: y, 
     return /sunny|partlycloudy/.test(condition ?? "") ? "sun" : /rain|lightning|hail/.test(condition ?? "") ? "rain" : /snow/.test(condition ?? "") ? "snow" : "cloud";
   }
   class HsStudioWeather extends ne {
-    static properties = { hass: { attribute: false }, widget: { attribute: false }, _forecasts: { state: true } };
+    static properties = { hass: { attribute: false }, widget: { attribute: false }, _forecasts: { state: true }, _day: { state: true } };
     constructor() {
       super();
       this._forecasts = {};
@@ -50,6 +50,7 @@ function defineDashboardSupport({ LitElement: ne, html: f, css: se, nothing: y, 
       this.stopForecasts();
       this._conn = conn;
       this._key = key;
+      this._day = "";
       this._forecasts = {};
       const generation = this._generation;
       for (const [kind, bit] of [["daily", 1], ["hourly", 2]]) {
@@ -69,16 +70,35 @@ function defineDashboardSupport({ LitElement: ne, html: f, css: se, nothing: y, 
       }
     }
     render() {
-      const e = this.widget ?? {}, id = e.entityId || this.hass && Ne(this.hass), state = id && this.hass?.states?.[id], a = state?.attributes ?? {}, condition = state?.state ?? "", locale = this.hass?.language || "de", unit = a.temperature_unit ?? "\xB0C", fmt = (n, suffix = "\xB0") => Number.isFinite(n) ? Math.round(n) + suffix : "\u2013", icon = (c) => customElements.get("ha-icon") ? f`<ha-icon class=${"wx-icon " + hsStudioWeatherTone(c)} icon=${"mdi:" + hsStudioWeatherIcon(c)}></ha-icon>` : f`<span class="wx-icon symbol">${hs40Icon(/rain|pour|hail|lightning/.test(c) ? "rain" : c === "sunny" ? "sun" : "cloud")}</span>`, when = (d, options) => {
-        const date = new Date(d);
-        return Number.isFinite(date.getTime()) ? date.toLocaleString(locale, options) : "\u2013";
-      };
-      const daily = (this._forecasts.daily ?? []).slice(0, 5), hourly = (this._forecasts.hourly ?? []).slice(0, 6), range = hsStudioForecastRange(daily), valid = Number.isFinite(a.temperature);
-      return f`<section class="wx-card">${e.showTitle !== false ? f`<header><span>WETTER</span><span class="live"><i></i> Live</span></header>` : y}<div class="current">${icon(condition)}<div class="reading"><strong>${valid ? fmt(a.temperature) : "\u2013"}</strong><span>${W_[condition]?.[1] ?? "Keine Wetterdaten"} ${valid && unit !== "\xB0C" ? unit : ""}</span></div></div><div class="meta">${Number.isFinite(a.humidity) ? f`<span><ha-icon icon="mdi:water-percent"></ha-icon>${Math.round(a.humidity)} %</span>` : y}${Number.isFinite(a.wind_speed) ? f`<span><ha-icon icon="mdi:weather-windy"></ha-icon>${a.wind_speed} ${a.wind_speed_unit ?? ""}</span>` : y}</div>
- ${hourly.length ? f`<div class="forecast hourly"><div class="section-title">Nächste Stunden</div><div class="hours">${hourly.map((r) => f`<div><span>${when(r.datetime, { hour: "2-digit", minute: "2-digit" })}</span>${icon(r.condition)}<b>${fmt(r.temperature)}</b></div>`)}</div></div>` : y}
- ${daily.length ? f`<div class="forecast daily"><div class="section-title">5-Tage-Trend</div>${daily.map((r) => {
+      const e = this.widget ?? {}, id = e.entityId || this.hass && Ne(this.hass), state = id && this.hass?.states?.[id], a = state?.attributes ?? {}, condition = state?.state ?? "", locale = this.hass?.language || "de", unit = a.temperature_unit ?? "\xB0C", fmt = (n, suffix = "\xB0") => Number.isFinite(n) ? Math.round(n) + suffix : "\u2013", icon = (c) => customElements.get("ha-icon") ? f`<ha-icon class=${"wx-icon " + hsStudioWeatherTone(c)} icon=${"mdi:" + hsStudioWeatherIcon(c)}></ha-icon>` : f`<span class="wx-icon symbol">${hs40Icon(/rain|pour|hail|lightning/.test(c) ? "rain" : c === "sunny" ? "sun" : "cloud")}</span>`;
+      const timeZone=this.hass?.config?.time_zone;
+      const local=new Intl.DateTimeFormat("sv-SE",{timeZone});
+      const dateOnly=d=>/^\d{4}-\d{2}-\d{2}$/.test(d);
+      const key=d=>dateOnly(d)?d:d&&Number.isFinite(Date.parse(d))?local.format(new Date(d)):"";
+      const when=(d,options)=>new Date(d).toLocaleString(locale,{...options,timeZone:dateOnly(d)?"UTC":timeZone});
+      const daily=(this._forecasts.daily??[]).filter(r=>key(r?.datetime)).slice(0,7), range=hsStudioForecastRange(daily);
+      const selected=daily.find(r=>key(r.datetime)===this._day), data=selected??a;
+      const hours=(this._forecasts.hourly??[]).filter(r=>key(r?.datetime));
+      const hourly=selected?hours.filter(r=>key(r.datetime)===this._day):hours.slice(0,6);
+      const weather=selected?selected.condition:condition;
+      const choose=day=>{this._day=day;this.renderRoot.querySelector(".wx-card").scrollTop=0;};
+      return f`<section class="wx-card">
+        ${selected?f`<header><b>${when(selected.datetime,{weekday:"long",day:"numeric",month:"long"})}</b><button @click=${()=>choose("")}>Jetzt</button></header>`:
+          e.showTitle!==false?f`<header><span>WETTER</span><span class="live"><i></i> Live</span></header>`:y}
+        <div class="current" aria-live="polite">${icon(weather)}<div class="reading"><strong>${fmt(data.temperature)}</strong>
+          <span>${W_[weather]?.[1]??"Keine Wetterdaten"} ${unit!=="°C"?unit:""}</span></div></div>
+        <div class="meta">
+          ${selected&&Number.isFinite(data.templow)?f`<span>Tief ${fmt(data.templow)}</span>`:y}
+          ${Number.isFinite(data.precipitation_probability)?f`<span>Niederschlagsrisiko ${data.precipitation_probability} %</span>`:y}
+          ${Number.isFinite(data.precipitation)?f`<span>Niederschlag ${data.precipitation} ${a.precipitation_unit??""}</span>`:y}
+          ${Number.isFinite(data.humidity)?f`<span>Feuchte ${Math.round(data.humidity)} %</span>`:y}
+          ${Number.isFinite(data.wind_speed)?f`<span>Wind ${data.wind_speed} ${a.wind_speed_unit??""}</span>`:y}
+        </div>
+        ${hourly.length?f`<div class="forecast hourly"><div class="section-title">${selected?"Stundenverlauf":"Nächste Stunden"}</div>
+          <div class="hours">${hourly.map(r=>f`<div><span>${when(r.datetime,{hour:"2-digit",minute:"2-digit"})}</span>${icon(r.condition)}<b>${fmt(r.temperature)}</b></div>`)}</div></div>`:y}
+        ${daily.length?f`<div class="forecast daily"><div class="section-title">Tagesvorhersage</div>${daily.map((r) => {
         const hi = r.temperature, lo = r.templow, has = Number.isFinite(hi) && Number.isFinite(lo), low = Math.min(lo, hi), high = Math.max(lo, hi), start = has ? Math.max(0, Math.min(100, (low - range.min) / range.span * 100)) : 0, width = has ? Math.max(0, Math.min(100 - start, (high - low) / range.span * 100)) : 0;
-        return f`<div class="day"><span>${when(r.datetime, { weekday: "short" })}</span>${icon(r.condition)}<b class="low">${fmt(lo)}</b><div class="track">${has ? f`<i style=${"left:" + start + "%;width:" + width + "%"}></i>` : y}</div><b>${fmt(hi)}</b></div>`;
+        return f`<button class="day" aria-pressed=${r===selected} @click=${()=>choose(r===selected?"":key(r.datetime))}><span>${when(r.datetime, { weekday: "short",day:"numeric" })}</span>${icon(r.condition)}<b class="low">${fmt(lo)}</b><div class="track">${has ? f`<i style=${"left:" + start + "%;width:" + width + "%"}></i>` : y}</div><b>${fmt(hi)}</b></button>`;
       })}</div>` : y}</section>`;
     }
     static styles = se`
@@ -88,6 +108,12 @@ function defineDashboardSupport({ LitElement: ne, html: f, css: se, nothing: y, 
  .current{display:flex;align-items:center;gap:clamp(10px,5cqw,22px);min-height:44px}.current>.wx-icon{--mdc-icon-size:clamp(32px,24cqw,88px);flex:none;filter:drop-shadow(0 3px 8px #0002)}.reading{min-width:0;display:grid;gap:2px}.reading strong{font-size:calc(clamp(25px,19cqw,68px) * var(--studio-font,1));font-weight:550;letter-spacing:-.055em;line-height:1}.reading>span{font-size:.98em;color:#c3d0db;line-height:1.3}
  .wx-icon{color:#d2e0ed}.wx-icon.sun{color:#f3cb78}.wx-icon.rain{color:#8ac6e8}.wx-icon.snow{color:#d1efff}.meta{display:flex;flex-wrap:wrap;gap:6px 12px;color:#aabaca}.meta:empty{display:none}.meta span{display:flex;align-items:center;gap:4px}.meta ha-icon{--mdc-icon-size:15px}
  .forecast{border-top:1px solid #ffffff13;padding-top:9px;min-width:0}.section-title{font-size:.82em;letter-spacing:.7px;color:#aabaca;margin-bottom:8px}.hours{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px}.hours>div{display:grid;justify-items:center;gap:5px;min-width:0}.hours span{color:#b4c1ce;font-size:.84em}.hours ha-icon{--mdc-icon-size:clamp(15px,9cqw,28px)}b{font-weight:600}.day{display:grid;grid-template-columns:2.3em 1.5em 2.4em minmax(12px,1fr) 2.4em;align-items:center;gap:5px;min-height:25px}.day>span{color:#c6d1dc}.day ha-icon{--mdc-icon-size:18px}.day b{text-align:right}.low{color:#a1b6cb}.track{height:6px;border-radius:99px;background:#ffffff0e;position:relative;overflow:hidden}.track i{position:absolute;height:100%;border-radius:99px;background:linear-gradient(90deg,#82b9de,#87cdbb,#eed092)}
+ button{font:inherit;color:inherit;border:0;background:none;border-radius:10px;cursor:pointer;padding:5px}
+ button:hover,button[aria-pressed=true],header button{background:var(--hs-raised,#ffffff14);color:var(--hs-accent,#99edd0)}
+ header button{padding:8px 14px;letter-spacing:normal}
+ .day{width:100%;grid-template-columns:4.4em 1.5em 2.4em 1fr 2.4em;text-align:left;min-height:40px}
+ .hours{display:flex;overflow:auto;scrollbar-width:thin;padding-bottom:5px}.hours>div{flex:0 0 max(46px,calc((100% - 15px)/6))}
+ @container(min-width:380px){.wx-card{font-size:15px}.day{min-height:44px}}
  @container(max-height:150px){.wx-card{gap:5px}.forecast{display:none}.current>.wx-icon{--mdc-icon-size:clamp(28px,14cqh,48px)}.reading strong{font-size:calc(clamp(22px,25cqh,40px) * var(--studio-font,1))}}@container(max-width:150px){.meta{display:none}.current{gap:5px}.reading strong{font-size:calc(28px * var(--studio-font,1))}.day{gap:2px;grid-template-columns:1.8em 1.3em 2em minmax(5px,1fr) 2em}.hours{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
  :host{font:400 14px/1.4 var(--primary-font-family,system-ui,sans-serif);--w-text:var(--hs-soft,#b8c5d2)}
