@@ -51,6 +51,12 @@ test("roof cards follow the exact part, including split-level gap and fade",()=>
  v.roof.group.visible=false;
  assert.equal(infoAnchor(v,position).visible,false);
  assert.equal(roofPickMeshes(v).length,0);
+ v.thermalMode="focus";
+ assert.equal(infoAnchor(v,position).visible,false);
+ assert.deepEqual(infoAnchor(v,{...position,solar:true}),{visible:true,y:16.65,roof:true,fade:1});
+ assert.equal(infoAnchor(v,{...position,collector:"tank"}).visible,true);
+ v.floorId="ground";
+ assert.equal(infoAnchor(v,{...position,solar:true}).visible,false);
  assert.equal(infoAnchor(v,{...position,roofKey:"removed"}).visible,false);
 });
 test("floor hit while viewing property anchors to that floor and follows its motion",()=>{

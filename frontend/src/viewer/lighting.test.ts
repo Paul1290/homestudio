@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Floor, Opening, Room } from "../model.ts";
 import { newFloor } from "../model.ts";
 import { buildFloorGeometry } from "./build.ts";
-import { buildLightSurface, lightColors, type LightSource, shadowed, spillLength, windowCast, zoneOf } from "./lighting.ts";
+import { facade, buildLightSurface, lightColors, type LightSource, shadowed, spillLength, windowCast, zoneOf } from "./lighting.ts";
 
 function rect(id: string, x0: number, z0: number, x1: number, z1: number): Room {
   return { id, name: id, area_id: null, points: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], floor_material: "wood" };
@@ -408,4 +408,20 @@ test("up/down exterior wall light forms two lobes and does not light the room",(
   assert.ok(above>.07&&below>.07,`up ${above}, down ${below}`);
   assert.ok(side<Math.min(above,below)*.4,`side ${side}`);
   assert.equal(inside,0);
+});
+
+test("exterior light faces point outwards even with reversed fixtures on the wall line",()=>{
+  const f={...newFloor("f","F",0),height:3,rooms:[rect("a",0,0,6,4)]};
+  const walls=buildFloorGeometry(f,.24,.12).walls2d;
+  for(const [x,z,rotation,nx,nz] of [[3,0,0,0,-1],[3,4,180,0,1],[0,2,270,-1,0],[6,2,90,1,0]]){
+    const p=facade(walls,x,z,rotation);
+    assert.ok(p.nx*nx+p.nz*nz>.999);
+    assert.ok((p.x-x)*nx+(p.z-z)*nz>.2);
+  }
+  const {pos,normal}=surfaceOf(f);
+  for(let i=0;i<pos.length;i+=9){
+    const a=pos[i+3]-pos[i],b=pos[i+4]-pos[i+1],c=pos[i+5]-pos[i+2];
+    const d=pos[i+6]-pos[i],e=pos[i+7]-pos[i+1],g=pos[i+8]-pos[i+2];
+    assert.ok((b*g-c*e)*normal[i]+(c*d-a*g)*normal[i+1]+(a*e-b*d)*normal[i+2]>=-1e-7);
+  }
 });

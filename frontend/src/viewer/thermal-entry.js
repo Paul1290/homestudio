@@ -45,9 +45,13 @@ export function createThermalController(viewer, lib) {
         (viewer.floorId==null||key===viewer.floorId||viewer.floorGroup?.has(key));
     }
     const part=viewer.roof?.parts.find(p=>p.faces.includes(key.face));
-    if(!part||!part.group.visible||!viewer.roof.group.visible)return false;
+    if(!part||!part.group.visible)return false;
+    const heat=viewer.thermalMode==="focus";
+    if(heat){
+      if(viewer.floorId!=null&&viewer.floorId!==part.floorId&&!viewer.floorGroup?.has(part.floorId))return false;
+    }else if(!viewer.roof.group.visible)return false;
     layer.group.position.y=key.elevation+part.group.position.y-part.rest;
-    const opacity=viewer.roofShown();
+    const opacity=heat?1:viewer.roofShown();
     if(layer.opacity!==opacity){
       layer.opacity=opacity;
       for(const material of layer.materials)material.opacity=opacity;

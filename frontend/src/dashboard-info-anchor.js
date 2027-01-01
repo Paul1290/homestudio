@@ -34,8 +34,10 @@ function legacyRoof(v,pin){
 export function infoAnchor(v,pin){
   const part=pin.attachment==="roof"?roofPart(v,pin):pin.attachment==="auto"?legacyRoof(v,pin):null;
   if(part||pin.attachment==="roof"){
-    const visible=!!part&&!!v.roof?.group.visible&&part.group.visible!==false;
-    return {visible,y:pin.y+(part?part.group.position.y-part.rest:0),roof:true,fade:visible?Math.min(1,v.roofShown?.()??1):0};
+    const heat=v.thermalMode==="focus"&&!!(pin.solar||pin.collector);
+    const supported=heat&&part&&(v.floorId==null||v.floorId===part.floorId||v.floorGroup?.has(part.floorId));
+    const visible=!!part&&!!(v.roof?.group.visible||supported)&&part.group.visible!==false;
+    return {visible,y:pin.y+(part?part.group.position.y-part.rest:0),roof:true,fade:visible?(heat?1:Math.min(1,v.roofShown?.()??1)):0};
   }
   const fv=pin.floor?v.floorMap.get(pin.floor):null;
   return {visible:!pin.floor||!!fv?.group.visible,y:pin.y+(fv?.y??0),roof:false,fade:1};

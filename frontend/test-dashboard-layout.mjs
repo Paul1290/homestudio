@@ -488,6 +488,11 @@ try {
   await page.waitForFunction(()=>live.shadowRoot.querySelector(".home-card polyline"));
   assert.ok(await page.evaluate(()=>live.shadowRoot.querySelector('.home-card button[data-effect=pulse][aria-label="Außenbeleuchtung"]')&&live.shadowRoot.querySelector(".home-card[data-solar]").offsetHeight===150));
   if(process.env.HS_INFO_SHOT)await page.screenshot({path:process.env.HS_INFO_SHOT.replace(".png","-live.png")});
+  assert.ok(await page.evaluate(()=>{
+    const card=live.shadowRoot.querySelector(".home-card[data-design=ink]"),button=card.querySelector("button.info-cell");
+    return getComputedStyle(card).overflow==="hidden"&&getComputedStyle(button).backgroundColor==="rgba(0, 0, 0, 0)"&&
+      getComputedStyle(button).borderRadius===getComputedStyle(card).borderRadius;
+  }),"the active Home switch has a single rounded background");
   await page.evaluate(()=>live.shadowRoot.querySelector(".home-card[data-design=ink] button.info-cell").click());
   assert.equal(await page.evaluate(()=>serviceCalls.length),4);
   assert.deepEqual(await page.evaluate(()=>serviceCalls.at(-1)),["light","toggle",{entity_id:"light.test_light"}]);
@@ -550,6 +555,20 @@ try {
     wx.shadowRoot.querySelector(".meta").textContent.includes("65 %"),[...wx.shadowRoot.querySelectorAll(".hours b")].map(b=>b.textContent)]),["9°",true,["4°"]]);
   await page.evaluate(()=>wx.shadowRoot.querySelector("header button").click());
   await page.waitForFunction(()=>wx.shadowRoot.querySelector(".reading strong").textContent==="12°");
+  for(const [width,height] of [[510,560],[290,270],[210,185]]){
+    const overlaps=await page.evaluate(async ([w,h])=>{
+      wx.style.cssText="display:block;width:"+w+"px;height:"+h+"px";
+      weatherSubs[0].cb({forecast:Array.from({length:7},(_,i)=>({temperature:-10,templow:-22,datetime:"2027-01-0"+(i+1),condition:"partlycloudy",wind_speed:14,humidity:85,precipitation_probability:90}))});
+      await wx.updateComplete;
+      wx.shadowRoot.querySelector(".day").click();await wx.updateComplete;
+      const box=e=>e.getBoundingClientRect(), root=wx.shadowRoot;
+      const blocks=[...root.querySelector(".wx-card").children].filter(e=>e.offsetHeight);
+      return blocks.some((el,i)=>i&&box(blocks[i-1]).bottom>box(el).top+1)||
+        [...root.querySelectorAll(".day")].some(day=>day.scrollWidth>day.clientWidth+1)||
+        box(root.querySelector(".reading")).bottom>box(root.querySelector(".meta")).top;
+    },[width,height]);
+    assert.equal(overlaps,false,"weather at "+width+" px");
+  }
   await page.evaluate(()=>{wx.hass={...weatherHass,states:{}}});
   await page.waitForFunction(()=>weatherSubs.every(s=>s.unsubscribed)&&Object.keys(wx._forecasts).length===0);
   await page.evaluate(()=>weatherSubs[0].cb({forecast:[{temperature:99}]}));

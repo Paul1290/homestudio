@@ -75,11 +75,15 @@ export function infoCardStyles(css){
     .info-card[data-design=paper]{border-radius:15px;border-color:#10293918;background:var(--info-bg);box-shadow:0 4px 14px #162a351c}
     .info-card[data-design=paper] .info-cell{background:#1438490a}
     .info-card[data-design=tide]{border-radius:17px;background:linear-gradient(125deg,#81ffdf12,transparent),var(--info-bg);border-left:3px solid var(--info-accent)}
+    .info-card[data-home]{overflow:hidden}
+    .info-card[data-home] .info-cell:not(button):not(.button){background:none;border-color:transparent}
     .info-card[data-device]{padding:4px}
-    .info-card[data-device] .info-cell{padding:6px 10px;border-radius:inherit;gap:10px}
+    .info-card[data-device] .info-content{border-radius:inherit;overflow:hidden}
+    article.info-card[data-on]{box-shadow:inset 0 0 0 100vmax color-mix(in srgb,var(--info-accent) 14%,transparent)}
+    [data-device] .info-cell:focus-visible{outline:2px solid var(--info-accent);outline-offset:-2px}
+    .info-card[data-device] .info-cell{padding:6px 10px;border-radius:inherit;gap:10px;background:none}
     .info-card[data-device] .info-cell small{font-size:.9em}
     .info-card[data-device] .info-cell b{font-size:1.2em}
-    .info-card[data-device] .info-cell[aria-pressed=true]{background:#a1edd516}
     .info-card[data-device] ha-icon{--mdc-icon-size:22px}
     .info-card .info-cell[data-icon-pos=only]{justify-content:center;padding:0}
     .info-card .info-cell[data-icon-pos=only] ha-icon{--mdc-icon-size:24px;color:inherit}

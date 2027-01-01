@@ -63,7 +63,7 @@ import { hexColor, setNaturalPalette } from "./palette.ts";
 
 export type { Theme } from "./theme.ts";
 import { ALWAYS, DEG, GeoBuffer, LineBuffer, pushPrism, triangulate } from "./geo.ts";
-import { buildLightSurface, lightColors, roomIndexAt, shadowed, spillLength, windowCast, type LightKind, type LightSource, type LightSurface, zoneOf } from "./lighting.ts";
+import { facade, buildLightSurface, lightColors, roomIndexAt, shadowed, spillLength, windowCast, type LightKind, type LightSource, type LightSurface, zoneOf } from "./lighting.ts";
 import { buildOpeningParts, CLOSED, lightCover, type OpeningState } from "./openings.ts";
 import { circlePath, cleaningPath, crossesOutline, stepRobot, type RobotInfo, type RobotMotion } from "./robot.ts";
 import { decorDelay, lowEndDevice, petDelay, SLOW_KEY, SLOW_SAMPLES, SLOW_WARMUP_MS, slowFrames } from "./pace.ts";
@@ -122,6 +122,10 @@ export interface ViewerOptions {
 }
 
 /** A device shown in the 3D view (prepared by the main bundle from placements and states). */
+function exteriorLamp(d:DeviceMarker) {
+  return d.lamp==="wall"&&(d.variant==="updown"||d.variant==="lantern"||d.variant==="flood");
+}
+
 export interface DeviceMarker {
   /** entity_id */
   id: string;
@@ -1087,7 +1091,8 @@ export class FloorplanViewer {
     this.labelsDirty = true;
     this.applyHighlight();
     if (!roomId) {
-      this.fit(700);
+      // In the dashboard the room close handler frames the building's level.
+      if (!this.studioProject || this.floorId===null) this.fit(700);
       return;
     }
     // a room, or an outdoor area acting as one (#100)
@@ -1107,7 +1112,7 @@ export class FloorplanViewer {
     const xs = room.points.map((p) => p[0]);
     const zs = room.points.map((p) => p[1]);
     const size = new Vector3(Math.max(...xs) - Math.min(...xs), fv.floor.cut_height, Math.max(...zs) - Math.min(...zs));
-    this.controls.flyTo({ target: new Vector3(cx, fv.floor.elevation + fv.ty + 0.3, cz), radius: Math.max(4, this.distanceFor(size) * 1.05, this.adaptiveLabels ? this.controls.view.radius * .8 : 0), phi: this.adaptiveLabels ? this.controls.view.phi : 0.72 });
+    this.controls.flyTo({ target: new Vector3(cx, fv.floor.elevation + fv.ty + 0.3, cz), radius: Math.max(4, this.distanceFor(size) * 1.05, this.adaptiveLabels ? this.controls.view.radius * .9 : 0), phi: this.adaptiveLabels ? this.controls.view.phi : 0.72 });
   }
 
   setWallMode(mode: WallMode): void {
@@ -3058,10 +3063,9 @@ export class FloorplanViewer {
       const [y0, kind] = d.lamp ? kinds[d.lamp] : [d.y, "omni" as LightKind];
       const y = d.lightY ?? y0;
       const color = glow.color;
-      if(d.lamp==="wall"&&d.variant==="updown"){
-        const a=(d.rotation??0)*DEG, offset=(d.size?.[1]??.13)/2+.08;
-        const x=d.x-Math.sin(a)*offset,z=d.z+Math.cos(a)*offset;
-        out.push({x,y:base+h*.5,z,color,level:glow.level,kind:"updown",room:zoneOf(fv.lightZones,roomIndexAt(fv.floor,x,z))});
+      if(exteriorLamp(d)){
+        const {x,z}=facade(fv.geo.walls2d,d.x,d.z,d.rotation);
+        out.push({x,y:base+h*.5,z,color,level:glow.level,kind:d.variant==="updown"?"updown":"wall",room:fv.floor.rooms.length});
         continue;
       }
       if (d.lamp === "strip") {
@@ -3107,7 +3111,7 @@ export class FloorplanViewer {
       let weight = 0;
       const color: [number, number, number] = [0, 0, 0];
       for (const d of this.devices) {
-        if (d.floorId !== above.floor.id) continue;
+        if (d.floorId !== above.floor.id || exteriorLamp(d)) continue;
         const glow = this.glowOf(d);
         if (!glow) continue;
         // full strength over the opening, none from 1.5 m beside it
@@ -3216,8 +3220,6 @@ export class FloorplanViewer {
           transparent: true,
           blending: AdditiveBlending,
           depthWrite: false,
-          side: DoubleSide,
-          forceSinglePass: true,
           polygonOffset: true,
           polygonOffsetFactor: -3,
         }),
@@ -3686,7 +3688,8 @@ export class FloorplanViewer {
 
   /** How far the roof floats above its walls while it fades: none at all once it is fully shown (#556). */
   private roofLift(): number {
-    return (1 - this.roofShown()) * liftDistance(this.roofAnimation);
+    // In heat focus the invisible roof is still the coordinate frame for collectors.
+    return this.thermalMode==="focus" ? 0 : (1 - this.roofShown()) * liftDistance(this.roofAnimation);
   }
 
   /**
@@ -3700,9 +3703,8 @@ export class FloorplanViewer {
     const mode = options.roof_mode;
     const auto = mode !== "always" && mode !== "manual";
     const house = this.floorId === null || this.floors.length === 1;
-    // A selected roof collector needs its supporting slope even in heat focus.
-    const face = house && this.collectorFace;
-    const focus = this.thermalMode === "focus" && !face;
+    const focus = this.thermalMode === "focus";
+    const face = house && !focus && this.collectorFace;
     const hidden = !house || !face && (this.hideRoof || mode === "hidden" || focus);
     const zoom = !auto || this.keepRoof ? 1 : zoomOpacity(this.roofZoomPercent(), {
       roof_animation: options.roof_animation,
@@ -3724,8 +3726,6 @@ export class FloorplanViewer {
     roof.cheekSolid.depthWrite = house && roof.cheekSolid.opacity > 0.9;
     // each part rides on its floor (pulled apart or stacked), lifted while it fades in or out
     for (const part of roof.parts) {
-      const visible = !face || this.thermalMode!=="focus" || part.faces.includes(face);
-      part.group.visible = visible;
       const fv = this.floorMap.get(part.floorId);
       if (!fv) continue;
       // floors pulled apart: the roof rides with the highest floor beneath it (an attic or a loft under
@@ -3739,7 +3739,7 @@ export class FloorplanViewer {
       // the windows stay in the slope over their floor's rooms while the roof lifts away (not in the cut view)
       if (part.win) {
         part.win.position.y = fv.floor.elevation + ride.y + part.base + gap;
-        part.win.visible = visible && fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut";
+        part.win.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut";
       }
       // a dormer's cheeks: in the house view they go with the roof (lifted, gone once it has faded – a box stood in
       // the room below while the roof was lifted, #1167); in the floor view they stay as the room's walls
@@ -3748,7 +3748,7 @@ export class FloorplanViewer {
         // (only an attic's: over a floor with its own ceiling they stood in its rooms or floated over it, #1167 –
         // and only where they stand on the floor like walls: a dormer high up on the slope left its cheeks hanging
         // over the bed as slanting triangles once the slope around them was gone, #1315)
-        part.cheeks.visible = visible && fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut" && (house ? roof.cheekSolid.opacity > 0.02 : part.attic && part.cheekFoot <= CHEEK_FOOT);
+        part.cheeks.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut" && (house ? roof.cheekSolid.opacity > 0.02 : part.attic && part.cheekFoot <= CHEEK_FOOT);
       }
     }
     // windows in a slope over a lower floor: with that floor, wherever it glides
@@ -4044,6 +4044,7 @@ export class FloorplanViewer {
       fv.lampColorSig = "";
       const buf = new GeoBuffer();
       const tris: FloorView["lampTris"] = [];
+      const fronts:number[]=[];
       const furnTris: FloorView["lampFurnTris"] = [];
       const ranges = new Map<string, { start: number; end: number }>();
       const H = fv.floor.height;
@@ -4061,6 +4062,13 @@ export class FloorplanViewer {
         else if (packed) pushPackLamp(buf, packed, { x: d.x, z: d.z, rotation: d.rotation ?? 0, w: pw, d: pd, h: ph, mirror: d.mirror, finish: d.finish }, d.base ?? 0, SHADE_SENTINEL);
         // a ceiling fan's blades turn in a group of their own (syncFans)
         else pushLampModel(buf, { ...d, lamp: d.lamp! }, d.top ?? H, SHADE_SENTINEL, d.lamp !== "fan");
+        // Give all vertices of a fixture the same plane to avoid slicing it
+        // when the camera passes along a transparent wall.
+        if(exteriorLamp(d)){
+          const {nx,nz}=facade(fv.geo.walls2d,d.x,d.z,d.rotation);
+          while(fronts.length<start*9)fronts.push(0);
+          while(fronts.length<buf.count*9)fronts.push(nx,nz,-nx*d.x-nz*d.z);
+        }
         // keyed by the furniture: two lamps may share one light (one switch for two strips)
         ranges.set(d.furnitureId ?? d.id, { start, end: buf.count });
         if (d.pickable !== false) tris.push({ id: d.id, start, end: buf.count });
@@ -4072,6 +4080,9 @@ export class FloorplanViewer {
       fv.lampShade = shadeFactors(buf.c);
       fv.lampMesh.geometry.dispose();
       fv.lampMesh.geometry = buf.geometry();
+      const facing=new Float32Array(buf.p.length);
+      facing.set(fronts);
+      fv.lampMesh.geometry.setAttribute("hsFacade",new Float32BufferAttribute(facing,3));
       fv.lampMesh.geometry.setAttribute(LIT_ATTRIBUTE, new Float32BufferAttribute(new Float32Array(fv.lampShade.length), 1));
       fv.lampMesh.visible = buf.count > 0;
     }
@@ -4400,7 +4411,8 @@ export class FloorplanViewer {
         continue;
       }
       const glow = this.glowOf(d);
-      if (d.floorId !== fv.floor.id || !d.lamp || !glow) continue;
+      // The wall wash lights the facade. A camera-facing halo would shine through it.
+      if (d.floorId !== fv.floor.id || !d.lamp || !glow || exteriorLamp(d)) continue;
       if (HANGING.has(d.lamp) && this.wallMode === "cut" && (d.top ?? H) > Math.min(fv.floor.cut_height, H)) continue;
       const Ht = d.top ?? H;
       const [w, dd, h] = d.size ?? LAMP_SIZE[d.lamp];
@@ -5209,6 +5221,10 @@ export class FloorplanViewer {
         const id = inRange(fv.gateTris, tri);
         if (id && devices) return { entity: id };
       } else if (hit.object === fv.lampMesh || hit.object === fv.coneMesh) {
+        if(hit.object===fv.lampMesh){
+          const f=fv.lampMesh.geometry.getAttribute("hsFacade"),i=tri*3;
+          if(f&&f.getX(i)*this.camera.position.x+f.getY(i)*this.camera.position.z+f.getZ(i)<0)continue;
+        }
         // a camera's wedge on the floor is a far bigger target than the camera itself
         const id = inRange(hit.object === fv.lampMesh ? fv.lampTris : fv.coneTris, tri);
         if (id && devices) return { entity: id };
@@ -6346,7 +6362,7 @@ export class FloorplanViewer {
     }
     if(!target)return;
     const back=1/Math.min(1,Math.max(.5,this.camera.aspect||1));
-    const radius=(tank?Math.max(8,tank.diameter*1.75):7)*back;
+    const radius=(tank?Math.max(11,tank.diameter*2):10)*back;
     const theta=tank&&tank.kind==="solar_thermal"&&tank.pitch
       ? (tank.rotation??0)*Math.PI/180+(tank.pitch>0?Math.PI:0) : undefined;
     this.controls.flyTo({target,radius,phi:hit.roofFace ? .94 : 1.04,theta},650);
@@ -6359,7 +6375,7 @@ export class FloorplanViewer {
     if (!fv) return;
     // an upright picture (a phone) shows less to the sides: step back until as much width is in view as on a square one
     const back = 1 / Math.min(1, Math.max(0.5, this.camera.aspect || 1));
-    this.controls.flyTo({ target: new Vector3(x, fv.floor.elevation + fv.ty + y, z), radius: (view?.radius ?? (this.studioProject ? 7 : 5.5)) * back, phi: view?.phi ?? (this.studioProject ? 1.04 : 0.78), ...(view?.theta !== undefined ? { theta: view.theta } : {}) }, 900);
+    this.controls.flyTo({ target: new Vector3(x, fv.floor.elevation + fv.ty + y, z), radius: (view?.radius ?? (this.studioProject ? 10 : 5.5)) * back, phi: view?.phi ?? (this.studioProject ? 1.04 : 0.78), ...(view?.theta !== undefined ? { theta: view.theta } : {}) }, 900);
     if (entityId) {
       this.flashes.set(entityId, performance.now() + 2400);
       const pin = this.host.querySelector<HTMLElement>(`.hs3d-dev[data-entity="${CSS.escape(entityId)}"]`);

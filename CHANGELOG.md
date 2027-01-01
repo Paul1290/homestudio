@@ -1,5 +1,12 @@
 # Changelog
 
+## HomeStudio 0.3.55
+
+- Das X im Raumfenster führt zur Etage des ausgewählten Gebäudes zurück. Die Kamera hält bei Geräten und Wärmeobjekten mehr Abstand.
+- Im Wärme-Fokus bleiben Solarthermie und ihre Infokarte auf Montagehöhe sichtbar, auch wenn das Dach ausgeblendet ist. In der normalen Ansicht folgt der Kollektor weiter dem Dach.
+- Außenwandleuchten strahlen nur auf die Außenseite der Fassade. Ihre Lichtflächen scheinen nicht mehr von hinten durch die transparenten Wände.
+- Die Wetteransicht lässt Platz für mehrzeilige Angaben und scrollt bei geringer Höhe. Auf Home-Karten folgt die Schaltfläche der Rundung der Karte.
+
 ## HomeStudio 0.3.54
 
 - Home zeigt oben kleine Gebäudekacheln. Nach der Auswahl stehen dort das Gebäude und seine Etagen. Für kleine Schaltflächen gibt es „Nur Symbol“.

@@ -285,7 +285,7 @@ export function renderInfoCard(html,nothing,pin,{hass,history,preview=false,sele
     open?.(pin,pin.tap,e.target.closest("[data-row-id]")?.dataset.rowId);
   };
   return html`<article class="info-card ${preview?"info-preview-card":home?"home-card":"info-pin"} ${pin.kind==="pin"?"compact":"card"}" data-info-id=${pin.id} ?hidden=${!preview&&!home}
-    data-design=${pin.design} ?data-stem=${pin.stem} ?data-arrow=${showArrow} ?data-device=${device}
+    data-design=${pin.design} ?data-stem=${pin.stem} ?data-arrow=${showArrow} ?data-device=${device} ?data-home=${home} ?data-on=${device&&cells[0].row.action==="toggle"&&hass?.states?.[cells[0].row.entity]?.state==="on"}
     ?data-solar=${pin.solar&&!free&&!simple} ?data-simple=${simple} ?data-free=${free} ?data-tap=${actionable} @click=${activate} @keydown=${activate}
     tabindex=${actionable&&!preview&&open?"0":nothing} role=${actionable&&!preview&&open?"group":nothing}
     aria-label=${pin.title+(actionable?" · "+destinations[pin.tap]:"")}

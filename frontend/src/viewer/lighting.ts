@@ -13,6 +13,26 @@ import type { OpeningInfo } from "./build.ts";
 import { LOWER_OFFSET, triangulate } from "./geo.ts";
 import { clipConvex } from "../geometry/area.ts";
 
+/** The outside face, even when an outdoor fixture was placed on the wall
+ * centreline or rotated towards the room. Fall back to its own orientation. */
+export function facade(walls:readonly Wall[],x:number,z:number,rotation=0){
+  const a=rotation*Math.PI/180;
+  let nx=-Math.sin(a), nz=Math.cos(a), offset=.15, nearest=.65;
+  for(const w of walls){
+    if(!w.exterior)continue;
+    const dx=w.b[0]-w.a[0],dz=w.b[1]-w.a[1],length=Math.hypot(dx,dz);
+    if(!length)continue;
+    const t=Math.min(1,Math.max(0,((x-w.a[0])*dx+(z-w.a[1])*dz)/(length*length)));
+    const rx=x-w.a[0]-t*dx,rz=z-w.a[1]-t*dz,dist=Math.hypot(rx,rz);
+    if(dist>=nearest)continue;
+    nearest=dist;
+    const side=w.roomLeft?-1:1;
+    nx=-side*dz/length;nz=side*dx/length;
+    offset=Math.max(.08,(w.roomLeft?w.right:w.left)+.14-rx*nx-rz*nz);
+  }
+  return {nx,nz,x:x+offset*nx,z:z+offset*nz};
+}
+
 /** How a lamp spreads its light. */
 export type LightKind = "omni" | "ceiling" | "spot" | "pendant" | "up" | "wall" | "updown";
 
@@ -86,7 +106,10 @@ export function buildLightSurface(
   const room: number[] = [];
   const fold: number[] = [];
   const quad = (a: number[], b: number[], c: number[], d: number[], n: number[], r: number, f: number) => {
-    for (const v of [a, b, c, a, c, d]) {
+    // Both wall sides are tessellated along the same edge. Wind each towards
+    // its own normal so the glow is only visible on that side of glass walls.
+    const reverse = n[1]===0 && (b[0]-a[0])*n[2] < (b[2]-a[2])*n[0];
+    for (const v of reverse ? [a,c,b,a,d,c] : [a,b,c,a,c,d]) {
       pos.push(v[0], v[1], v[2]);
       normal.push(n[0], n[1], n[2]);
       room.push(r);

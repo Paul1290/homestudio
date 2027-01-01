@@ -349,10 +349,10 @@ export function themed<T extends Material>(material: T, uniform: ThemeUniform, l
     shader.uniforms.uMorph = uniform.morph ?? NO_MORPH;
     Object.assign(shader.uniforms, morphMaskUniforms(uniform));
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 vFp3dWorld;\n#ifdef FP3D_MORPH\nattribute vec3 ${MORPH_ATTRIBUTE};\nvarying vec3 vFp3dColor2;\n#endif\n#ifdef FP3D_LIT\nattribute float ${LIT_ATTRIBUTE};\nvarying float vFp3dLit;\n#endif\n#ifdef FP3D_FLOOR\nattribute vec2 tile;\nvarying vec2 vFp3dFloorTile;\n#endif`)
+      .replace("#include <common>", `#include <common>\nvarying vec3 vFp3dWorld;\n#ifdef FP3D_MORPH\nattribute vec3 ${MORPH_ATTRIBUTE};\nvarying vec3 vFp3dColor2;\n#endif\n#ifdef FP3D_LIT\nattribute vec3 hsFacade;\nattribute float ${LIT_ATTRIBUTE};\nvarying float vFp3dLit;\n#endif\n#ifdef FP3D_FLOOR\nattribute vec2 tile;\nvarying vec2 vFp3dFloorTile;\n#endif`)
       .replace(
         "#include <project_vertex>",
-        `#include <project_vertex>\nvFp3dWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#ifdef FP3D_MORPH\nvFp3dColor2 = ${MORPH_ATTRIBUTE};\n#endif\n#ifdef FP3D_LIT\nvFp3dLit = ${LIT_ATTRIBUTE};\n#endif\n#ifdef FP3D_FLOOR\nvFp3dFloorTile = tile;\n#endif`,
+        `#include <project_vertex>\nvFp3dWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#ifdef FP3D_MORPH\nvFp3dColor2 = ${MORPH_ATTRIBUTE};\n#endif\n#ifdef FP3D_LIT\nif(dot(hsFacade,vec3(cameraPosition.xz,1.0))<0.0)gl_Position=vec4(2.0,2.0,2.0,1.0);\nvFp3dLit = ${LIT_ATTRIBUTE};\n#endif\n#ifdef FP3D_FLOOR\nvFp3dFloorTile = tile;\n#endif`,
       );
     // the zoom style: the far look from the neon colours, the near style from the natural ones, blended by uMorph
     // (a uniform: the GPU takes one branch for the whole frame, both only while the blend runs)
