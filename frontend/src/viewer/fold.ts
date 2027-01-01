@@ -4,7 +4,7 @@
 // triangles and lines are dropped before rasterising.
 //
 // Roles: "plain" (lines, window and door parts) only follows standing/cut; "solid" (walls) also leaves
-// out glass buckets; "glass" draws only the wall parts of glass buckets, as tinted glass.
+// out glass buckets; "glass" draws only the wall parts of glass buckets, with adjustable opacity.
 
 import type { Material } from "three";
 
@@ -47,11 +47,10 @@ export function makeFoldable<T extends Material>(material: T, masks: FoldMasks, 
     if (role === "glass") {
       shader.uniforms.uWallAlpha = masks.glassAlpha ?? { value: .2 };
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uWallAlpha;");
-      // dark walls become a faint cyan-tinted glass
+      // Keep the facade material colour independent of its opacity.
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        diffuseColor.rgb = diffuseColor.rgb * 1.7 + vec3(0.015, 0.05, 0.075);
         diffuseColor.a *= uWallAlpha;`,
       );
     }

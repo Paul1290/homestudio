@@ -58,14 +58,16 @@ try {
     window.revision = 1;
     window.mockHass = {
       ...source, user:{...source.user,is_admin:true},
+      locale:{...source.locale,language:"de-DE"},
       states:{...source.states,
+        "sensor.test_pv":{entity_id:"sensor.test_pv",state:"0.16",attributes:{friendly_name:"PV Leistung",unit_of_measurement:"kW"}},
         "sensor.test_temp":{entity_id:"sensor.test_temp",state:"21",attributes:{friendly_name:"Temperatur"}},
         "light.test_light":{entity_id:"light.test_light",state:"on",attributes:{friendly_name:"Testlicht"}},
         "scene.test_scene":{entity_id:"scene.test_scene",state:"unknown",attributes:{friendly_name:"Testszene"}},
       },
       callService:async (...args)=>window.serviceCalls.push(args),
       callWS: async m => {
-        if (m.type==="history/history_during_period")return {"sensor.test_temp":[{s:"19",lu:100},{s:"20",lu:200},{s:"21",lu:300}]};
+        if (m.type==="history/history_during_period")return {"sensor.test_pv":[{s:"0.1",lu:100},{s:"0.16",lu:200}],"sensor.test_temp":[{s:"19",lu:100},{s:"20",lu:200},{s:"21",lu:300}]};
         if (m.type==="homestudio/dashboard/get") return {layout:structuredClone(savedLayout),revision};
         if (m.type==="homestudio/dashboard/save"){
           if (revision!==m.base_revision) throw Error("Revision mismatch");
@@ -347,6 +349,40 @@ try {
   await page.waitForFunction(()=>!ed._infoPlacement&&ed.page.chrome.infoPins.length===2);
   assert.equal(await page.evaluate(()=>ed.page.chrome.infoPins[1].attachment),"roof");
   assert.ok(await page.evaluate(()=>!!ed.page.chrome.infoPins[1].roofKey));
+  await click("[data-info-pv]");await settled();
+  await click(".info-placement-note button");await settled();
+  await rowInput(0,"Entität","sensor.test_pv");await settled();
+  assert.ok(await page.evaluate(()=>ed.shadowRoot.querySelector('[data-info-row] .info-icons button').title==="mdi:solar-power"));
+  await click('[data-info-tab="place"]');await settled();
+  await pinInput("Durch Gebäude verdecken lassen",false);await settled();
+  await pinInput("Maximaler Kameraabstand (m)",200);await settled();
+  await pinInput("Sichtbar","all");await settled();
+  await click('[data-info-tab="design"]');await settled();
+  await pinInput("Anordnung","free");await settled();
+  await pinInput("Höhe (px)",180);await settled();
+  const dragPreview=async(selector,dx,dy)=>{
+    const {x,y}=await page.evaluate(selector=>{
+      const el=ed.shadowRoot.querySelector(".info-preview-card "+selector);
+      el.scrollIntoView({block:"center"});
+      const r=el.getBoundingClientRect();
+      return {x:r.left+r.width/2,y:r.top+r.height/2};
+    },selector);
+    await page.mouse.move(x,y);await page.mouse.down();
+    await page.mouse.move(x+dx,y+dy,{steps:4});await page.mouse.up();await settled();
+  };
+  await dragPreview(".info-handle",-32,-40);
+  assert.ok(await page.evaluate(()=>{const b=ed.page.chrome.infoPins[2].rows[0].box;return b?.w<90&&b?.h<90;}),"resize sensor in preview");
+  await dragPreview(".info-cell",14,18);
+  assert.ok(await page.evaluate(()=>{const b=ed.page.chrome.infoPins[2].rows[0].box;return b.x>5&&b.y>5;}),"move sensor in preview");
+  await click('[data-info-tab="design"]');await settled();
+  await pinInput("Anordnung","grid");await settled();
+  await pinInput("Höhe (px)",60);await settled();
+  assert.deepEqual(await page.evaluate(()=>{
+    const el=ed.shadowRoot.querySelector(".info-preview-card[data-simple]");
+    el.scrollIntoView({block:"center"});
+    return [el.offsetHeight,el.querySelector("small").textContent.trim(),el.querySelector("b").textContent.trim()];
+  }),[60,"PV:","0,16 kW"]);
+  if(process.env.HS_INFO_SHOT)await page.screenshot({path:process.env.HS_INFO_SHOT.replace(".png","-pv.png")});
   await openPrefs("Dachanimation");
   await change('[data-roof="roof_mode"]',"auto");await settled();
   await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty&&!ed._busy);
@@ -385,6 +421,15 @@ try {
   });
   await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-cell:is(button)").click());
   assert.deepEqual(await page.evaluate(()=>serviceCalls.at(-1)),["light","toggle",{entity_id:"light.test_light"}]);
+  await page.evaluate(()=>{window.live=ed.shadowRoot.querySelector("homestudio-overview")});
+  await page.waitForFunction(()=>live.shadowRoot.querySelector(".info-pin[data-simple]:not([hidden])"));
+  assert.ok(await page.evaluate(()=>ed.page.chrome.infoPins[2].rows[0].box.x>5),"saved free placement survives reload");
+  await page.evaluate(()=>live.shadowRoot.querySelector(".info-pin[data-simple] b").click());
+  await page.waitForFunction(()=>live.group==="energy"&&live.shadowRoot.querySelector(".energy-reading polyline"));
+  assert.equal(await page.evaluate(()=>live.shadowRoot.querySelector(".energy-reading strong").textContent),"0,16 kW");
+  await page.evaluate(()=>live.shadowRoot.querySelector(".energy-reading").click());
+  assert.equal(await page.evaluate(()=>infoEvents.at(-1)),"sensor.test_pv");
+  await page.evaluate(()=>live.selectGroup("building"));await settled();
   assert.ok(await page.evaluate(()=>{
     const v=ed.shadowRoot.querySelector("homestudio-overview").viewer;
     return v.floors.every(f=>f.geo.buckets.every((n,i)=>!n||!!(f.mask.glass.value&(1<<i))))&&v.floors.every(f=>f.mask.glassAlpha.value===.38)&&v.studioRoofOpacity===.65;

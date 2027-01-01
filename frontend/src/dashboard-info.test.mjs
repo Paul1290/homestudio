@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {infoPins,pinInView,historyCurve,infoPosition,refreshInfoHistory} from "./dashboard-info.js";
+import {tileBox,screenPin,sensorValue,iconChoices} from "./dashboard-info-tools.js";
 import {infoGrid,moveInfoTile} from "./dashboard-info-layout.js";
 import {infoAnchor,roofPickMeshes} from "./dashboard-info-anchor.js";
 const pin=infoPins({infoPins:[{id:"pv",scene:"site",title:"PV",floor:"og",rows:[{id:"r",type:"chart",entity:"sensor.power"}]}]})[0];
@@ -69,4 +70,28 @@ test("grid positions, widths and moving into an occupied cell are deterministic"
  assert.equal(next.find(r=>r.id==="a").slot,8);
  const crowded={columns:3,rows:Array.from({length:12},(_,i)=>({id:String(i),type:"chart",slot:35-i}))};
  assert.equal(infoGrid(crowded).cells.length,12);
+});
+
+test("card actions, size and free placement are bounded and optional",()=>{
+  assert.deepEqual(tileBox({x:-9,y:84,w:130,h:50}),{x:0,y:50,w:100,h:50});
+  const [p]=infoPins({infoPins:[{...pin,tap:"toggle",height:1000,layout:"float"}]});
+  assert.equal(p.height,600);assert.equal(p.tap,"none");assert.equal(p.layout,"grid");
+  assert.equal(pin.height,0);
+});
+test("pins at a screen edge or overlapping a label stay visible without covering it if space permits",()=>{
+  const bounds={width:600,height:500,top:10,bottom:480};
+  const place=(x,y,others=[])=>screenPin(x,y,152,60,bounds,others);
+  assert.equal(place(-1,100),null);
+  assert.deepEqual(place(595,10),{x:520,y:78,w:152,h:60});
+  const occupied=place(300,270);
+  const p=place(300,270,[occupied]);
+  assert.ok(Math.abs(p.y-270)>=65||Math.abs(p.x-300)>=157);
+  assert.ok(place(300,270,[{x:300,y:500,w:600,h:500}]));
+});
+test("icons and readings reflect the selected sensor, locale and unavailable states",()=>{
+  assert.equal(iconChoices("PV")[0],"mdi:solar-power");
+  assert.equal(iconChoices("Temperatur")[0],"mdi:thermometer");
+  assert.equal(iconChoices("PV",{attributes:{icon:"mdi:flash"}})[0],"mdi:flash");
+  assert.equal(sensorValue({state:"0.16",attributes:{unit_of_measurement:"kW"}},"de-DE"),"0,16 kW");
+  assert.equal(sensorValue({state:"unavailable"}),"—");
 });

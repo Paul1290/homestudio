@@ -307,7 +307,7 @@ class DashboardStudio extends ne {
         set({ showRoof: !roof });
       })}
         ${tile("M\xF6bel", "furniture", building.showFurniture !== false, () => set({ showFurniture: building.showFurniture === false }))}
-        ${tile("W\xE4rme", "heat", heat, () => set({ view: { thermal_mode: heat ? "normal" : "focus" } }))}
+        ${tile("W\xE4rme", "heat", heat, () => map()?.toggleHeat())}
         ${tile("Ansicht", "settings", null, () => map()?.toggle("settings"))}
         </div></div>`;
     }
@@ -476,7 +476,11 @@ class DashboardStudio extends ne {
     return f`<div class="control-card"><b>${e.title}</b>
       <div class="add">${s("Dach", n.showRoof !== false, () => this.updateView(t, { showRoof: n.showRoof === false }))}${s("M\xF6bel", n.showFurniture !== false, () => this.updateView(t, { showFurniture: n.showFurniture === false }))}
       ${s("Wetter", i.weather !== false, () => r({ weather: i.weather === false }))}
-      ${s("W\xE4rme-Fokus", i.thermal_mode === "focus", () => r({ thermal_mode: i.thermal_mode === "focus" ? "normal" : "focus" }))}
+      ${s("W\xE4rme-Fokus", i.thermal_mode === "focus", () => {
+        const overview=this.renderRoot.querySelector("homestudio-overview");
+        if(overview?.widget?.id===t.id)overview.toggleHeat();
+        else r({ thermal_mode: i.thermal_mode === "focus" ? "normal" : "focus" });
+      })}
       ${s("W\xE4rme sichtbar", i.thermal_mode !== "off", () => r({ thermal_mode: i.thermal_mode === "off" ? "normal" : "off" }))}
       ${s("Namen", i.room_names !== false, () => r({ room_names: i.room_names === false }))}
       ${s("Umgebung", i.surroundings !== false, () => r({ surroundings: i.surroundings === false }))}
@@ -875,9 +879,22 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
     .dock-item summary svg{width:18px;height:18px;vertical-align:middle;margin-right:6px}
     .prefs .button-order{display:flex;flex-wrap:wrap;gap:6px}
     .prefs .fade-strip{height:8px;border-radius:8px;background:linear-gradient(90deg,#83d9ec var(--start),#354862 var(--end))}
-    .info-preview{display:grid;gap:10px;padding:10px;border:1px solid #30465a;border-radius:12px;background:#0b1521}
-    .info-preview-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px;font-size:12px}
-    .info-preview-head small{font-size:10px;color:#a6bacb}
+    .info-editor{padding:0}
+    .info-preview{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;min-height:110px;padding:16px 8px;border:1px solid #3a5064;border-radius:14px;background:radial-gradient(ellipse at 12% 0,#8e7968,transparent 72%),linear-gradient(132deg,#546475,#24394a)}
+    .info-editor .info-form{display:grid;gap:12px;min-width:0}
+    .info-editor .info-form[hidden]{display:none}
+    .info-editor .info-row{background:#101b2a;padding:12px;border-radius:12px}
+    .info-editor .info-row summary{cursor:pointer}
+    .info-editor .info-pair,.info-editor .info-adds,.info-editor .info-tabs,.info-editor .info-icons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .info-editor .info-tabs{grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}
+    .info-editor .info-icons{grid-template-columns:repeat(6,minmax(0,1fr))}
+    .info-editor .info-icons button,.info-editor .info-tabs button{display:grid;place-items:center;min-height:36px;padding:4px;font-size:12px}
+    .info-editor button[aria-pressed=true]{background:#26485a;color:#b7f3ed;border-color:#78cecd}
+    .info-editor ha-icon{--mdc-icon-size:18px}
+    .info-editor .info-placement-note{padding:8px 0;font-size:13px}
+    .info-editor .info-placement-note button{padding:5px}
+    .info-editor .info-preview-card{margin:0}
+
     .info-preview-card{justify-self:center}
     .info-anchor-note{color:#9ddcd2}
     .prefs small{display:block;line-height:1.45}

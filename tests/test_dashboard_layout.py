@@ -291,11 +291,34 @@ def test_info_card_grid_anchoring_and_transparency():
         "visibility": "all",
         "distance": 45,
         "width": 400,
-        "rows": [{"id": "symbol", "type": "icon", "entity": "", "slot": 5, "span": 2, "iconPosition": "top"}],
+        "height": 180,
+        "layout": "free",
+        "tap": "energy",
+        "rows": [
+            {
+                "box": {"x": 10.2, "y": 11, "w": 60, "h": 50.4},
+                "id": "symbol",
+                "type": "icon",
+                "entity": "",
+                "slot": 5,
+                "span": 2,
+                "iconPosition": "top",
+            }
+        ],
     }
     value["pages"][0]["chrome"] = {"infoPins": [card], "roofTransparency": 40, "wallTransparency": 65}
     assert validate_layout(value) == value
-    for field, invalid in (("slot", 36), ("span", 4), ("iconPosition", "invalid")):
+    for field, invalid in (("height", 601), ("layout", "floating"), ("tap", "toggle")):
+        bad = copy.deepcopy(value)
+        bad["pages"][0]["chrome"]["infoPins"][0][field] = invalid
+        with pytest.raises(vol.Invalid):
+            validate_layout(bad)
+    for field, invalid in (
+        ("slot", 36),
+        ("span", 4),
+        ("iconPosition", "invalid"),
+        ("box", {"x": -1, "y": 0, "w": 50, "h": 50}),
+    ):
         bad = copy.deepcopy(value)
         bad["pages"][0]["chrome"]["infoPins"][0]["rows"][0][field] = invalid
         with pytest.raises(vol.Invalid):

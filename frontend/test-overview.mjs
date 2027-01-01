@@ -304,6 +304,11 @@ try {
   await click('[aria-label="Übersicht"]');
   await page.waitForFunction(()=>!over().card.hsPlan&&!over().viewer.controls.busy);
   assert.ok(await retainedScene(), "return to overview rebuilt the site");
+  const cameraPose=()=>page.evaluate(()=>{
+    const {radius,phi,theta,target}=over().viewer.controls.view;
+    return [radius,phi,Math.sin(theta),Math.cos(theta),...target.toArray()].map(n=>+n.toFixed(4));
+  });
+  const propertyCamera=await cameraPose();
   await click('.result[data-kind="building"]', "Gartenhaus");
   await selected("building");
   await page.waitForFunction(()=>rootOv().querySelector('.building-switch select')?.value==="pgarten");
@@ -315,12 +320,18 @@ try {
     o.labelSettings.floorPinDistance=old;o.project();
     return hidden;
   }),"floor labels must be hidden beyond their configured distance");
-  // The heat toggle suppresses only the 3D floor signs, not navigation.
+  // Both heat entry points return to the property and its initial camera.
+  await page.evaluate(()=>over().viewer.controls.flyTo({radius:9,theta:1.3,phi:.6},0));
   await click('footer.dock [data-action="heat"]');
   await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && !rootOv().querySelector('.pin[data-kind="floor"]'));
-  assert.ok(await page.evaluate(()=>rootOv().querySelector('.level-choice[data-kind="floor"]')));
+  await page.waitForFunction(()=>!over().card.hsPlan&&!over().selection&&!over().viewer.floorId&&!over().viewer.controls.busy);
+  assert.deepEqual(await cameraPose(),propertyCamera,"heat must restore the start view");
+  assert.ok(await page.evaluate(()=>over().group==="heat"&&over().viewer.thermalHooks.layers.get("site").group.visible));
   await click('footer.dock [data-action="heat"]');
-  await page.waitForFunction(()=>over().viewer.thermalMode==="normal" && rootOv().querySelector('.pin[data-kind="floor"]:not([hidden])'));
+  await page.waitForFunction(()=>over().viewer.thermalMode==="normal"&&over().group==="building");
+  await click('.result[data-kind="building"]', "Gartenhaus");
+  await selected("building");
+  await page.waitForFunction(()=>rootOv().querySelector('.pin[data-kind="floor"]:not([hidden])'));
   await click('.pin[data-kind="floor"]:not([hidden])');
   await selected("floor");
   assert.ok(await page.evaluate(() => over().card._floorId === over().sceneFloor(over().selection)));
@@ -391,6 +402,9 @@ try {
   console.log("Building selected");
   await click('[data-group="heat"]');
   await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && rootOv().querySelector(".results").textContent.includes("Pufferspeicher"));
+  assert.ok(await page.evaluate(()=>!over().card.hsPlan&&!over().selection&&!over().card._floorId),"heat sidebar must release building selection");
+  await page.waitForFunction(()=>!over().viewer.controls.busy);
+  assert.deepEqual(await cameraPose(),propertyCamera,"heat from sidebar must restore the start view");
   await search("speicher oben");
   await click(".result", "Pufferspeicher");
   await selected("heat");

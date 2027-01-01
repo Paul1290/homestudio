@@ -1,5 +1,12 @@
 # Changelog
 
+## HomeStudio 0.3.52
+
+- Außenwände nutzen die Materialfarbe des Hauses ohne zusätzlichen Blaustich.
+- Kompakte Glas-Pins, PV-Vorlage, Symbolvorschläge, Kartenhöhe und frei verschiebbare und skalierbare Elemente im Editor. Pins weichen Beschriftungen und Bildrändern aus.
+- Klick auf die Karte öffnet wahlweise Entitätsdetails oder den Energiebereich mit den verknüpften Messwerten.
+- Wärme-Fokus führt zum Grundstück und zur Startperspektive zurück.
+
 ## HomeStudio 0.3.51
 
 - Neu gestaltete 3D-Infokarten mit stabilen Kartenbreiten, eigener interaktiver Layout-Vorschau, frei belegbarem Raster und Symbol-/Text-Elementen.

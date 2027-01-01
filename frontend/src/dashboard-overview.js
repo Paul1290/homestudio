@@ -1,6 +1,7 @@
+import {screenPin,sensorValue} from "./dashboard-info-tools.js";
 import {infoCardStyles} from "./dashboard-info-layout.js";
 import {roofPickMeshes,infoAnchor} from "./dashboard-info-anchor.js";
-import { infoPins, pinInView, infoPosition, editInfoPin, renderInfoCards, refreshInfoHistory } from "./dashboard-info.js";
+import { historyCurve, infoPins, pinInView, infoPosition, editInfoPin, renderInfoCards, refreshInfoHistory } from "./dashboard-info.js";
 // Interactive house overview and embedded map, migrated from the shipped HomeStudio bundle.
 import { dashboardChrome } from "./dashboard-chrome.js";
 import { floorDistance, positionFloorLabels } from "./dashboard-labels.js";
@@ -510,15 +511,21 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const rack = this.renderRoot.querySelector(".rack");
       const dock = this.renderRoot.querySelector(".dock");
       const top = rack.offsetTop;
+      // Bars can be freely translated, including inside the scaled editor.
+      const rect=layer.getBoundingClientRect(),scale=rect.width/layer.clientWidth||1;
+      const bar=el=>{
+        if(!el?.offsetWidth)return null;
+        const b=el.getBoundingClientRect();
+        return {left:(b.left-rect.left)/scale,right:(b.right-rect.left)/scale,
+          top:(b.top-rect.top)/scale,bottom:(b.bottom-rect.top)/scale};
+      };
       const buttons = Array.from(layer.children, button => ({button, width: button.offsetWidth, height: button.offsetHeight}));
       this.pinBounds = {
         width: layer.clientWidth, height: layer.clientHeight, buttons,
         info: Array.from(this.renderRoot.querySelectorAll(".info-pin"),el=>({el,w:el.offsetWidth,h:el.offsetHeight})),
         top, bottom: top + rack.offsetHeight,
-        dock: dock?.offsetWidth ? {
-          left: dock.offsetLeft, right: dock.offsetLeft + dock.offsetWidth,
-          top: dock.offsetTop, bottom: dock.offsetTop + dock.offsetHeight,
-        } : null,
+        dock:bar(dock),
+        bars:this.infoItems?.length?Array.from(this.renderRoot.querySelectorAll(".camera,.crumbs,.identity,.context"),bar).filter(Boolean):[],
       };
       this.project();
     }
@@ -599,15 +606,18 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         const pin=this.infoItems?.[i],{el,w,h}=box;
         let show=!!pin&&pinInView(pin,scope);
         const anchor=pin?infoAnchor(v,pin):null;
-        if(!anchor?.visible)show=false;
+        if(!anchor?.visible||anchor.fade<=0)show=false;
         if(show){
           const point=vector.set(pin.x,anchor.y,pin.z);
           show=point.distanceTo(cam)<=pin.distance&&(!pin.occlusion||!v.buildingBlocked(point,roofMeshes));
           const p=point.project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
-          show=show&&p.z>=-1&&p.z<=1&&x>=w/2&&x<=width-w/2&&y-h>=top&&y<=bottom&&
-            (!dock||x+w/2<dock.left||x-w/2>dock.right||y<dock.top||y-h>dock.bottom)&&
-            !placed.some(b=>Math.abs(x-b.x)<(w+b.w)/2+6&&y>b.y-b.h-6&&y-h<b.y+6);
-          if(show){el.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-100%)`;placed.push({x,y,w,h});}
+          const pos=show&&p.z>=-1&&p.z<=1?screenPin(x,y,w,h,this.pinBounds,placed):null;
+          show=!!pos;
+          if(pos){
+            const transform=`translate(${Math.round(pos.x)}px,${Math.round(pos.y)}px) translate(-50%,-100%)`;
+            if(el.style.transform!==transform)el.style.transform=transform;
+            placed.push(pos);
+          }
         }
         el.hidden=!show;
         if(show)el.style.opacity=String(anchor.fade);
@@ -934,12 +944,56 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const plan=this.activePlan;
       return plan?this.targets.filter(a=>a.kind==="floor"&&a.planId===plan.planId):[];
     }
+    openInfo(pin,id) {
+      if(this.hostPanel.canEdit)return;
+      if(pin.tap==="energy"){
+        this.energyId=pin.id;
+        this.selectGroup("energy");
+        this.popup="";
+        this.drawer=!!this.renderRoot.querySelector(".mobileSearch")?.offsetWidth;
+        this.requestUpdate();
+      }else if(pin.tap==="details"){
+        const values=pin.rows.filter(row=>row.entity&&row.type!=="icon");
+        const row=values.find(r=>r.id===id)??values[0];
+        if(row)this.hostPanel.runAction({kind:"more-info",entityId:row.entity});
+      }
+    }
+    energyDetails(){
+      const cards=this.infoItems.filter(p=>p.tap==="energy"&&p.scene===(this.widget.planId??"main"));
+      if(!cards.length)return html`<div class="energyEmpty" role="status">${icon("energy")}<strong>Energie</strong><p>Noch keine Energiedaten verfügbar.</p></div>`;
+      cards.sort((a,b)=>Number(b.id===this.energyId)-Number(a.id===this.energyId));
+      return cards.map(pin=>html`<section class="energy-detail" data-energy-id=${pin.id}>
+        <h3>${icon("energy")}${pin.title||"Energie"}</h3>
+        ${pin.rows.filter(r=>r.entity&&r.type!=="icon").map(row=>{
+          const state=this.hass?.states?.[row.entity];
+          const name=row.label||state?.attributes?.friendly_name||row.entity;
+          const curve=historyCurve(this.infoHistory?.[row.entity]);
+          return html`<button class="energy-reading" ?disabled=${this.hostPanel.canEdit}
+            @click=${()=>this.hostPanel.runAction({kind:"more-info",entityId:row.entity})}>
+            <span>${name}</span><strong>${sensorValue(state,this.hass?.locale?.language)}</strong>
+            ${curve?html`<svg viewBox="0 0 120 34" aria-label="24-Stunden-Verlauf"><polyline points=${curve} fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`:nothing}
+          </button>`;
+        })}
+      </section>`);
+    }
+    toggleHeat(){
+      if(this.effective.view?.thermal_mode==="focus"){
+        if(this.beforeHeat==null)this.beforeHeat="normal";
+        this.selectGroup("building");
+      }else this.selectGroup("heat");
+    }
     selectGroup(group) {
+      if(group==="heat"&&(this.group!=="heat"||this.effective.view?.thermal_mode!=="focus"||this.selection)){
+        // Dropping the room/building first lets the camera fit the complete site.
+        const drawer=this.drawer;
+        this.home();
+        this.drawer=drawer;
+      }
       this.query = "";
       this.group = group;
       if (group === "heat") {
-        this.beforeHeat ??= this.effective.view?.thermal_mode ?? "normal";
-        this.change({view:{thermal_mode:"focus"}});
+        this.beforeHeat ??= this.effective.view?.thermal_mode==="off"?"off":"normal";
+        this.change({view:{thermal_mode:"focus",explode:false}});
       } else if (this.beforeHeat != null) {
         if (this.effective.view?.thermal_mode==="focus") this.change({view:{thermal_mode:this.beforeHeat}});
         this.beforeHeat = null;
@@ -979,9 +1033,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         </div>
         <section class="results">
           ${!search && this.group === "energy"
-            ? html`<div class="energyEmpty" role="status">${icon("energy")}
-                <strong>Energie</strong><p>Noch keine Energiedaten verfügbar.</p>
-              </div>`
+            ? this.energyDetails()
             : !search && this.group === "building" && results.length ? this.buildingNavigation(results)
             : html`<h3 aria-live="polite">${heading} <span>${results.length}</span></h3>
               ${!results.length
@@ -1105,7 +1157,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           this.change({ showRoof, view: { roof_mode: "manual" } });
         },
         furniture: () => this.change({ showFurniture: !pressed.furniture }),
-        heat: () => this.change({ view: { thermal_mode: heat ? "normal" : "focus" } }),
+        heat: () => this.toggleHeat(),
         settings: () => this.toggle("settings"),
         search: () => this.openSearch(),
         expand: () => this.hostPanel.setKiosk?.(!this.kiosk),
@@ -1536,6 +1588,12 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .device-list .glyph { width:26px; height:26px; border-radius:8px; }
       .device-list .info b { font-size:13px; }
       .device-list .value { font-size:12px; }
+      .energy-detail h3{display:flex;gap:7px;align-items:center}
+      .energy-detail h3 svg{width:17px;height:17px}
+      .energy-detail .energy-reading{display:grid;width:100%;padding:12px;gap:6px;text-align:left;border:1px solid #ffffff1a;background:#ffffff09;margin-bottom:8px;border-radius:12px}
+      .energy-reading span{font-size:13px;overflow-wrap:anywhere}
+      .energy-reading strong{font-size:21px;font-variant-numeric:tabular-nums}
+      .energy-reading svg{width:100%;height:48px;color:var(--accent)}
       .energyEmpty { text-align: center; margin: 12% auto; max-width: 210px; }
       .energyEmpty svg { color: var(--accent); display: block; margin: 0 auto 12px; width: 28px; height: 28px; }
       main {
@@ -1650,8 +1708,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .info-placement { z-index:8; cursor:crosshair; pointer-events:auto; background:#1018200b; }
       .info-placement span { position:absolute;top:18%;left:50%;transform:translateX(-50%);padding:9px 14px;border-radius:12px;background:var(--hs-chrome,#172731); }
       .info-pin {position:absolute;top:0;left:0;pointer-events:auto;max-width:80%}
-      .info-pin[hidden]{display:block!important;visibility:hidden;pointer-events:none}
-      .info-pin:after{content:"";position:absolute;left:50%;top:100%;height:12px;border-left:1px solid var(--info-accent)}
+      .info-pin[hidden]{display:flex!important;visibility:hidden;pointer-events:none}
+      .info-pin:not([data-simple]):after{content:"";position:absolute;left:50%;top:100%;height:12px;border-left:1px solid var(--info-accent)}
       .pins {
         position: absolute;
         inset: 0;
