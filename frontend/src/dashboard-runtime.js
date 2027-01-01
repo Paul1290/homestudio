@@ -140,6 +140,9 @@ class DashboardStudio extends ne {
   get widget() {
     return this.page?.widgets.find((e) => e.id === this._selected);
   }
+  get editHome(){
+    return this.canEdit&&this._inspectorTab==="page"&&this._settingsCategory==="info"&&this._editingHome;
+  }
   get canEdit() {
     return this.editing && !!this.hass?.user?.is_admin && !this._preview;
   }
@@ -406,6 +409,11 @@ class DashboardStudio extends ne {
     ${action.kind === "page" ? this.singleDashboard ? y : f`<label>Zielseite<select aria-label="Zielseite" .value=${action.pageId} @change=${e => valid({kind:"page", pageId:e.target.value})}>${this._layout.pages.map(page => f`<option value=${page.id} ?selected=${page.id === action.pageId}>${page.title}</option>`)}</select></label>` : ["more-info","toggle","scene"].includes(action.kind) ? f`<label>Entität<select aria-label="Entität" .value=${action.entityId} @change=${e => valid({kind:action.kind, entityId:e.target.value})}>${[...new Set([action.entityId, ...targets(action.kind)])].map(id => f`<option value=${id} ?selected=${id === action.entityId}>${this.hass?.states[id]?.attributes.friendly_name ?? id} · ${id}</option>`)}</select></label>` : f`<label>HA-Pfad<input aria-label="HA-Pfad" maxlength="512" placeholder="/lovelace/energie" .value=${action.path} @change=${e => valid({kind:"navigate", path:e.target.value.trim()})}></label>`}`;
   }
   navStyle(pos) {
+    // Park a left-hand navigation rail in its own column when its floating
+    // position would cover the sidebar. Retain its vertical offset.
+    if(pos&&this.singleDashboard&&this._layout?.navigation?.position==="left"&&pos.x<25){
+      return `position:relative;align-self:flex-start;top:${pos.y}%;translate:0 -${pos.y}%`;
+    }
     return pos ? `position:absolute;z-index:3;left:${pos.x}%;top:${pos.y}%;translate:-${pos.x}% -${pos.y}%` : "";
   }
   moveNavigation(e) {
@@ -516,11 +524,19 @@ class DashboardStudio extends ne {
     return e.kind === "sensor" ? f`<div class="widget-content">${e.icon ? f`<ha-icon icon=${e.icon}></ha-icon>` : y}${e.showTitle !== false ? f`<small>${r}</small>` : y}<div class="widget-value">${n} ${i}</div></div>` : f`<div class="widget-content">${e.showTitle !== false ? f`<small>${r}</small>` : y}<span class="widget-text">${e.text ?? ""}</span></div>`;
   }
   dashboardSettings(page,layout,building) {
-    const categories=[["general","Allgemein","cog-outline"],["navigation","Navigation","dock-left"],["header","Kopfbereich","page-layout-header"],["model","3D & Wärme","cube-outline"],["info","Infokarten","card-text-outline"],["controls","Bedienung","gesture-tap-button"]];
+    const categories=[["general","Allgemein","cog-outline"],["navigation","Navigation","dock-left"],["header","Kopfbereich","page-layout-header"],["model","3D & Wärme","cube-outline"],["info","Karten","card-text-outline"],["controls","Bedienung","gesture-tap-button"]];
     const available=this.singleDashboard?categories:categories.slice(0,2);
     const category=available.some(([key])=>key===this._settingsCategory)?this._settingsCategory:"general";
+    const categoryChange=key=>{
+      this._settingsCategory=key;this._infoPlacement=null;
+      const over=this.renderRoot.querySelector("homestudio-overview");
+      if(key==="info"&&this._editingHome)over?.selectGroup("home");
+      over?.requestUpdate();this.requestUpdate();
+    };
+    if(category==="info")return f`<button class="info-back" @click=${()=>categoryChange("general")}>‹ Dashboard</button>
+      ${chromeFields(this,page,category)}`;
     return f`<div class="settings-categories" role="group" aria-label="Dashboard-Einstellungen">
-      ${available.map(([key,label,icon])=>f`<button data-settings-category=${key} aria-pressed=${category===key} @click=${()=>{this._settingsCategory=key;this.requestUpdate();}}><ha-icon icon=${"mdi:"+icon}></ha-icon><span>${label}</span></button>`)}
+      ${available.map(([key,label,icon])=>f`<button data-settings-category=${key} aria-pressed=${category===key} @click=${()=>categoryChange(key)}><ha-icon icon=${"mdi:"+icon}></ha-icon><span>${label}</span></button>`)}
     </div>
     ${category==="general"?f`<section class="studio-section general-settings"><h3>Dashboard</h3>
       <label>Name<input .value=${page.title} maxlength="120" @change=${i=>this.edit(r=>{r.pages.find(p=>p.id===page.id).title=i.target.value||"Seite";})}></label>
@@ -708,7 +724,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
           </div>
           </div>
         </div>
-        ${n ? f`<div class="side-grip" @pointerdown=${(i) => this.resizeSide(i)}></div><aside style=${"width:" + this._sideWidth + "px"}><div class="inspector-tabs">${[["cards", "Karten"], ["element", "Eigenschaften"], ["page", "Dashboard"]].map(([i, r]) => f`<button class=${this._inspectorTab === i ? "active" : ""} @click=${() => this._inspectorTab = i}>${r}</button>`)}</div>${this._inspectorTab === "page" ? this.dashboardSettings(t,e,building) : this._inspectorTab === "cards" ? f`<h3>Kartenbibliothek</h3><p class="muted">Uhr und Wetter können optional eingeblendet werden.</p><div class="card-library">${mm.filter(([i])=>!this.singleDashboard||["clock","weather"].includes(i)&&!t.widgets.some(w=>w.kind===i)).map(([i, r]) => f`<button @click=${() => this.add(i)}><ha-icon icon=${"mdi:" + um[i]}></ha-icon><span>${r}</span><small>＋</small></button>`)}</div><h3>In der Übersicht</h3>${t.widgets.map((i) => f`<button class="layer-row" @click=${() => {
+        ${n ? f`<div class="side-grip" @pointerdown=${(i) => this.resizeSide(i)}></div><aside style=${"width:" + this._sideWidth + "px"}><div class="inspector-tabs">${[["cards", this.singleDashboard?"Elemente":"Karten"], ["element", "Eigenschaften"], ["page", "Dashboard"]].map(([i, r]) => f`<button class=${this._inspectorTab === i ? "active" : ""} @click=${() => this._inspectorTab = i}>${r}</button>`)}</div>${this._inspectorTab === "page" ? this.dashboardSettings(t,e,building) : this._inspectorTab === "cards" ? f`<h3>${this.singleDashboard?"Elemente":"Kartenbibliothek"}</h3><p class="muted">Uhr und Wetter können optional eingeblendet werden.</p><div class="card-library">${mm.filter(([i])=>!this.singleDashboard||["clock","weather"].includes(i)&&!t.widgets.some(w=>w.kind===i)).map(([i, r]) => f`<button @click=${() => this.add(i)}><ha-icon icon=${"mdi:" + um[i]}></ha-icon><span>${r}</span><small>＋</small></button>`)}</div><h3>In der Übersicht</h3>${t.widgets.map((i) => f`<button class="layer-row" @click=${() => {
       this._selected = i.id, this._inspectorTab = "element";
     }}><ha-icon icon=${"mdi:" + um[i.kind]}></ha-icon>${i.title}</button>`)} ` : this.inspector()}</aside>` : y}
       </main>
@@ -879,13 +895,23 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
     .dock-item summary svg{width:18px;height:18px;vertical-align:middle;margin-right:6px}
     .prefs .button-order{display:flex;flex-wrap:wrap;gap:6px}
     .prefs .fade-strip{height:8px;border-radius:8px;background:linear-gradient(90deg,#83d9ec var(--start),#354862 var(--end))}
+    .info-back{background:transparent;border:none;text-align:left;color:#a5d8d4;padding:0 4px;font-weight:600}
     .info-editor{padding:0}
+    .info-editor .info-areas{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#0b1521;border-radius:10px;padding:4px}
+    .info-editor .info-areas button{background:transparent;border:0;min-height:35px}
+    .info-editor .info-adds{grid-template-columns:minmax(0,1fr) auto}
+    .info-editor .info-form details{font-size:13px;padding:9px 0;border-top:1px solid #ffffff16}
+    .info-editor .info-form summary{cursor:pointer;color:#c6d5e4}
+    .info-editor .info-form details>*:not(summary){margin-top:10px}
+    .info-editor .info-preview{padding-bottom:22px}
+    .info-editor .info-preview-card{width:var(--info-width)}
     .info-preview{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;min-height:110px;padding:16px 8px;border:1px solid #3a5064;border-radius:14px;background:radial-gradient(ellipse at 12% 0,#8e7968,transparent 72%),linear-gradient(132deg,#546475,#24394a)}
     .info-editor .info-form{display:grid;gap:12px;min-width:0}
     .info-editor .info-form[hidden]{display:none}
     .info-editor .info-row{background:#101b2a;padding:12px;border-radius:12px}
     .info-editor .info-row summary{cursor:pointer}
-    .info-editor .info-pair,.info-editor .info-adds,.info-editor .info-tabs,.info-editor .info-icons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .info-editor .info-adds{display:grid;gap:6px}
+    .info-editor .info-pair,.info-editor .info-tabs,.info-editor .info-icons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
     .info-editor .info-tabs{grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}
     .info-editor .info-icons{grid-template-columns:repeat(6,minmax(0,1fr))}
     .info-editor .info-icons button,.info-editor .info-tabs button{display:grid;place-items:center;min-height:36px;padding:4px;font-size:12px}

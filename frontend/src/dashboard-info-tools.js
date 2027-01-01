@@ -7,23 +7,25 @@ export function tileBox(rect){
 export function tileStyle(b){
   return `left:${b.x}%;top:${b.y}%;width:${b.w}%;height:${b.h}%`;
 }
-export function dragTile(e,start,commit){
+export function dragTile(e,start,commit,layout){
   if(e.button!==0||!e.isPrimary)return;
   const tile=e.currentTarget,area=tile.parentElement.getBoundingClientRect(),resize=e.target.closest(".info-handle");
   if(!area.width||!area.height)return;
   tile.setPointerCapture(e.pointerId);
+  const style=layout?.style??tileStyle;
   let box=start;
   const move=ev=>{
     if(ev.pointerId!==e.pointerId)return;
-    const dx=100*(ev.clientX-e.clientX)/area.width,dy=100*(ev.clientY-e.clientY)/area.height;
-    box=tileBox(resize?{...start,w:Math.min(100-start.x,start.w+dx),h:Math.min(100-start.y,start.h+dy)}
+    const dx=100*(ev.clientX-e.clientX)/area.width,dy=(layout?tile.parentElement.offsetHeight:100)*(ev.clientY-e.clientY)/area.height;
+    box=(layout?.box??tileBox)(resize?{...start,w:Math.min(100-start.x,start.w+dx),h:layout?start.h+dy:Math.min(100-start.y,start.h+dy)}
       :{...start,x:start.x+dx,y:start.y+dy});
-    tile.style.cssText=tileStyle(box);
+    tile.style.cssText=style(box);
   };
   const end=ev=>{
     if(ev.pointerId!==e.pointerId)return;
     tile.onpointerup=tile.onpointercancel=tile.onlostpointercapture=tile.onpointermove=null;
-    if(ev.type==="pointerup")commit(box);else tile.style.cssText=tileStyle(start);
+    tile.style.cssText=style(start);
+    if(ev.type==="pointerup"&&box!==start)commit(box);
   };
   tile.onpointermove=move;tile.onpointerup=tile.onpointercancel=tile.onlostpointercapture=end;
 }

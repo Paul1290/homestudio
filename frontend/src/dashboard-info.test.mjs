@@ -1,3 +1,4 @@
+import {cardPreset,designValues,homeBox,placeHome,templates,linksEnergy} from "./dashboard-card-presets.js";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {infoPins,pinInView,historyCurve,infoPosition,refreshInfoHistory} from "./dashboard-info.js";
@@ -94,4 +95,34 @@ test("icons and readings reflect the selected sensor, locale and unavailable sta
   assert.equal(iconChoices("PV",{attributes:{icon:"mdi:flash"}})[0],"mdi:flash");
   assert.equal(sensorValue({state:"0.16",attributes:{unit_of_measurement:"kW"}},"de-DE"),"0,16 kW");
   assert.equal(sensorValue({state:"unavailable"}),"—");
+});
+
+test("new cards start unbound, and legacy pins keep their actions and tail",()=>{
+  for(const key of Object.keys(templates)){
+    const preset=cardPreset(key,()=>key);
+    assert.ok(preset.rows.every(row=>!row.entity));
+  }
+  const [pv,solar,legacy]=infoPins({infoPins:[
+    {id:"pv",...cardPreset("pv",()=>"power")},
+    {id:"solar",...cardPreset("solar",()=>"temp")},
+    {id:"old",kind:"pin",tap:"energy",rows:[{id:"p",type:"value",entity:"sensor.pv"}]}
+  ]});
+  assert.equal(pv.tap,"details");assert.equal(pv.arrow,"energy");assert.ok(linksEnergy(pv));
+  assert.equal(solar.arrow,"heat");assert.equal(solar.rows[0].type,"chart");
+  assert.equal(legacy.tap,"energy");assert.equal(legacy.arrow,"same");assert.equal(legacy.stem,false);
+  assert.equal(designValues("bad").design,"classic");
+});
+test("moving one Home tile preserves neighbours and displaces overlaps only",()=>{
+  assert.deepEqual(homeBox({x:95,y:-4,w:45,h:5000}),{x:55,y:0,w:45,h:600});
+  const source=[{id:"a",frame:{x:0,y:0,w:50,h:80}},{id:"b",frame:{x:50,y:0,w:50,h:80}},{id:"c",frame:{x:0,y:88,w:100,h:65}}];
+  const moved=placeHome(source,"c",{x:0,y:0,w:50,h:65});
+  assert.equal(moved[0].frame.y,69);assert.equal(moved[1].frame.y,0);
+  assert.equal(moved[2].frame.y,0);assert.equal(source[2].frame.y,88);
+});
+test("empty Home toggles can bind only to supported device types",()=>{
+  const preset={...cardPreset("light",()=>"r"),id:"light",frame:{x:0,y:0,w:50,h:84}};
+  const [home]=infoPins({homeCards:[preset]},true);
+  assert.equal(home.rows[0].action,"toggle");assert.equal(home.scene,undefined);
+  home.rows[0].entity="sensor.power";
+  assert.equal(infoPins({homeCards:[home]},true)[0].rows[0].action,"more-info");
 });

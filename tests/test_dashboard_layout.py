@@ -292,6 +292,8 @@ def test_info_card_grid_anchoring_and_transparency():
         "distance": 45,
         "width": 400,
         "height": 180,
+        "arrow": "heat",
+        "stem": True,
         "layout": "free",
         "tap": "energy",
         "rows": [
@@ -324,5 +326,36 @@ def test_info_card_grid_anchoring_and_transparency():
         with pytest.raises(vol.Invalid):
             validate_layout(bad)
     value["pages"][0]["chrome"]["roofTransparency"] = 101
+    with pytest.raises(vol.Invalid):
+        validate_layout(value)
+
+
+def test_home_card_has_a_bounded_frame_and_restricted_actions():
+    value = layout()
+    card = {
+        "id": "terrace",
+        "title": "Außenlicht",
+        "kind": "pin",
+        "design": "ink",
+        "frame": {"x": 4, "y": 10, "w": 45, "h": 80},
+        "tap": "details",
+        "arrow": "energy",
+        "rows": [{"id": "light", "type": "button", "entity": "light.patio", "action": "toggle"}],
+    }
+    value["pages"][0]["chrome"] = {"homeCards": [card]}
+    assert validate_layout(value) == value
+    for patch in (
+        {"frame": {**card["frame"], "x": 60}},
+        {"frame": {**card["frame"], "h": float("inf")}},
+        {"tap": "toggle"},
+        {"arrow": "navigate"},
+        {"design": "url"},
+        {"rows": [{**card["rows"][0], "entity": "sensor.patio"}]},
+    ):
+        invalid = copy.deepcopy(value)
+        invalid["pages"][0]["chrome"]["homeCards"][0].update(patch)
+        with pytest.raises(vol.Invalid):
+            validate_layout(invalid)
+    value["pages"][0]["chrome"]["homeCards"].append(card)
     with pytest.raises(vol.Invalid):
         validate_layout(value)

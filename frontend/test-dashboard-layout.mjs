@@ -107,6 +107,8 @@ try {
   assert.ok(await page.evaluate(()=>ed.singleDashboard && ed.shadowRoot.querySelector("homestudio-overview") && !ed.shadowRoot.querySelector('[aria-label="Seitendarstellung"]') && !ed.shadowRoot.querySelector(".toolbar select")));
   const openPrefs = async (label) => page.evaluate(async label => {
     const category={"Navigation & Seitenleiste":"navigation","Zusätzliche Navigationsleiste":"navigation","3D-Beschriftungen":"model","Dachanimation":"model","Kopfbereich":"header","Wetter & Uhrzeit":"header","Leisten verschieben":"controls","Bedienleiste":"controls","Kameratasten":"controls"}[label];
+    const back=ed.shadowRoot.querySelector(".info-back");
+    if(back){back.click();await ed.updateComplete;}
     const tab=ed.shadowRoot.querySelector('[data-settings-category="'+category+'"]');
     if(tab&&tab.getAttribute("aria-pressed")!=="true"){tab.click();await ed.updateComplete;}
     const summary = [...ed.shadowRoot.querySelectorAll("details.prefs > summary")].find(el => el.textContent.includes(label));
@@ -349,7 +351,11 @@ try {
   await page.waitForFunction(()=>!ed._infoPlacement&&ed.page.chrome.infoPins.length===2);
   assert.equal(await page.evaluate(()=>ed.page.chrome.infoPins[1].attachment),"roof");
   assert.ok(await page.evaluate(()=>!!ed.page.chrome.infoPins[1].roofKey));
-  await click("[data-info-pv]");await settled();
+  const addTemplate=async value=>{
+    await change('[aria-label="Vorlage"]',value);await settled();
+    await click("[data-info-add]");await settled();
+  };
+  await addTemplate("pv");
   await click(".info-placement-note button");await settled();
   await rowInput(0,"Entität","sensor.test_pv");await settled();
   assert.ok(await page.evaluate(()=>ed.shadowRoot.querySelector('[data-info-row] .info-icons button').title==="mdi:solar-power"));
@@ -383,6 +389,41 @@ try {
     return [el.offsetHeight,el.querySelector("small").textContent.trim(),el.querySelector("b").textContent.trim()];
   }),[60,"PV:","0,16 kW"]);
   if(process.env.HS_INFO_SHOT)await page.screenshot({path:process.env.HS_INFO_SHOT.replace(".png","-pv.png")});
+  await pinInput("Pin-Linie",true);await settled();
+  await pinInput("Pfeil","none");await settled();
+  assert.ok(await page.evaluate(()=>!ed.shadowRoot.querySelector(".info-preview-card .info-arrow")));
+  await pinInput("Pfeil","energy");await settled();
+  await pinInput("24-Stunden-Graph",true);await settled();
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector(".info-preview-card polyline"));
+  await pinInput("24-Stunden-Graph",false);await settled();
+  await click('[data-card-area="home"]');await settled();
+  await addTemplate("light");
+  await pinInput("Titel","Außenlicht");await settled();
+  await rowInput(0,"Entität","light.test_light");await settled();
+  await pinInput("Design","ink");await settled();
+  assert.equal(await page.evaluate(()=>ed.page.chrome.homeCards[0].rows[0].action),"toggle");
+  const dragHome=async(selector,dx,dy)=>{
+    const pos=await page.evaluate(selector=>{
+      const el=ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(selector);
+      const r=el.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];
+    },selector);
+    await page.mouse.move(...pos);await page.mouse.down();await page.mouse.move(pos[0]+dx,pos[1]+dy,{steps:4});await page.mouse.up();await settled();
+  };
+  await dragHome(".home-tile .info-handle",-66,14);
+  await dragHome(".home-tile",15,20);
+  const frame=await page.evaluate(()=>ed.page.chrome.homeCards[0].frame);
+  assert.ok(frame.x>2&&frame.y>5&&frame.w<90&&frame.h>96,JSON.stringify(frame));
+  await addTemplate("solar");
+  await rowInput(0,"Entität","sensor.test_temp");await settled();
+  await rowInput(1,"Entität","sensor.test_temp");await settled();
+  assert.equal(await page.evaluate(()=>serviceCalls.length),2,"editing Home must not switch devices");
+  assert.ok(await page.evaluate(()=>{
+    const r=ed.shadowRoot,svg=r.querySelector(".info-preview .chart svg");
+    const nav=r.querySelector(".dashboard-nav").getBoundingClientRect();
+    const tile=r.querySelector("homestudio-overview").shadowRoot.querySelector(".home-tile").getBoundingClientRect();
+    return svg&&svg.getBoundingClientRect().bottom<=svg.parentElement.getBoundingClientRect().bottom+1&&nav.right<=tile.left;
+  }),"the preview must fit the chart and Home cards must be clear of the extra navigation");
+  if(process.env.HS_INFO_SHOT)await page.screenshot({path:process.env.HS_INFO_SHOT.replace(".png","-home.png")});
   await openPrefs("Dachanimation");
   await change('[data-roof="roof_mode"]',"auto");await settled();
   await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty&&!ed._busy);
@@ -425,10 +466,23 @@ try {
   await page.waitForFunction(()=>live.shadowRoot.querySelector(".info-pin[data-simple]:not([hidden])"));
   assert.ok(await page.evaluate(()=>ed.page.chrome.infoPins[2].rows[0].box.x>5),"saved free placement survives reload");
   await page.evaluate(()=>live.shadowRoot.querySelector(".info-pin[data-simple] b").click());
+  assert.equal(await page.evaluate(()=>infoEvents.at(-1)),"sensor.test_pv");
+  const count=await page.evaluate(()=>infoEvents.length);
+  assert.ok(await page.evaluate(()=>live.group!=="energy"&&live.shadowRoot.querySelector(".info-pin[data-simple][data-stem]")!==null));
+  await page.evaluate(()=>live.shadowRoot.querySelector(".info-pin[data-simple] .info-arrow").click());
+  assert.equal(await page.evaluate(()=>infoEvents.length),count,"arrow must not also open the sensor");
   await page.waitForFunction(()=>live.group==="energy"&&live.shadowRoot.querySelector(".energy-reading polyline"));
   assert.equal(await page.evaluate(()=>live.shadowRoot.querySelector(".energy-reading strong").textContent),"0,16 kW");
   await page.evaluate(()=>live.shadowRoot.querySelector(".energy-reading").click());
   assert.equal(await page.evaluate(()=>infoEvents.at(-1)),"sensor.test_pv");
+  await page.evaluate(()=>live.shadowRoot.querySelector('[data-group="home"]').click());await settled();
+  assert.deepEqual(await page.evaluate(()=>live.homeItems[0].frame),frame);
+  assert.equal(await page.evaluate(()=>live.shadowRoot.querySelectorAll(".home-card").length),2);
+  await page.waitForFunction(()=>live.shadowRoot.querySelector(".home-card polyline"));
+  if(process.env.HS_INFO_SHOT)await page.screenshot({path:process.env.HS_INFO_SHOT.replace(".png","-live.png")});
+  await page.evaluate(()=>live.shadowRoot.querySelector(".home-card[data-design=ink] button.info-cell").click());
+  assert.equal(await page.evaluate(()=>serviceCalls.length),4);
+  assert.deepEqual(await page.evaluate(()=>serviceCalls.at(-1)),["light","toggle",{entity_id:"light.test_light"}]);
   await page.evaluate(()=>live.selectGroup("building"));await settled();
   assert.ok(await page.evaluate(()=>{
     const v=ed.shadowRoot.querySelector("homestudio-overview").viewer;

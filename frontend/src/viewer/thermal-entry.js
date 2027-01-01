@@ -146,12 +146,18 @@ export function createThermalController(viewer, lib) {
         if(!obj.isMesh&&!obj.isSprite)return;
         let node=obj;
         while(node&&!node.userData.hsThermal&&node!==layer.group)node=node.parent;
-        if(node?.userData.hsThermal){targets.push(obj);metadata.set(obj,{...node.userData.hsThermal,floorId});}
+        if(node?.userData.hsThermal){targets.push(obj);metadata.set(obj,{layer,selection:{...node.userData.hsThermal,floorId}});}
       });
     }
     const blocked=occlusion();
     for(const hit of ray.intersectObjects(targets,false)){
-      if(!blocked?.(hit.point))return metadata.get(hit.object);
+      if(blocked?.(hit.point))continue;
+      const {layer,selection}=metadata.get(hit.object);
+      // A badge, heater rod or body click shares the actual tank centre,
+      // including the current floor or roof offset of an exploded view.
+      const tank=selection.kind==="tank"&&layer.tanks.find(r=>r.tank.id===selection.id)?.tank;
+      const point=tank?layer.group.localToWorld(new Vector3(tank.x,(tank.y??0)+tank.height/2,tank.z)):hit.point;
+      return {...selection,point};
     }
     return null;
   };

@@ -426,6 +426,19 @@ try {
     ),
   );
   await page.waitForFunction(()=>over().viewer.thermalHooks?.nearestCardDistance?.()!=null);
+  // A tap on the visible 3D body must both focus the actual tank and show its details.
+  await page.evaluate(()=>over().viewer.controls.flyTo({radius:8},0));
+  await page.waitForFunction(()=>Math.abs(over().viewer.camera.position.distanceTo(over().viewer.controls.view.target)-8)<.1);
+  assert.ok(await page.evaluate(()=>{
+    const v=over().viewer,box=v.renderer.domElement.getBoundingClientRect();
+    const x=box.width/2,y=box.height/2;
+    if(v.thermalHooks.pick(v.rayAt(x,y))?.id!=="s1")return false;
+    v.onTap(x,y);return true;
+  }),"storage tank is selectable through real 3D picking");
+  await page.waitForFunction(()=>!over().viewer.controls.busy&&over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail"));
+  assert.ok(await page.evaluate(()=>{const c=over().viewer.controls.view;
+    return c.radius<7&&c.target.distanceTo({x:3,y:1,z:2})<.1;}),"3D tap centres the tank and zooms in");
+  await page.evaluate(()=>over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail header button").click());
   const heatDistance=await page.evaluate(()=>over().viewer.thermalHooks.nearestCardDistance());
   assert.ok(heatDistance>0);
   await page.evaluate(()=>{window.heatLayout=db._layout;db._layout=structuredClone(db._layout);db._layout.pages[0].chrome={thermalBadgeDistance:0,thermalCardDistance:0,thermalPipeDistance:0};});
@@ -475,10 +488,11 @@ try {
     await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().sceneRoom(over().selection)),
   );
   await click('[aria-label="Übersicht"]');
-  await click('[data-group="device"]');
-  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll(".device-section").length>0));
-  await page.evaluate(()=>{const d=rootOv().querySelector(".device-section");if(d)d.open=true;});
-  await click('.device-section[open] [data-kind="device"]');
+  assert.ok(await page.evaluate(()=>!rootOv().querySelector('[data-group="device"]')));
+  await click('[data-group="home"]');
+  await page.waitForFunction(()=>over().group==="home");
+  await search(await page.evaluate(()=>over().targets.find(t=>t.kind==="device").entity));
+  await click('.result[data-kind="device"]');
   await selected("device");
   assert.ok(
     await page.evaluate(
