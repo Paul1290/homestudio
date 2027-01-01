@@ -188,6 +188,18 @@ try {
       },
       [selector, text],
     );
+  const clickBuildingPin = async (name) => {
+    // The model is retained. The camera can still be travelling after the
+    // sidebar has switched to Home, before the next pin projection.
+    const selector = '.pin[data-kind="building"]:not([hidden])';
+    await page.waitForFunction((selector, name) => {
+      const v = over()?.viewer;
+      return v && !v.controls.busy && [...rootOv().querySelectorAll(selector)].some(
+        pin => pin.textContent.includes(name) && pin.offsetWidth && getComputedStyle(pin).visibility === "visible"
+      );
+    }, {}, selector, name);
+    await click(selector, name);
+  };
   const selected = (kind) =>
     page.waitForFunction(
       (k) => over()?.selection?.kind === k && !!over().viewer && !over().viewer.controls.busy,
@@ -388,7 +400,7 @@ try {
     return [radius,phi,Math.sin(theta),Math.cos(theta),...target.toArray()].map(n=>+n.toFixed(4));
   });
   const propertyCamera=await cameraPose();
-  await click('.pin[data-kind="building"]:not([hidden])', "Gartenhaus");
+  await clickBuildingPin("Gartenhaus");
   await selected("building");
   assert.ok(await homeIsClear());
   assert.ok(await page.evaluate(()=>rootOv().querySelector(".crumbs").textContent.includes("Gartenhaus")));
@@ -409,7 +421,7 @@ try {
   assert.ok(await page.evaluate(()=>over().group==="heat"&&over().viewer.thermalHooks.layers.get("site").group.visible));
   await click('footer.dock [data-action="heat"]');
   await page.waitForFunction(()=>over().viewer.thermalMode==="normal"&&over().group==="home");
-  await click('.pin[data-kind="building"]:not([hidden])', "Gartenhaus");
+  await clickBuildingPin("Gartenhaus");
   await selected("building");
   await page.waitForFunction(()=>rootOv().querySelector('.pin[data-kind="floor"]:not([hidden])'));
   await click('.pin[data-kind="floor"]:not([hidden])');
@@ -489,7 +501,7 @@ try {
   await shot("energy");
   assert.ok(await retainedScene(), "opening energy rebuilt the site");
   await click('[data-group="home"]');
-  await click('.pin[data-kind="building"]:not([hidden])', "Gartenhaus");
+  await clickBuildingPin("Gartenhaus");
   await selected("building");
   await shot("building");
   console.log("Building selected");
@@ -653,7 +665,7 @@ try {
         await click(".mobileSearch");
         await page.waitForFunction(() => rootOv().querySelector("aside.open")?.getBoundingClientRect().width > 0);
         await search("gartenhaus");
-        await click('[data-kind="building"]', "Gartenhaus");
+        await click('.result[data-kind="building"]', "Gartenhaus");
         await selected("building");
         assert.ok(await page.evaluate(() => !over().drawer && over().card.hsPlan === "pgarten"), name);
         await click('[aria-label="Übersicht"]');
