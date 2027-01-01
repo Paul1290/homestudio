@@ -2,7 +2,7 @@ import {linksEnergy} from "./dashboard-card-presets.js";
 import {screenPin,sensorValue} from "./dashboard-info-tools.js";
 import {infoCardStyles} from "./dashboard-info-layout.js";
 import {roofPickMeshes,infoAnchor} from "./dashboard-info-anchor.js";
-import { historyCurve, infoPins, pinInView, infoPosition, editInfoPin, renderInfoCards, refreshInfoHistory } from "./dashboard-info.js";
+import { infoPins, pinInView, infoPosition, editInfoPin, renderInfoCards, refreshInfoHistory } from "./dashboard-info.js";
 // Interactive house overview and embedded map, migrated from the shipped HomeStudio bundle.
 import { dashboardChrome } from "./dashboard-chrome.js";
 import { floorDistance, positionFloorLabels } from "./dashboard-labels.js";
@@ -74,7 +74,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       if (h.formatEntityState) return h.formatEntityState(state);
     } catch {}
     return (
-      { on: "Ein", off: "Aus", unknown: "Unbekannt", unavailable: "Offline", open: "Offen", closed: "Zu" }[
+      { on: "Ein", off: "Aus", heat: "Heizen", cool: "Kühlen", auto: "Automatik", unknown: "Unbekannt", unavailable: "Offline", open: "Offen", closed: "Zu" }[
         state.state
       ] ?? [state.state, state.attributes?.unit_of_measurement].filter(Boolean).join(" ")
     );
@@ -289,14 +289,20 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       clearTimeout(this.retry);
       if (this.viewer?.studioProject === this.project) this.viewer.studioProject = null;
       this.frameObserver?.disconnect();
+      this.observedSizes=null;
       this.alertObserver?.disconnect();
       clearTimeout(this.resizeTimer);
       this.viewer = null;
       this.pinBounds = null;
       this.modelKey = null;
+      this.historyRequest = null;
     }
     willUpdate(changed) {
-      if (changed.has("pageData")) {
+      this.dataOnly=changed.has("hass")&&this.viewer&&this.pinBounds&&!this.hostPanel.editing&&
+        this.lastLayout===this.hostPanel._layout&&[...changed.keys()].every(k=>k==="hass"||
+          k==="pageData"&&changed.get(k)?.id===this.pageData.id);
+      this.lastLayout=this.hostPanel._layout;
+      if (changed.has("pageData")&&!this.dataOnly) {
         const key = JSON.stringify([
           this.pageData.id,
           this.widget.id,
@@ -306,6 +312,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         ]);
         if (this.pageKey !== key) {
           this.pageKey = key;
+          this.beforeHeat = null;
           this.scope = null;
           this.release();
           this.query = "";
@@ -403,10 +410,12 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         reserve();
       }
       let oldRatio=0;
-      this.frameObserver=new ResizeObserver(([entry])=>{
+      this.observedSizes=new Set();
+      this.frameObserver=new ResizeObserver(entries=>{
         this.positionBars();
         this.layoutPins();
-        if (!entry.target.classList.contains("stage")) return;
+        const entry=entries.find(e=>e.target.classList.contains("stage"));
+        if (!entry) return;
         const {width,height}=entry.contentRect;
         if(!width||!height)return;
         const ratio=width/height;
@@ -444,9 +453,19 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         const path=this.renderRoot.querySelector(".crumbs");
         if(path) path.scrollLeft=path.scrollWidth;
       }
-      this.viewer?.setStudioOpacity((100-this.labelSettings.wallTransparency)/100,(100-this.labelSettings.roofTransparency)/100);
-      this.positionBars();
-      this.layoutPins();
+      // HA replaces hass on every state change. Keep live values flowing to
+      // the card, but only remeasure for actual geometry or navigation changes.
+      if(!this.dataOnly){
+        this.viewer?.setStudioOpacity((100-this.labelSettings.wallTransparency)/100,(100-this.labelSettings.roofTransparency)/100);
+        if(this.viewer){
+          const sizes=new Set(this.renderRoot.querySelectorAll(".context,.info-pin,.focusDetail"));
+          for(const el of this.observedSizes)if(!sizes.has(el))this.frameObserver.unobserve(el);
+          for(const el of sizes)if(!this.observedSizes.has(el))this.frameObserver.observe(el);
+          this.observedSizes=sizes;
+        }
+        this.positionBars();
+        this.layoutPins();
+      }
       void refreshInfoHistory(this,[...this.infoItems,...this.homeItems]);
     }
     grip(key) {
@@ -579,14 +598,14 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         }
       }
       const placed=[...floorPositions.values()].map(l=>({x:l.x,y:l.y,w:l.width,h:l.h}));
-      const roofMeshes=v.labelRoofMeshes();
+      let roofMeshes;
       for(const [index,{button,width:w,height:h}] of buttons.entries()){
         const item=this.anchors[index],a=item?.anchor;
         const floor=floorPositions.get(index);
         if(item?.kind==="floor"){
-          button.hidden=!floor;
+          if(button.hidden===!!floor)button.hidden=!floor;
           if(floor){
-            button.dataset.side=floor.side;
+            if(button.dataset.side!==floor.side)button.dataset.side=floor.side;
             const pos="translate("+Math.round(floor.x)+"px,"+Math.round(floor.y)+"px) translate(-50%,-100%)";
             if(button.style.transform!==pos)button.style.transform=pos;
           }
@@ -595,12 +614,12 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         if(!a||item.kind==="building"&&floorPositions.size&&item.planId===plan){button.hidden=true;continue;}
         const point=vector.set(a.x,a.y,a.z);
         if(v.collectorFace&&item.kind==="building"){button.hidden=true;continue;}
-        if(!item.focus)v.raiseBuildingLabel(point,roofMeshes);
-        const blocked=!item.focus&&v.buildingBlocked(point,roofMeshes);
-        const p=point.project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
-        const hide=blocked||p.z>1||p.z < -1||x<w/2||x>width-w/2||y<top+46||y>bottom-26||
+        if(!item.focus)v.raiseBuildingLabel(point,roofMeshes??=v.labelRoofMeshes());
+        const p=point.clone().project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
+        const hide=p.z>1||p.z < -1||x<w/2||x>width-w/2||y<top+46||y>bottom-26||
           (dock&&x+w/2>dock.left-4&&x-w/2<dock.right+4&&y+26>dock.top&&y-46<dock.bottom)||
-          placed.some(b=>Math.abs(x-b.x)<(w+b.w)/2+8&&Math.abs(y-b.y)<Math.max(h,b.h)+4);
+          placed.some(b=>Math.abs(x-b.x)<(w+b.w)/2+8&&Math.abs(y-b.y)<Math.max(h,b.h)+4)||
+          !item.focus&&v.buildingBlocked(point,roofMeshes);
         if(button.hidden!==hide)button.hidden=hide;
         if(!hide){
           placed.push({x,y,w,h});
@@ -612,21 +631,20 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       for(const [i,box] of info.entries()){
         const pin=this.infoItems?.[i],{el,w,h}=box;
         let show=!!pin&&pinInView(pin,scope);
-        const anchor=pin?infoAnchor(v,pin):null;
+        const anchor=show?infoAnchor(v,pin):null;
         if(!anchor?.visible||anchor.fade<=0)show=false;
         if(show){
           const point=vector.set(pin.x,anchor.y,pin.z);
-          show=point.distanceTo(cam)<=pin.distance&&(!pin.occlusion||!v.buildingBlocked(point,roofMeshes));
-          const p=point.project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
-          const pos=show&&p.z>=-1&&p.z<=1?screenPin(x,y,w,h,this.pinBounds,placed):null;
-          show=!!pos;
-          if(pos){
+          const p=point.clone().project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
+          const pos=p.z>=-1&&p.z<=1&&point.distanceTo(cam)<=pin.distance&&screenPin(x,y,w,h,this.pinBounds,placed);
+          show=!!pos&&(!pin.occlusion||!v.buildingBlocked(point,roofMeshes??=v.labelRoofMeshes()));
+          if(show){
             const transform=`translate(${Math.round(pos.x)}px,${Math.round(pos.y)}px) translate(-50%,-100%)`;
             if(el.style.transform!==transform)el.style.transform=transform;
             placed.push(pos);
           }
         }
-        el.hidden=!show;
+        if(el.hidden===show)el.hidden=!show;
         if(show)el.style.opacity=String(anchor.fade);
       }
     };
@@ -974,7 +992,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     async openCollector(item) {
       const card=this.card,ticket=++this.seq;
       this.popup="";this.query="";this.drawer=false;this.notice="";
-      this.beforeHeat??=this.effective.view?.thermal_mode==="off"?"off":"normal";
+      this.rememberHeatView();
       this.group="heat";
       this.selection=null;
       card.touch();
@@ -1020,7 +1038,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         ${pin.rows.filter(r=>r.entity&&r.type!=="icon").map(row=>{
           const state=this.hass?.states?.[row.entity];
           const name=row.label||state?.attributes?.friendly_name||row.entity;
-          const curve=historyCurve(this.infoHistory?.[row.entity]);
+          const curve=this.infoHistory?.[row.entity];
           return html`<button class="energy-reading" ?disabled=${this.hostPanel.canEdit}
             @click=${()=>this.hostPanel.runAction({kind:"more-info",entityId:row.entity})}>
             <span>${name}</span><strong>${sensorValue(state,this.hass?.locale?.language)}</strong>
@@ -1029,9 +1047,13 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         })}
       </section>`);
     }
+    rememberHeatView(){
+      const view=this.effective.view;
+      this.beforeHeat??={thermal_mode:view?.thermal_mode==="off"?"off":"normal",explode:!!view?.explode};
+    }
     toggleHeat(){
       if(this.effective.view?.thermal_mode==="focus"){
-        if(this.beforeHeat==null)this.beforeHeat="normal";
+        this.rememberHeatView();
         this.selectGroup("home");
       }else this.selectGroup("heat");
     }
@@ -1047,10 +1069,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.query = "";
       this.group = group;
       if (group === "heat") {
-        this.beforeHeat ??= this.effective.view?.thermal_mode==="off"?"off":"normal";
+        this.rememberHeatView();
         this.change({view:{thermal_mode:"focus",explode:false}});
       } else if (this.beforeHeat != null) {
-        if (this.effective.view?.thermal_mode==="focus") this.change({view:{thermal_mode:this.beforeHeat}});
+        if (this.effective.view?.thermal_mode==="focus") this.change({view:this.beforeHeat});
         this.beforeHeat = null;
       }
       const list = this.renderRoot.querySelector(".results");
@@ -1130,6 +1152,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
                   <button
                     class="free"
                     @click=${() => {
+                      this.beforeHeat = null;
+                      this.roofAuto = true;
                       const o = { ...this.hostPanel._overrides };
                       delete o[this.widget.id];
                       this.hostPanel._overrides = o;
@@ -1246,14 +1270,16 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         --dock-alpha:${ui.dockOpacity}%;--dock-blur:blur(${ui.dockBlur}px)`;
     }
     render() {
-      const ui = dashboardChrome(this.pageData.chrome, this.pageData.widgets);
-      this.labelSettings=ui;
-      this.infoItems=infoPins(this.pageData.chrome);
-      // Link custom heat cards by their sensor as well as by explicit collector ID.
-      for(const pin of this.infoItems)if(!pin.collector&&(pin.tap==="heat"||pin.arrow==="heat")){
-        pin.collector=this.collectorFor(pin)?.collector??"";
+      if(!this.dataOnly){
+        this.labelSettings=dashboardChrome(this.pageData.chrome, this.pageData.widgets);
+        this.infoItems=infoPins(this.pageData.chrome);
+        // Link custom heat cards by their sensor as well as by explicit collector ID.
+        for(const pin of this.infoItems)if(!pin.collector&&(pin.tap==="heat"||pin.arrow==="heat")){
+          pin.collector=this.collectorFor(pin)?.collector??"";
+        }
+        this.homeItems=infoPins(this.pageData.chrome,true);
       }
-      this.homeItems=infoPins(this.pageData.chrome,true);
+      const ui=this.labelSettings;
       const active = this.effective,
         opts = active.view ?? {},
         item = this.selection;
@@ -1621,9 +1647,9 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .building-switch { display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; gap:6px; margin:9px 2px 6px; color:var(--soft); font-size:12px; }
       .building-switch select { width:100%; padding:10px; border:1px solid var(--line); border-radius:11px;
         background:var(--hs-panel); color:var(--fg); font:inherit; font-size:14px; }
-      .building-list { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:10px }
-      .building-list[data-mode=overview]{grid-template-columns:1fr}
-      .building-list .result { min-height:44px;margin:0;padding:5px;gap:4px;display:flex }
+      .building-list { display:flex;flex-wrap:wrap;gap:5px;margin-top:10px }
+      .building-list .result { flex:1 1 max-content;width:auto;min-width:calc(50% - 3px);max-width:100%;min-height:44px;margin:0;padding:5px;gap:4px;display:flex }
+      .building-list[data-mode=overview] .result { flex-basis:100% }
       .building-list .result .info b { font-size:12px;white-space:normal;overflow-wrap:anywhere }
       .building-list .result .glyph{width:21px;height:24px;flex:none;background:transparent}
       .building-list .result .glyph svg,.building-switch svg{width:17px}

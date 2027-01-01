@@ -480,6 +480,16 @@ try {
   assert.equal(await page.evaluate(()=>infoEvents.length),count,"arrow must not also open the sensor");
   await page.waitForFunction(()=>live.group==="energy"&&live.shadowRoot.querySelector(".energy-reading polyline"));
   assert.equal(await page.evaluate(()=>live.shadowRoot.querySelector(".energy-reading strong").textContent),"0,16 kW");
+  assert.deepEqual(await page.evaluate(async()=>{
+    const id="sensor.test_pv", old=ed.hass, curve=live.shadowRoot.querySelector(".energy-reading polyline").getAttribute("points");
+    ed.hass={...old,states:{...old.states,[id]:{...old.states[id],state:"5.25"}}};
+    await ed.updateComplete;await live.updateComplete;
+    const v=live.shadowRoot.querySelector(".energy-reading strong").textContent;
+    const same=curve===live.shadowRoot.querySelector(".energy-reading polyline").getAttribute("points");
+    const pin=live.shadowRoot.querySelector(".info-pin[data-simple] b").textContent;
+    ed.hass=old;
+    return [v,pin,same];
+  }),["5,25 kW","5,25 kW",true],"live energy reading and pin update while the curve stays available");
   await page.evaluate(()=>live.shadowRoot.querySelector(".energy-reading").click());
   assert.equal(await page.evaluate(()=>infoEvents.at(-1)),"sensor.test_pv");
   await page.evaluate(()=>live.shadowRoot.querySelector('[data-group="home"]').click());await settled();
@@ -543,6 +553,20 @@ try {
     wx.hass=weatherHass;wx.widget={entityId:"weather.test"};document.body.append(wx);
   });
   await page.waitForFunction(()=>weatherSubs.length===2);
+  assert.deepEqual(await page.evaluate(async()=>{
+    const original=wx.render;
+    let count=0;
+    wx.render=function(){count++;return original.call(this)};
+    wx.hass={...weatherHass,states:{...weatherHass.states,"sensor.other":{state:"7"}}};
+    await wx.updateComplete;
+    const skipped=count===0;
+    const current=weatherHass.states["weather.test"];
+    wx.hass={...weatherHass,states:{"weather.test":{...current,attributes:{...current.attributes,temperature:15}}}};
+    await wx.updateComplete;
+    const reading=wx.shadowRoot.querySelector(".reading strong").textContent;
+    wx.render=original;wx.hass=weatherHass;
+    return [skipped,reading,weatherSubs.length];
+  }),[true,"15°",2]);
   await page.evaluate(()=>{
     weatherSubs[0].cb({forecast:[{temperature:14,templow:7,datetime:"2026-12-30",condition:"sunny"},
       {temperature:9,templow:2,datetime:"2026-12-31",condition:"rainy",precipitation_probability:65}]});

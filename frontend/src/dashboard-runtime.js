@@ -56,6 +56,7 @@ class DashboardStudio extends ne {
     super(), this.editing = false, this._layout = null, this._page = "", this._selected = "", this._device = "tablet", this._actual = "tablet", this._preview = false, this._dirty = false, this._busy = false, this._error = "", this._plans = [], this._catalog = {}, this._time = Date.now(), this._overrides = {}, this._inspectorTab = "cards", this._snap = true, this._grid = true, this._sideWidth = 350, this._historyVersion = 0;
   }
   refreshDisplay = () => {
+    this._time = Date.now();
     if (!this.editing) {
       this.lastRefresh = Date.now();
       this.load();
@@ -66,8 +67,13 @@ class DashboardStudio extends ne {
       let e = this.clientWidth;
       e > 0 && (this._actual = e < 650 ? "phone" : e < 1200 ? "tablet" : "desktop");
     }), this.observer.observe(this), this.timer = window.setInterval(() => {
-      this._time = Date.now();
-      if (!document.hidden && Date.now() - (this.lastRefresh ?? 0) >= 30000) this.refreshDisplay();
+      if (document.hidden) return;
+      const now = Date.now();
+      if (Math.floor(now/60000) !== Math.floor(this._time/60000)) this._time = now;
+      if (!this.editing && now - (this.lastRefresh ?? 0) >= 30000) {
+        this.lastRefresh = now;
+        this.load();
+      }
     }, 5e3), window.addEventListener("focus", this.refreshDisplay), window.addEventListener("homestudio-dashboard-saved", this.refreshDisplay), this.hass && this.refreshDisplay();
   }
   disconnectedCallback() {
@@ -237,23 +243,6 @@ class DashboardStudio extends ne {
     this._selected = buildingId;
     this._inspectorTab = "element";
   }
-  pageAdd() {
-    if (!this._layout || this._layout.pages.length >= 20) return;
-    let e = Ya();
-    this.edit((t) => t.pages.push({ id: e, title: "Neue Seite", presentation: "free", widgets: [] })), this._page = e, this._selected = "";
-  }
-  pageDelete() {
-    if (!this.page || !this._layout || this._layout.pages.length <= 1) return;
-    let e = this.page.id;
-    this.edit((t) => {
-      t.pages = t.pages.filter((n) => n.id !== e), t.startPageId === e && (t.startPageId = t.pages[0].id);
-      for (const page of t.pages) for (const widget of page.widgets) {
-        if (widget.targetPageId === e) widget.targetPageId = t.startPageId;
-        if (widget.action?.kind === "page" && widget.action.pageId === e) widget.action = { kind:"page", pageId: t.startPageId };
-      }
-      if (t.navigation) t.navigation.items = t.navigation.items.filter(item => item.action.kind !== "page" || item.action.pageId !== e);
-    }), this._page = this._layout.startPageId, this._selected = "";
-  }
   begin(e, t, n) {
     if (!this.canEdit || e.button !== 0 || this._busy) return;
     e.stopPropagation(), e.preventDefault();
@@ -349,10 +338,6 @@ class DashboardStudio extends ne {
       try { localStorage.setItem(this.hsOverviewKey(page), mode); } catch {}
     }
     this.requestUpdate();
-  }
-  setPresentation(pageId, presentation) {
-    if (this.hsModes) delete this.hsModes[pageId];
-    this.edit(layout => { layout.pages.find(p => p.id === pageId).presentation = presentation; });
   }
   widgetAction(widget) {
     return widget.action ?? { kind: "page", pageId: widget.targetPageId ?? this._layout.startPageId };
@@ -747,7 +732,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
     .widget-value{font-size:calc(clamp(16px,2.4vw,36px) * var(--studio-font,1));font-weight:650;line-height:1.15;overflow-wrap:anywhere}.widget-text{white-space:pre-wrap;overflow-wrap:anywhere}.building-placeholder ha-icon{--mdc-icon-size:58px;color:#37dfff}.building-placeholder{background:linear-gradient(150deg,#1b3045,#112133);color:#aac9df}
     .nav-widget{width:100%;height:100%;background:#213b50;border:0;border-radius:inherit;color:#dcf7ff;font-weight:600}.nav-widget:disabled{opacity:1}.drag,.resize{position:absolute;z-index:4;touch-action:none;user-select:none;opacity:.85;font-size:12px}.drag{top:0;left:0;cursor:grab;max-width:90%;overflow:hidden;white-space:nowrap;padding:3px 7px}.resize{bottom:0;right:0;cursor:nwse-resize;padding:3px 5px}
     aside{width:300px;max-width:40%;overflow:auto;background:#152034;border-left:1px solid #40516a;padding:14px;display:flex;flex-direction:column;gap:10px}aside h3{font-size:15px;margin:6px 0;color:#83d9ec}label{display:flex;flex-direction:column;gap:4px;font-size:13px}label.check{flex-direction:row;align-items:center}.numbers,.add{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}input[type=color]{height:32px;width:100%}hr{width:100%;border:0;border-top:1px solid #40516a}.muted{color:#9aaec5}.error{padding:10px;background:#572b35}.empty,.empty-canvas{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center}.empty-canvas{position:absolute;inset:0}.empty{height:100%}nav{width:100%;justify-content:center;border-top:1px solid #35445a;border-bottom:0}
-    .widget-content small,.widget-content span{font-size:calc(13px * var(--studio-font,1))}.weather-main{display:flex;align-items:center;gap:8px}.weather-main>ha-icon{--mdc-icon-size:clamp(26px,4vw,58px);color:#93d9fa}.weather-meta{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}.weather-meta span{display:flex;align-items:center;gap:3px}.weather-meta ha-icon{--mdc-icon-size:16px}.control-card{display:flex;flex-direction:column;gap:6px;overflow:auto;padding:8px;width:100%}.control-card button{padding:5px}.gauge{width:95%;border-radius:16px;background:linear-gradient(90deg,#1d8da5 var(--gauge),#ffffff16 var(--gauge));padding:10px 4px}.gauge-range{font-size:11px;opacity:.7}.widget-content>ha-icon{color:#7fdcf3}textarea{width:100%;resize:vertical;font-family:monospace;font-size:12px}aside{width:340px}
+    .widget-content small,.widget-content span{font-size:calc(13px * var(--studio-font,1))}.control-card{display:flex;flex-direction:column;gap:6px;overflow:auto;padding:8px;width:100%}.control-card button{padding:5px}.gauge{width:95%;border-radius:16px;background:linear-gradient(90deg,#1d8da5 var(--gauge),#ffffff16 var(--gauge));padding:10px 4px}.gauge-range{font-size:11px;opacity:.7}.widget-content>ha-icon{color:#7fdcf3}textarea{width:100%;resize:vertical;font-family:monospace;font-size:12px}aside{width:340px}
     .studio-brand{display:flex;align-items:center;gap:12px}.studio-brand>ha-icon{--mdc-icon-size:30px;color:#75dbe9}.studio-brand strong{display:block;font-size:17px;letter-spacing:-.3px}.studio-brand small{display:block;font-size:9px;letter-spacing:1.6px;color:#8296b2;margin-top:3px}
     .editing header{padding:13px 18px;background:linear-gradient(110deg,#18263a,#111b2b)}.toolbar{background:#121d2d;padding:10px 16px}.editing button{transition:background .15s,border-color .15s}.editing button:hover:not(:disabled){border-color:#72d4e4}.editing .active{background:#224d5c;color:#a8f4ff;border-color:#427f8c}.editing .primary{background:#8ce4ef;color:#143142;border-color:#8ce4ef;font-weight:650}
     .editing .design{padding:22px;background:radial-gradient(ellipse at 50% 20%,#26364d,#0b111c 75%)}.design .canvas{border-radius:14px;box-shadow:0 12px 40px #0008;background-image:none}.design .canvas.grid-on{background-image:linear-gradient(#ffffff09 1px,transparent 1px),linear-gradient(90deg,#ffffff09 1px,transparent 1px);background-size:2% 2%}.editing aside{background:#111c2c;border:0;padding:16px;max-width:48%;gap:12px}.side-grip{width:7px;flex:none;cursor:col-resize;background:#30445b;touch-action:none}.side-grip:hover{background:#69cfe1}.inspector-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;border:1px solid #293c53;border-radius:12px;background:#0c1625}.inspector-tabs button{font-size:12px;border-color:transparent;padding:9px 3px}.editing aside h3{margin:8px 0 0;color:#e4edf9;font-size:15px;letter-spacing:.1px}.editing aside label{color:#b4c7db}.editing aside input,.editing aside select,.editing aside textarea{border-color:#30445b;background:#17263a}.card-library{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.card-library button{display:flex;flex-direction:column;align-items:flex-start;gap:9px;text-align:left;position:relative;min-height:84px;padding:13px;background:linear-gradient(145deg,#21354b,#17263a);border:1px solid #314961;border-radius:12px}.card-library ha-icon,.layer-row ha-icon{color:#79d9e8;--mdc-icon-size:25px}.card-library small{position:absolute;right:9px;top:9px;color:#8da4bf}.layer-row{display:flex;align-items:center;gap:9px;text-align:left}.widget{box-shadow:0 3px 15px #0002}.widget.transparent{box-shadow:none}.editing .drag,.editing .resize{background:#1b3347;border-color:#467b8d;color:#d0f4fb}
@@ -784,8 +769,6 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
     .root .canvas{isolation:isolate}
     .root .hs-top{flex:none;display:flex;flex-wrap:nowrap;gap:12px;background:var(--hs-base);height:74px;padding:0 24px;border-bottom:1px solid var(--hs-line);color:var(--hs-fg)}
     .hs-top svg,.hs-controls svg{width:20px;height:20px;flex:none}
-    .hs-logo{display:grid;place-items:center;background:var(--hs-selected);color:var(--hs-accent);width:44px;height:44px;border:1px solid var(--hs-line);border-radius:15px;flex:none}
-    .hs-logo svg{width:24px;height:24px}
     .hs-title{display:grid;flex:1;min-width:0}
     .hs-title small,.hs-caption{font-size:10px;letter-spacing:1.8px;font-weight:650;color:var(--hs-accent);text-transform:uppercase}
     .hs-title strong{font-size:20px;letter-spacing:-.6px;line-height:1.3;font-weight:600;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
@@ -855,7 +838,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
     @container dashboard-frame (max-width:760px){
       .root .hs-top{padding:0 10px;gap:7px;height:60px}
       .root .hs-top button{font-size:12px}.root .hs-top .hs-open-overview{padding:0 9px}
-      .hs-title strong{font-size:16px}.hs-title small{font-size:9px}.hs-logo{width:34px;height:34px;border-radius:12px}.hs-logo svg{width:18px}
+      .hs-title strong{font-size:16px}.hs-title small{font-size:9px}
       .root .free-view .canvas.stacked{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr) auto;gap:7px}
       .root .stacked .widget{position:relative;inset:auto!important;transform:none!important;height:auto!important;width:auto!important;min-height:0}
       .stacked .widget:is(.widget-clock,.widget-weather){height:clamp(70px,12cqh,110px)!important;grid-row:1}
@@ -926,7 +909,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
     .prefs small{display:block;line-height:1.45}
     .prefs [role=status]:empty{display:none}
     .root aside .model-link{padding:12px;text-align:left;white-space:normal}
-    @container dashboard-frame (max-width:360px){.hs-logo,.hs-open-overview svg{display:none}}
+    @container dashboard-frame (max-width:360px){.hs-open-overview svg{display:none}}
 
     /* All physical controls are inside the same frame in edit, preview and live mode. */
     .display-frame{display:flex;flex-direction:column;min-height:0;min-width:0;width:100%;height:100%;overflow:hidden;background:linear-gradient(150deg,var(--hs-base),var(--hs-canvas));container:dashboard-frame / size}

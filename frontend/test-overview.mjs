@@ -252,14 +252,41 @@ try {
   await page.waitForFunction(() => over().targets.filter((i) => i.kind === "building").length === 3);
   await page.waitForFunction(()=>over().viewer.thermalHooks?.layers.get("site")?.group.visible);
   await shot("desktop");
+  assert.ok(await page.evaluate(()=>{
+    const entries=[...rootOv().querySelectorAll(".building-list .result")];
+    const name=entries.find(e=>e.textContent.includes("Ferienwohnung")).querySelector("b");
+    const range=document.createRange();range.selectNodeContents(name);
+    return entries[0].offsetTop===entries[1].offsetTop&&range.getClientRects().length===1;
+  }),"short names share a row, longer building names use available space");
+  // Sensor updates must not force synchronous remeasurement and raycasts.
+  // Keep all changes in one task to exclude camera animation and resize frames.
+  assert.deepEqual(await page.evaluate(async()=>{
+    const o=over(),original=o.layoutPins,old=db.hass;
+    let measured=0;
+    o.layoutPins=function(){measured++;return original.call(this)};
+    try{
+      for(let i=0;i<12;i++){
+        db.hass={...old,states:{...old.states,"sensor.unrelated":{state:String(i),attributes:{}}}};
+        await db.updateComplete;await o.updateComplete;
+      }
+      await o.renderRoot.querySelector("homestudio-studio-building").updateComplete;
+      await o.card.updateComplete;
+      return [measured,o.card.view3d().hass.states["sensor.unrelated"].state];
+    }finally{ o.layoutPins=original;db.hass=old; }
+  }),[0,"11"]);
+  await page.evaluate(()=>over().change({view:{explode:true}}));
+  await page.waitForFunction(()=>over().viewer.explode);
   assert.ok(await page.evaluate(()=>!rootOv().querySelector('[data-group="building"]')&&over().group==="home"&&rootOv().querySelectorAll('.building-list .result').length===3));
 
   assert.ok(await page.evaluate(()=>!rootOv().querySelector('header [aria-label="Kioskmodus"]')));
   await click('[data-group="heat"]');
-  await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && !over().viewer.roof.group.visible);
+  await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && !over().viewer.roof.group.visible && !over().viewer.explode);
   assert.ok(await page.evaluate(()=>rootOv().querySelector(".results").textContent.includes("Pufferspeicher")));
   await click('[data-group="home"]');
   await page.waitForFunction(()=>over().viewer.thermalMode!=="focus");
+  assert.ok(await page.evaluate(()=>over().viewer.explode),"Home should restore the previous floor spacing");
+  await page.evaluate(()=>over().change({view:{explode:false}}));
+  await page.waitForFunction(()=>!over().viewer.explode);
   assert.deepEqual(await checkBounds(), [], "1280×800 default layout");
   assert.equal(await page.evaluate(() => rootOv().querySelectorAll('.pin[data-kind="building"]').length), 3);
   assert.ok(await page.evaluate(()=>!!rootOv().querySelector('.context .clock + .weather')), "clock must precede weather");

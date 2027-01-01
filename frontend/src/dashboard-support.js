@@ -37,6 +37,13 @@ function defineDashboardSupport({ LitElement: ne, html: f, css: se, nothing: y, 
       this._unsubs = [];
       this._key = "";
     }
+    shouldUpdate(changed) {
+      const old=changed.get("hass"),h=this.hass;
+      if(changed.size!==1||!old||!h||!this._key||h.connection!==old.connection||
+         h.language!==old.language||h.config?.time_zone!==old.config?.time_zone)return true;
+      const id=this.widget?.entityId||Ne(h);
+      return id!==(this.widget?.entityId||Ne(old))||h.states?.[id]!==old.states?.[id];
+    }
     updated() {
       const id = this.widget?.entityId || this.hass && Ne(this.hass), conn = this.hass?.connection, state = id && this.hass?.states?.[id];
       if (!id || !conn || !state) {
@@ -74,7 +81,7 @@ function defineDashboardSupport({ LitElement: ne, html: f, css: se, nothing: y, 
       const timeZone=this.hass?.config?.time_zone;
       const local=new Intl.DateTimeFormat("sv-SE",{timeZone});
       const dateOnly=d=>/^\d{4}-\d{2}-\d{2}$/.test(d);
-      const key=d=>dateOnly(d)?d:d&&Number.isFinite(Date.parse(d))?local.format(new Date(d)):"";
+      const key=d=>d&&Number.isFinite(Date.parse(d))?dateOnly(d)?d:local.format(new Date(d)):"";
       const when=(d,options)=>new Date(d).toLocaleString(locale,{...options,timeZone:dateOnly(d)?"UTC":timeZone});
       const daily=(this._forecasts.daily??[]).filter(r=>key(r?.datetime)).slice(0,7), range=hsStudioForecastRange(daily);
       const selected=daily.find(r=>key(r.datetime)===this._day), data=selected??a;
