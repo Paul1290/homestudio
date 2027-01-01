@@ -602,7 +602,7 @@ test("a socket is drawn as thin as the plan says, not 5 cm deep (#1236)", () => 
 import {FURNITURE_SIZE,LAMP_MODEL,lampVariant} from "../model.ts";
 import {pushLampModel} from "./viewer3d.ts";
 test("new original furnishings and stairs have finite, nonempty geometry",()=>{
- for(const type of ["piano","grand_piano","piano_bench","garden_planter","garden_bench","garden_tree","garden_conifer","stairs_l","stairs_spiral","stairs_floating","stairs_steel"] as const){
+ for(const type of ["piano","grand_piano","piano_bench","garden_planter","garden_bench","garden_tree","garden_conifer","garden_cypress","garden_pine","stairs_l","stairs_spiral","stairs_floating","stairs_steel"] as const){
    const [w,d,h]=FURNITURE_SIZE[type],buf=new GeoBuffer();
    pushFurniture(buf,new LineBuffer(),new GeoBuffer(),{id:"new",type,x:0,z:0,rotation:30,w,d,h,variant:null});
    assert.ok(buf.count>30&&buf.p.every(Number.isFinite),type);

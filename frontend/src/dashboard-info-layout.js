@@ -81,6 +81,26 @@ export function infoCardStyles(css){
     .info-card[data-device] .info-cell b{font-size:1.2em}
     .info-card[data-device] .info-cell[aria-pressed=true]{background:#a1edd516}
     .info-card[data-device] ha-icon{--mdc-icon-size:22px}
+    .info-card .info-cell[data-icon-pos=only]{justify-content:center;padding:0}
+    .info-card .info-cell[data-icon-pos=only] ha-icon{--mdc-icon-size:24px;color:inherit}
+    .info-cell[data-icon-pos=only] ha-icon:not(:defined)::before{content:"⏻";font-size:24px}
+    .info-cell[data-icon-pos=only] ha-icon[icon="mdi:lightbulb"]:not(:defined)::before{content:"";display:block;width:24px;height:24px;background:currentColor;clip-path:polygon(37% 89%,63% 89%,63% 97%,37% 97%,37% 89%,37% 83%,30% 83%,30% 73%,17% 55%,12% 39%,15% 23%,25% 11%,39% 4%,61% 4%,75% 11%,85% 23%,88% 39%,83% 55%,70% 73%,70% 83%,37% 83%)}
+    .info-card .info-cell[data-icon-pos=only][aria-pressed=true] ha-icon{color:var(--info-accent)}
+    .info-cell[data-effect=glow],.info-cell[data-effect=pulse]{--effect:drop-shadow(0 0 4px var(--info-accent))}
+    .info-cell[data-effect=pulse]{--pulse:hs-pulse 2s ease-in-out infinite}
+    .info-cell[data-part]:not([data-part=text]) ha-icon,.info-cell[data-part]:not([data-part=icon]) span{
+      filter:var(--effect,none);animation:var(--pulse,none)}
+    @keyframes hs-pulse{50%{filter:none;opacity:.64}}
+    @media(prefers-reduced-motion:reduce){.info-cell[data-effect=pulse]{--pulse:none}}
+    .info-card[data-solar]{padding:7px 8px}
+    .info-card[data-solar][data-arrow]{padding-right:32px}
+    .info-card[data-solar] .info-arrow{width:32px}
+    .info-card[data-solar] .info-title{margin-bottom:4px}
+    .info-card[data-solar] .info-content{gap:4px;grid-auto-rows:minmax(min-content,auto)}
+    .info-card[data-solar] .info-cell{padding:4px;gap:4px;min-height:min-content}
+    .info-card[data-solar] .info-cell span{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px}
+    .info-card[data-solar] .info-cell b{font-size:1em}
+    .info-card[data-solar] .info-cell svg{height:24px}
     .info-card[data-free] .info-content{display:block;position:relative;overflow:hidden}
     .info-card[data-free] .info-cell{position:absolute;min-height:0}
     .info-preview-card[data-free] .info-cell{touch-action:none;cursor:move;user-select:none}

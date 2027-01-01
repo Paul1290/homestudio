@@ -236,6 +236,12 @@ _INFO_ROW = vol.Schema(
         vol.Optional("box"): {vol.Required(k): _finite_range(0, 100) for k in ("x", "y", "w", "h")},
         vol.Optional("slot"): vol.All(int, vol.Range(min=0, max=35)),
         vol.Optional("span"): vol.All(int, vol.Range(min=1, max=3)),
+        vol.Optional("iconOnly"): bool,
+        vol.Optional("effect"): vol.In(["none", "glow", "pulse"]),
+        vol.Optional("part"): vol.In(["both", "icon", "text"]),
+        vol.Optional("when"): vol.In(["above", "below", "on", "always"]),
+        vol.Optional("threshold"): _finite_range(-1e9, 1e9),
+        vol.Optional("source"): _INFO_ENTITY,
         vol.Optional("iconPosition"): vol.In(["inherit", "left", "top", "none"]),
     }
 )
@@ -258,6 +264,8 @@ _CARD_FIELDS = {
     vol.Optional("iconPosition"): vol.In(["left", "top"]),
     vol.Required("rows"): vol.All([_INFO_ROW], vol.Length(max=12)),
     vol.Optional("design"): vol.In(["classic", "glass", "ink", "paper", "tide"]),
+    vol.Optional("solar"): bool,
+    vol.Optional("collector"): vol.All(str, vol.Length(max=200)),
     vol.Optional("arrow"): vol.In(["same", *_CARD_ACTIONS]),
 }
 _INFO_PIN = vol.Schema(

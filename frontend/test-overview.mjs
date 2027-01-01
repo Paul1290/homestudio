@@ -132,6 +132,7 @@ try {
           r.building.settings.homestudio_site_thermal=[{...localPipe,id:"site-pipe",points:[{x:0,y:.2,z:0},{x:16,y:.2,z:2}]}];
           f.thermal = {
             tanks: [
+              {id:"roof-test",name:"Kollektor West",kind:"solar_thermal",x:5,z:3,y:9,diameter:2,height:.3,ports:[],top:"sensor.kollektor",roof_face:"main:top"},
               {
                 id: "s1",
                 name: "Pufferspeicher",
@@ -251,17 +252,46 @@ try {
   await page.waitForFunction(() => over().targets.filter((i) => i.kind === "building").length === 3);
   await page.waitForFunction(()=>over().viewer.thermalHooks?.layers.get("site")?.group.visible);
   await shot("desktop");
+  assert.ok(await page.evaluate(()=>!rootOv().querySelector('[data-group="building"]')&&over().group==="home"&&rootOv().querySelectorAll('.building-list .result').length===3));
+
   assert.ok(await page.evaluate(()=>!rootOv().querySelector('header [aria-label="Kioskmodus"]')));
   await click('[data-group="heat"]');
   await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && !over().viewer.roof.group.visible);
   assert.ok(await page.evaluate(()=>rootOv().querySelector(".results").textContent.includes("Pufferspeicher")));
-  await click('[data-group="building"]');
+  await click('[data-group="home"]');
   await page.waitForFunction(()=>over().viewer.thermalMode!=="focus");
   assert.deepEqual(await checkBounds(), [], "1280×800 default layout");
   assert.equal(await page.evaluate(() => rootOv().querySelectorAll('.pin[data-kind="building"]').length), 3);
   assert.ok(await page.evaluate(()=>!!rootOv().querySelector('.context .clock + .weather')), "clock must precede weather");
   await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="building"]:not([hidden])').length===3);
   console.log("Visible building labels",await page.evaluate(()=>[...rootOv().querySelectorAll(".pin:not([hidden])")].map(p=>p.textContent.trim())));
+  // Match the demo's generated roof surface, including composed site IDs.
+  await page.evaluate(()=>{
+    const o=over(),v=o.viewer;
+    const t=v.floors.flatMap(f=>f.floor.thermal?.tanks??[]).find(t=>t.id==="roof-test");
+    t.roof_face=v.roof.parts[0].faces[0];
+    v.thermalHooks.sync();
+    window.prevLayout=db._layout;
+    db._layout=structuredClone(prevLayout);
+    db._layout.pages[0].chrome={infoPins:[{id:"kol",scene:"site",kind:"card",title:"Solarthermie",icon:"mdi:solar-power",arrow:"heat",rows:[{id:"temp",type:"value",entity:"sensor.kollektor"}]}]};
+  });
+  await page.waitForFunction(()=>rootOv().querySelector('[data-info-id="kol"] .info-arrow'));
+  await page.evaluate(()=>rootOv().querySelector('[data-info-id="kol"] .info-arrow').click());
+  await page.waitForFunction(()=>over().viewer.thermalMode==="focus"&&over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail h3")?.textContent==="Kollektor West"&&!over().viewer.controls.busy);
+  assert.ok(await page.evaluate(()=>{
+    const v=over().viewer,view=v.controls.view;
+    return v.roof.group.visible&&v.roofShown()>.99&&Math.abs(view.target.x-5)<.05&&Math.abs(view.target.z-3)<.05&&view.radius>=8;
+  }),"the solar arrow keeps the roof visible and frames the collector in heat focus");
+  await page.evaluate(()=>{
+    const v=over().viewer;
+    v.controls.flyTo({radius:3},0);v.invalidate();
+  });
+  await page.waitForFunction(()=>over().viewer.controls.view.radius===3);
+  assert.ok(await page.evaluate(()=>over().viewer.roofShown()>.99),"the selected collector stays on its roof at close range");
+  await page.evaluate(()=>over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail header button").click());
+  await page.waitForFunction(()=>!over().viewer.roof.group.visible);
+  await page.evaluate(()=>{db._layout=prevLayout;over().home();});
+  await page.waitForFunction(()=>over().viewer.thermalMode==="normal"&&over().viewer.roof.group.visible&&!over().viewer.controls.busy);
   const initial = await page.evaluate(() => JSON.stringify(db.page));
   await page.evaluate(() => {
     window.originalViewer = over().viewer;
@@ -328,7 +358,7 @@ try {
   assert.deepEqual(await cameraPose(),propertyCamera,"heat must restore the start view");
   assert.ok(await page.evaluate(()=>over().group==="heat"&&over().viewer.thermalHooks.layers.get("site").group.visible));
   await click('footer.dock [data-action="heat"]');
-  await page.waitForFunction(()=>over().viewer.thermalMode==="normal"&&over().group==="building");
+  await page.waitForFunction(()=>over().viewer.thermalMode==="normal"&&over().group==="home");
   await click('.result[data-kind="building"]', "Gartenhaus");
   await selected("building");
   await page.waitForFunction(()=>rootOv().querySelector('.pin[data-kind="floor"]:not([hidden])'));
@@ -350,13 +380,13 @@ try {
   assert.ok(await retainedScene(), "building → floor → room rebuilt the site");
   await click('[aria-label="Übersicht"]');
   // No duplicated tree: select a building, see all its levels, then the rooms of
-  // the chosen level. The optional overview mode keeps the building list.
+  // the chosen level. Both Home layouts collapse to a single selected building.
   await page.evaluate(()=>{window.oldDashboardLayout=db._layout;db._layout=structuredClone(db._layout);db._layout.pages[0].chrome={sidebarMode:"overview",floorPinDistance:120};});
   await page.waitForFunction(()=>over().labelSettings.sidebarMode==="overview");
   await click('.result[data-kind="building"]',"Haus");
   await selected("building");
   await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="floor"]:not([hidden])').length===over().floors.length);
-  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.building-list .result').length===3&&rootOv().querySelectorAll('.level-choice[data-kind="floor"]').length===over().floors.length));
+  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.building-list .result').length===0&&rootOv().querySelector('.building-switch select').value==="main"&&rootOv().querySelectorAll('.level-choice[data-kind="floor"]').length===over().floors.length));
   assert.ok(await page.evaluate(()=>!rootOv().querySelector('.tree')));
   const split=await page.evaluate(()=>over().floors.find(f=>f.floorIds.includes("split-test"))?.name);
   assert.ok(split,"split-level navigation entry must exist");
@@ -395,7 +425,7 @@ try {
   await page.waitForFunction(() => !!rootOv().querySelector(".energyEmpty")?.textContent.trim());
   await shot("energy");
   assert.ok(await retainedScene(), "opening energy rebuilt the site");
-  await click('[data-group="building"]');
+  await click('[data-group="home"]');
   await click('.result[data-kind="building"]', "Gartenhaus");
   await selected("building");
   await shot("building");
@@ -427,8 +457,8 @@ try {
   );
   await page.waitForFunction(()=>over().viewer.thermalHooks?.nearestCardDistance?.()!=null);
   // A tap on the visible 3D body must both focus the actual tank and show its details.
-  await page.evaluate(()=>over().viewer.controls.flyTo({radius:8},0));
-  await page.waitForFunction(()=>Math.abs(over().viewer.camera.position.distanceTo(over().viewer.controls.view.target)-8)<.1);
+  await page.evaluate(()=>over().viewer.controls.flyTo({radius:12},0));
+  await page.waitForFunction(()=>Math.abs(over().viewer.camera.position.distanceTo(over().viewer.controls.view.target)-12)<.1);
   assert.ok(await page.evaluate(()=>{
     const v=over().viewer,box=v.renderer.domElement.getBoundingClientRect();
     const x=box.width/2,y=box.height/2;
@@ -437,7 +467,7 @@ try {
   }),"storage tank is selectable through real 3D picking");
   await page.waitForFunction(()=>!over().viewer.controls.busy&&over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail"));
   assert.ok(await page.evaluate(()=>{const c=over().viewer.controls.view;
-    return c.radius<7&&c.target.distanceTo({x:3,y:1,z:2})<.1;}),"3D tap centres the tank and zooms in");
+    return c.radius>=7.5&&c.radius<10&&c.phi>.9&&c.target.distanceTo({x:3,y:1,z:2})<.1;}),"3D tap centres the tank and zooms in");
   await page.evaluate(()=>over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail header button").click());
   const heatDistance=await page.evaluate(()=>over().viewer.thermalHooks.nearestCardDistance());
   assert.ok(heatDistance>0);
@@ -516,7 +546,7 @@ try {
   await click(".panel .free");
   await page.waitForFunction(() => over().card._config.roof === true);
   await click('[aria-label="Wettervorhersage"]');
-  assert.ok(await page.evaluate(() => !!rootOv().querySelector("homestudio-studio-weather")));
+  assert.ok(await page.evaluate(() => !!rootOv().querySelector("homestudio-studio-weather")&&!!rootOv().querySelector(".context .weather[aria-expanded=true] .info-chevron")&&rootOv().querySelector(".panel.weather").offsetWidth>=500));
   await click('.panel [aria-label="Schließen"]');
   console.log("Room, device, weather and settings passed");
   for (const [width, height] of [

@@ -1,7 +1,7 @@
 import {cardPreset,designValues,homeBox,placeHome,templates,linksEnergy} from "./dashboard-card-presets.js";
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {infoPins,pinInView,historyCurve,infoPosition,refreshInfoHistory} from "./dashboard-info.js";
+import {infoPins,rowEffect,pinInView,historyCurve,infoPosition,refreshInfoHistory} from "./dashboard-info.js";
 import {tileBox,screenPin,sensorValue,iconChoices} from "./dashboard-info-tools.js";
 import {infoGrid,moveInfoTile} from "./dashboard-info-layout.js";
 import {infoAnchor,roofPickMeshes} from "./dashboard-info-anchor.js";
@@ -125,4 +125,21 @@ test("empty Home toggles can bind only to supported device types",()=>{
   assert.equal(home.rows[0].action,"toggle");assert.equal(home.scene,undefined);
   home.rows[0].entity="sensor.power";
   assert.equal(infoPins({homeCards:[home]},true)[0].rows[0].action,"more-info");
+});
+
+test("card effects follow a sensor threshold or a switch and ignore missing readings",()=>{
+  const row={entity:"sensor.pv",effect:"pulse",when:"above",threshold:.1};
+  const apply=(state,patch={})=>rowEffect({...row,...patch},{"sensor.pv":{state},"light.outside":{state:"on"}});
+  assert.equal(apply("0.16"),"pulse");
+  for(const bad of ["0.1","0","unavailable","unknown",null,"","Infinity"])assert.equal(apply(bad),"");
+  assert.equal(apply("0.09",{when:"below"}),"pulse");
+  assert.equal(apply("0",{source:"light.outside",when:"on",effect:"glow"}),"glow");
+  assert.equal(apply("0.16",{effect:"none"}),"");
+});
+test("old building links move into Home and existing solar cards keep their custom sizes",()=>{
+  const [solar]=infoPins({infoPins:[{id:"old",arrow:"heat",tap:"building",icon:"mdi:solar-power",height:188}]});
+  assert.equal(solar.solar,true);
+  assert.equal(solar.tap,"home");
+  assert.equal(solar.arrow,"heat");
+  assert.equal(solar.height,188);
 });

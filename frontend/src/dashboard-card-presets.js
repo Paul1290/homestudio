@@ -1,5 +1,5 @@
 // Templates provide visual defaults only. A device is never bound by guesswork.
-export const destinations={none:"Keine Aktion",details:"Details & Verlauf",energy:"Energie",heat:"Wärme",building:"Gebäude",home:"Home"};
+export const destinations={none:"Keine Aktion",details:"Details & Verlauf",energy:"Energie",heat:"Wärme",home:"Home"};
 export const designs={
   glass:{label:"Glas",background:"#383532",foreground:"#f7fafc",accent:"#ffda8b",opacity:64},
   ink:{label:"Nacht",background:"#101b2a",foreground:"#f1f6fc",accent:"#8dcaff",opacity:95},
@@ -21,7 +21,7 @@ export function cardPreset(id,uid){
   const base={kind:"card",title:templates[id],width:220,tap:"details",arrow:"none",stem:false};
   if(id==="pv")return {...base,...designValues("glass"),title:"PV",kind:"pin",width:152,height:60,
     arrow:"energy",rows:[sensor("","")]};
-  if(id==="solar")return {...base,...designValues("tide"),icon:"mdi:solar-power",arrow:"heat",stem:true,
+  if(id==="solar")return {...base,...designValues("tide"),width:210,height:142,solar:true,icon:"mdi:solar-power",arrow:"heat",stem:true,
     rows:[sensor("Kollektor","thermometer","chart"),sensor("Speicher","water-boiler")]};
   if(id==="battery")return {...base,...designValues("ink"),arrow:"energy",rows:[sensor("Ladestand","battery","chart")]};
   if(id==="climate")return {...base,...designValues("paper"),columns:2,

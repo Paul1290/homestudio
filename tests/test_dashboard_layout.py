@@ -308,6 +308,8 @@ def test_info_card_grid_anchoring_and_transparency():
             }
         ],
     }
+    card.update(solar=True, collector="house:panel")
+    card["rows"][0].update(effect="pulse", source="sensor.pv", part="icon", when="above", threshold=0.25)
     value["pages"][0]["chrome"] = {"infoPins": [card], "roofTransparency": 40, "wallTransparency": 65}
     assert validate_layout(value) == value
     for field, invalid in (("height", 601), ("layout", "floating"), ("tap", "toggle")):
@@ -316,6 +318,10 @@ def test_info_card_grid_anchoring_and_transparency():
         with pytest.raises(vol.Invalid):
             validate_layout(bad)
     for field, invalid in (
+        ("effect", "invalid"),
+        ("when", "arbitrary"),
+        ("source", "bad id"),
+        ("threshold", float("inf")),
         ("slot", 36),
         ("span", 4),
         ("iconPosition", "invalid"),

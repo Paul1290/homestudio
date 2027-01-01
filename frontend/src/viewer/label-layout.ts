@@ -5,7 +5,7 @@ export interface SceneLabel<T> {
   kind:"room"|"device"|"alert"|"person"; priority:number;
 }
 export function sceneLabelBudget(radius:number) {
-  return radius>36?{room:7,device:2,total:10}:radius>23?{room:11,device:4,total:16}:radius>13?{room:16,device:8,total:24}:{room:40,device:28,total:60};
+  return radius>42?{room:7,device:2,total:10}:radius>29?{room:11,device:5,total:17}:radius>16?{room:16,device:10,total:26}:{room:40,device:28,total:60};
 }
 export function selectSceneLabels<T>(labels:readonly SceneLabel<T>[],width:number,height:number,radius:number): Set<T> {
   const budget=sceneLabelBudget(radius);

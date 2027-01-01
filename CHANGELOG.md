@@ -1,5 +1,13 @@
 # Changelog
 
+## HomeStudio 0.3.54
+
+- Home zeigt oben kleine Gebäudekacheln. Nach der Auswahl stehen dort das Gebäude und seine Etagen. Für kleine Schaltflächen gibt es „Nur Symbol“.
+- Die Wettervorhersage öffnet sich über den Pfeil neben der Uhr. Ein Tipp auf einen Tag zeigt die Tageswerte und die verfügbaren Stundenwerte.
+- Symbole und Texte auf Karten können abhängig vom Sensorwert oder Schaltzustand leuchten oder pulsieren. Solarthermie-Karten sind kompakter und in der Höhe anpassbar.
+- Ein Tipp auf den Kollektor oder den Wärme-Pfeil seiner Karte hält das Dach sichtbar und öffnet die Details. Die Kamera zeigt mehr Umgebung und blickt flacher auf das Objekt.
+- Thermostate bleiben beim Herauszoomen länger sichtbar. Die Wandeinstellungen im Raumeditor lassen sich wieder einklappen. Für den Garten gibt es Säulenzypresse und Schirmpinie.
+
 ## HomeStudio 0.3.53
 
 - Der Reiter Home ersetzt die Geräteliste. Geräte bleiben über die Suche erreichbar. Frei platzierbare Home-Karten steuern etwa die Außenbeleuchtung.

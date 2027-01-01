@@ -70,6 +70,7 @@ for(const [name,js] of [["main",main],["editor",editor],["card editor",cardEdito
   assert.ok(js.includes("studio_arch")&&js.includes("studio_dusk"),name);
   if(name!=="viewer")assert.doesNotMatch(js,/NeonPlan/,name+" contains old branding");
 }
+assert.match(editor,/<details class="hs3d-edge-box">\s*<summary>[^<]*wall_settings/,"wall controls are collapsible in the shipped editor");
 for(const js of [editor,cardEditor])assert.ok(js.includes("globalThis.__homeStudioI18n"));
 for(const name of ["homestudio-editor.js","homestudio-card-editor.js","homestudio-timetravel.js","homestudio-fun.js","homestudio-voice.js","homestudio-locate.js"])assert.ok(main.includes(name+"?v="+hash(name)),name);
 for(const name of ["homestudio-card-editor.js","homestudio-locate.js","homestudio-osm.js"])assert.ok(editor.includes(name+"?v="+hash(name)),name);

@@ -28,10 +28,12 @@ export function infoPins(chrome,home=false){
     visibility:Object.prototype.hasOwnProperty.call(visibility,p.visibility)?p.visibility:"overview",
     distance:clamp(p.distance,0,200,45)}),
     kind:p.kind==="pin"?"pin":"card",design:known(themes,p.design)?p.design:"classic",
-    arrow:known(destinations,p.arrow)?p.arrow:"same",
+    solar:p.solar??(p.icon==="mdi:solar-power"&&(p.arrow==="heat"||p.tap==="heat")),
+    collector:typeof p.collector==="string"?p.collector.slice(0,200):"",
+    arrow:p.arrow==="building"?"home":known(destinations,p.arrow)?p.arrow:"same",
     width:clamp(p.width,120,420,210),opacity:clamp(p.opacity,15,100,88),
     layout:p.layout==="free"?"free":"grid",height:clamp(p.height,0,600,0),
-    tap:known(destinations,p.tap)?p.tap:p.kind==="pin"?"details":"none",
+    tap:p.tap==="building"?"home":known(destinations,p.tap)?p.tap:p.kind==="pin"?"details":"none",
     size:clamp(p.size,80,140,100),columns:clamp(Math.round(p.columns),1,3,1),
     background:color(p.background,"#172731"),accent:color(p.accent,"#a7e8db"),foreground:color(p.foreground,"#edf5f7"),
     iconPosition:p.iconPosition==="top"?"top":"left",
@@ -39,12 +41,25 @@ export function infoPins(chrome,home=false){
       id:r.id,type:Object.prototype.hasOwnProperty.call(rowTypes,r.type)?r.type:"value",entity:idRE.test(r.entity)?r.entity:"",
       label:String(r.label??"").slice(0,120),icon:iconRE.test(r.icon)?r.icon:"",
       ...(r.box&&["x","y","w","h"].every(k=>Number.isFinite(r.box[k]))?{box:tileBox(r.box)}:{}),
+      iconOnly:r.iconOnly===true&&r.type==="button",
+      effect:["glow","pulse"].includes(r.effect)?r.effect:"none",
+      part:["icon","text"].includes(r.part)?r.part:"both",
+      when:["below","on","always"].includes(r.when)?r.when:"above",
+      threshold:clamp(r.threshold,-1e9,1e9,0),source:idRE.test(r.source)?r.source:"",
       action:actionOf(r.action,r.entity??""),
       ...(Number.isInteger(r.slot)?{slot:clamp(r.slot,0,INFO_SLOTS-1,0)}:{}),
       ...(Number.isInteger(r.span)?{span:clamp(r.span,1,3,1)}:{}),
       iconPosition:["left","top","none"].includes(r.iconPosition)?r.iconPosition:"inherit",
     })),
   }));
+}
+export function rowEffect(row,states){
+  if(!row.effect||row.effect==="none")return "";
+  if(row.when==="always")return row.effect;
+  const raw=states?.[row.source||row.entity]?.state;
+  if(row.when==="on")return raw==="on"?row.effect:"";
+  if(raw==null||!String(raw).trim()||!Number.isFinite(Number(raw)))return "";
+  return (row.when==="below"?Number(raw)<row.threshold:Number(raw)>row.threshold)?row.effect:"";
 }
 export function pinInView(pin,{scene,building,floor,group,heat}){
   if(pin.scene!==scene||pin.distance===0)return false;
@@ -86,6 +101,7 @@ export function renderInfoSettings(html,nothing,host,page){
   const picker=(pin,row,updateRow)=>html`<label>Entität<input list="hs-info-entities" .value=${row.entity} placeholder=${row.type==="button"?"Gerät oder Szene suchen":"Sensor suchen"} @change=${e=>{const v=e.target.value.trim();if(!v||idRE.test(v))updateRow({entity:v,action:actionOf(row.action,v)});else e.target.value=row.entity;}}></label>`;
   const pin=pins.find(p=>p.id===host._infoSelected)??pins[0];
   const frame=pin?.frame;
+  const collectors=over()?.targets?.filter(i=>i.collector)??[];
   const resizeFrame=patch=>set(placeHome(pins,pin.id,{...frame,...patch}));
   const check=(label,active,fn)=>html`<label class="check"><input type="checkbox" .checked=${active} @change=${e=>fn(e.target.checked)}>${label}</label>`;
   const tab=host._infoTab??"content";
@@ -111,7 +127,7 @@ export function renderInfoSettings(html,nothing,host,page){
     host._editingHome=isHome;host._infoRow="";host._infoSelected="";
     host._infoPlacement=null;host._cardTemplate=null;
     const ov=over();
-    ov?.selectGroup(isHome?"home":"building");
+    ov?.selectGroup("home");
     if(isHome&&ov?.renderRoot.querySelector(".mobileSearch")?.offsetWidth)ov.drawer=true;
     else if(ov)ov.drawer=false;
     ov?.requestUpdate();pickTab("content");
@@ -122,7 +138,7 @@ export function renderInfoSettings(html,nothing,host,page){
     const preset=cardPreset(template,uid);
     if(home){
       const y=Math.max(0,...pins.map(p=>p.frame.y+p.frame.h+8));
-      const h=({solar:214,climate:124,power:156,battery:156,pv:68})[template]??92;
+      const h=({solar:148,climate:124,power:156,battery:156,pv:68})[template]??92;
       preset.frame={x:0,y:Math.min(y,36000),w:100,h};
     }
     const p=infoPins({[key]:[{id:uid(),visibility:pos.floor?"floor":"overview",...pos,...preset}]},home)[0];
@@ -179,6 +195,18 @@ export function renderInfoSettings(html,nothing,host,page){
             ${row.type==="icon"?text("Beschriftung",row.label,label=>change({label})):picker(pin,row,change)}
             ${sensor?check("24-Stunden-Graph",row.type==="chart",v=>setGraph(row,v)):nothing}
             ${row.type==="button"?select("Aktion",{"more-info":"Details öffnen",...(!row.entity||toggleRE.test(row.entity)?{toggle:"Ein / Aus"}:{}),...(!row.entity||row.entity.startsWith("scene.")?{scene:"Szene starten"}:{})},row.action,action=>change({action})):nothing}
+            ${row.type==="button"?check("Nur Symbol",row.iconOnly,iconOnly=>change({iconOnly})):nothing}
+            <details><summary>Effekt${row.effect==="none"?"":row.effect==="pulse"?" · Pulsieren":" · Leuchten"}</summary>
+              ${select("Animation",{none:"Aus",glow:"Leuchten",pulse:"Pulsieren"},row.effect,effect=>change({effect}))}
+              ${row.effect!=="none"?html`
+                ${!row.iconOnly?select("Auf",{both:"Symbol und Text",icon:"Symbol",text:"Text"},row.part,part=>change({part})):nothing}
+                ${select("Aktiv bei",{above:"Wert über",below:"Wert unter",on:"Eingeschaltet",always:"Immer"},row.when,when=>change({when}))}
+                ${row.when!=="always"?html`<label>Auslöser<input list="hs-effect-sources" .value=${row.source} placeholder=${row.entity||"Sensor wählen"} @change=${e=>{
+                  const source=e.target.value.trim();if(!source||idRE.test(source))change({source});else e.target.value=row.source;
+                }}></label>${row===selected?html`<datalist id="hs-effect-sources">${Object.keys(host.hass?.states??{}).map(id=>html`<option value=${id}></option>`)}</datalist>`:nothing}`:nothing}
+                ${["above","below"].includes(row.when)?num("Schwelle",row.threshold,-1e9,1e9,"any",threshold=>change({threshold})):nothing}
+              `:nothing}
+            </details>
             <details><summary>Element anpassen</summary>
               ${select("Typ",rowTypes,row.type,type=>change({type}))}
               ${row.type==="icon"?nothing:text("Beschriftung",row.label,label=>change({label}))}
@@ -198,6 +226,7 @@ export function renderInfoSettings(html,nothing,host,page){
         <details><summary>Antippen · Karte und Pfeil</summary>
           ${hasButton?html`<small>Die Schaltfläche führt die gewählte Aktion aus.</small>`:select("Klick auf Karte",destinations,pin.tap,tap=>setPin({tap}))}
           ${select("Pfeil",{...destinations,none:"Ausblenden",same:"Wie Karte"},pin.arrow,arrow=>setPin({arrow}))}
+          ${(pin.tap==="heat"||pin.arrow==="heat")&&collectors.length?select("Solarthermie",{"": "Automatisch",...Object.fromEntries(collectors.map(i=>[i.collector,i.planName+" · "+i.name]))},pin.collector,collector=>setPin({collector})):nothing}
         </details>
       </div>
       <div class="info-form" ?hidden=${tab!=="design"}>
@@ -257,7 +286,7 @@ export function renderInfoCard(html,nothing,pin,{hass,history,preview=false,sele
   };
   return html`<article class="info-card ${preview?"info-preview-card":home?"home-card":"info-pin"} ${pin.kind==="pin"?"compact":"card"}" data-info-id=${pin.id} ?hidden=${!preview&&!home}
     data-design=${pin.design} ?data-stem=${pin.stem} ?data-arrow=${showArrow} ?data-device=${device}
-    ?data-simple=${simple} ?data-free=${free} ?data-tap=${actionable} @click=${activate} @keydown=${activate}
+    ?data-solar=${pin.solar&&!free&&!simple} ?data-simple=${simple} ?data-free=${free} ?data-tap=${actionable} @click=${activate} @keydown=${activate}
     tabindex=${actionable&&!preview&&open?"0":nothing} role=${actionable&&!preview&&open?"group":nothing}
     aria-label=${pin.title+(actionable?" · "+destinations[pin.tap]:"")}
     style=${`--info-bg:${pin.background}${Math.round(pin.opacity*255/100).toString(16).padStart(2,"0")};--info-accent:${pin.accent};--info-fg:${pin.foreground};--info-width:${home?"calc(var(--board-width,240px) * "+pin.frame.w/100+")":pin.width+"px"};--info-size:${14*pin.size/100}px;--info-cols:${simple||free?1:cols};--info-height:${height?height+"px":"auto"}`}>
@@ -268,13 +297,14 @@ export function renderInfoCard(html,nothing,pin,{hass,history,preview=false,sele
       const state=hass?.states?.[row.entity],label=(simple?pin.title:"")||row.label||state?.attributes?.friendly_name||row.entity||(row.type==="icon"?"":"Entität wählen");
       const toggle=row.type==="button"&&row.action==="toggle";
       const value=toggle?({on:"Ein",off:"Aus"}[state?.state]??"—"):row.type==="button"&&row.action==="scene"?"Starten":sensorValue(state,hass?.locale?.language);
-      const iconPos=row.iconPosition==="inherit"?pin.iconPosition:row.iconPosition;
+      const iconPos=row.iconOnly?"only":row.iconPosition==="inherit"?pin.iconPosition:row.iconPosition;
       const curve=row.type==="chart"?historyCurve(history?.[row.entity]):"";
-      const content=html`${iconPos!=="none"?ico(row.icon||(simple?pin.icon:"")):nothing}
+      const effect=rowEffect(row,hass?.states),part=row.iconOnly?"icon":row.part;
+      const content=row.iconOnly?ico(row.icon||pin.icon||"mdi:power"):html`${iconPos!=="none"?ico(row.icon||(simple?pin.icon:"")):nothing}
         ${row.type==="icon"?label?html`<span><small title=${label}>${label}</small></span>`:nothing:html`<span><small title=${label}>${label}${simple&&!device&&!label.endsWith(":")?":":""}</small><b title=${value}>${value}</b></span>`}
         ${row.type==="chart"?curve?html`<svg viewBox="0 0 120 34" aria-label="24-Stunden-Verlauf"><polyline points=${curve} fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`:html`<small>Keine Verlaufsdaten</small>`:nothing}`;
-      if(!preview&&row.type==="button")return html`<button class="info-cell" style=${style} data-icon-pos=${iconPos} ?disabled=${disabled||!row.entity||toggle&&!["on","off"].includes(state?.state)} aria-pressed=${toggle?String(state?.state==="on"):nothing} aria-label=${label} @click=${e=>{e.stopPropagation();action?.(row);}}>${content}</button>`;
-      return html`<div class="info-cell ${row.type}" style=${style} data-icon-pos=${iconPos} data-row-id=${row.id}
+      if(!preview&&row.type==="button")return html`<button class="info-cell" title=${label+" · "+value} data-effect=${effect} data-part=${part} style=${style} data-icon-pos=${iconPos} ?disabled=${disabled||!row.entity||toggle&&!["on","off"].includes(state?.state)} aria-pressed=${toggle?String(state?.state==="on"):nothing} aria-label=${label} @click=${e=>{e.stopPropagation();action?.(row);}}>${content}</button>`;
+      return html`<div class="info-cell ${row.type}" data-effect=${effect} data-part=${part} title=${row.iconOnly?label:nothing} style=${style} data-icon-pos=${iconPos} data-row-id=${row.id}
         ?data-selected=${preview&&selected===row.id&&!simple} draggable=${preview&&!free&&!simple?"true":"false"}
         role=${preview?"button":"presentation"} tabindex=${preview?"0":"-1"} @click=${()=>preview&&selectRow?.(row)}
         @keydown=${e=>{if(preview&&(e.key==="Enter"||e.key===" ")){e.preventDefault();selectRow?.(row);}}}
