@@ -54,5 +54,23 @@ export function infoCardStyles(css){
     .info-card [draggable="true"]{cursor:grab}
     .info-card .info-empty{border:1px dashed #ffffff25;border-radius:8px;min-height:32px;background:transparent;cursor:pointer;padding:3px;color:#ccd7e1}
     .info-card .info-empty:hover{border-color:var(--info-accent)}
+    .info-card{position:relative;display:flex;flex-direction:column;height:var(--info-height);min-height:46px;max-height:100%}
+    .info-card .info-title{flex-shrink:0}
+    .info-card .info-content{min-height:0;overflow:auto;scrollbar-width:thin;flex:1 1 auto}
+    .info-card[data-tap]{padding-right:29px}
+    .info-pin[data-tap]{cursor:pointer}
+    .info-pin[data-tap]:focus-visible{outline:2px solid var(--info-accent)}
+    .info-card .info-chevron{position:absolute;right:15px;top:50%;width:8px;height:8px;transform:translateY(-50%) rotate(45deg);border:solid currentColor;border-width:2px 2px 0 0;opacity:.72;pointer-events:none}
+    .info-card[data-simple]{border-radius:22px;padding:8px 14px;background:linear-gradient(120deg,#ffffff15,#ffffff05),var(--info-bg);border:1px solid #ffffff36;box-shadow:0 4px 12px #0003,inset 0 1px 0 #ffffff19;backdrop-filter:blur(15px) saturate(112%)}
+    .info-card[data-simple][data-tap]{padding-right:30px}
+    .info-card[data-simple] .info-cell{border:0;padding:0;background:none}
+    .info-card[data-simple] .info-cell span{gap:0}
+    .info-card[data-simple] .info-cell small{font-size:1em;line-height:1.2;font-weight:550;opacity:.84}
+    .info-card[data-simple] .info-cell b{font-size:1.48em;line-height:1.14;font-weight:730;letter-spacing:-.025em}
+    .info-card[data-free] .info-content{display:block;position:relative;overflow:hidden}
+    .info-card[data-free] .info-cell{position:absolute;min-height:0}
+    .info-preview-card[data-free] .info-cell{touch-action:none;cursor:move;user-select:none}
+    .info-preview-card[data-free] .info-cell[data-selected]{z-index:1}
+    .info-handle{position:absolute;bottom:0;right:0;width:18px;height:18px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 55%,var(--info-accent) 56% 66%,transparent 67% 72%,var(--info-accent) 73%)}
   `;
 }

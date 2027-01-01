@@ -26,7 +26,18 @@ const viewerConfig = { ...common, entryPoints: ["src/viewer/viewer3d.ts"], outfi
 const thermalConfig = { ...common, entryPoints: ["src/viewer/thermal-entry.js"], outfile: `${out}/homestudio-thermal.js` };
 const floorHeatingConfig = {...common,entryPoints:["src/floor-heating.ts"],outfile:`${out}/homestudio-floor-heating.js`};
 const heatEditorConfig = { ...common, entryPoints: ["src/site-thermal-editor.js"], outfile: `${out}/homestudio-heat-editor.js` };
-const dashboardConfig = { ...common, entryPoints: ["src/dashboard-entry.js"], outfile: `${out}/homestudio-dashboard.js` };
+// esbuild preserves indentation in Lit's tagged template strings. Trim only
+// the static overview stylesheet, leaving HTML and dynamic CSS untouched.
+const trimOverviewStyles = {
+  name: "trim-overview-styles",
+  setup(b) {
+    b.onLoad({ filter: /[/\\]dashboard-overview\.js$/ }, ({path}) => ({
+      contents: readFileSync(path,"utf8").replace(/\bcss`[^`$]*`/g, css => css.replace(/\n +/g,"\n")),
+      loader: "js",
+    }));
+  },
+};
+const dashboardConfig = { ...common, plugins: watch ? [] : [trimOverviewStyles], entryPoints: ["src/dashboard-entry.js"], outfile: `${out}/homestudio-dashboard.js` };
 const walkConfig = { ...common, entryPoints: ["src/viewer/walk.ts"], outfile: `${out}/homestudio-walk.js` };
 // the card's visual editor only loads in the dashboard's card dialog
 // the language files (lang/*.json) are fetched with a hash of their content, so a new text is never stale

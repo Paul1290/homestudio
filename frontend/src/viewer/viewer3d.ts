@@ -3183,7 +3183,7 @@ export class FloorplanViewer {
       // the walls sit a hair behind their glowing edges in depth: lines lying on a wall's top or face no longer
       // flicker in and out at corners and joints as the view turns (#417)
       wall: Object.assign(themed(makeFoldable(new MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), mask, "solid"), this.themeUniform), { defines: { FP3D_WALL: "" } }),
-      glassWall: makeFoldable(new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), mask, "glass"),
+      glassWall: Object.assign(themed(makeFoldable(new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), mask, "glass"), this.themeUniform), { defines: { FP3D_WALL: "" } }),
       // result = floor colour * vertex colour (white leaves the floor untouched)
       shadow: new MeshBasicMaterial({
         vertexColors: true,
@@ -3703,7 +3703,7 @@ export class FloorplanViewer {
     const before = roof.group.visible;
     const previousOpacity = this.roofO;
     this.roofO = ROOF_OPACITY * (focus || !house ? 0 : roofStep(this.roofShown(), target, dt, options));
-    if (this.anchors?.length && this.roofO !== previousOpacity) this.labelsDirty = true;
+    if ((this.anchors?.length || this.studioProject) && this.roofO !== previousOpacity) this.labelsDirty = true;
     const opacity = this.roofShown() * (this.adaptiveLabels ? this.studioRoofOpacity : ROOF_OPACITY);
     roof.group.visible = this.roofO > 0.02 && opacity > 0.001;
     roof.wins.visible = !hidden;
