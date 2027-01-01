@@ -3048,6 +3048,12 @@ export class FloorplanViewer {
       const [y0, kind] = d.lamp ? kinds[d.lamp] : [d.y, "omni" as LightKind];
       const y = d.lightY ?? y0;
       const color = glow.color;
+      if(d.lamp==="wall"&&d.variant==="updown"){
+        const a=(d.rotation??0)*DEG, offset=(d.size?.[1]??.13)/2+.08;
+        const x=d.x-Math.sin(a)*offset,z=d.z+Math.cos(a)*offset;
+        out.push({x,y:base+h*.5,z,color,level:glow.level,kind:"updown",room:zoneOf(fv.lightZones,roomIndexAt(fv.floor,x,z))});
+        continue;
+      }
       if (d.lamp === "strip") {
         // a strip lights along its length: three sources spread over it; standing upright they climb,
         // and a strip turned on its side (or standing) lights all around rather than up or down
@@ -3206,7 +3212,6 @@ export class FloorplanViewer {
           polygonOffsetFactor: -3,
         }),
         mask,
-        "solid",
       ),
       frames: themed(makeFoldable(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }), mask), this.themeUniform),
       glass: makeFoldable(
@@ -3286,7 +3291,7 @@ export class FloorplanViewer {
           }
         : undefined;
       const geo = this.dual(() => buildFloorGeometry(withVehicles(floor, this.parked), b.settings.wall_exterior, b.settings.wall_interior, stairHoleParts(b.floors, floor), garden, roofUnder, floor.id === groundId ? around : null, roofRise));
-      const mask: FoldMasks = { standing: { value: 0xffff }, glass: { value: 0 } };
+      const mask: FoldMasks = { standing: { value: 0xffff }, glass: { value: 0 }, glassAlpha:{value:.2} };
       const materials = this.makeMaterials(mask);
       const group = new Group();
       const floorMesh = new Mesh(geo.floor, materials.floor);
@@ -3295,7 +3300,7 @@ export class FloorplanViewer {
       const pattern = new Mesh(geo.floor, materials.pattern);
       pattern.renderOrder = 2;
       const glowMesh = new Mesh(new Geometry(), materials.glow);
-      glowMesh.renderOrder = 3;
+      glowMesh.renderOrder = 7;
       glowMesh.visible = false;
       const framesMesh = new Mesh(new Geometry(), materials.frames);
       const blindsMesh = new Mesh(new Geometry(), materials.blinds);
@@ -6502,11 +6507,12 @@ export class FloorplanViewer {
       const cut = this.wallMode === "cut";
       let glass = 0;
       fv.geo.buckets.forEach((normal, b) => {
-        const facing = normal ? (normal[0] * dx) / l + (normal[1] * dz) / l >= 0.25 : inRoom;
+        const facing = normal ? this.adaptiveLabels || (normal[0] * dx) / l + (normal[1] * dz) / l >= 0.25 : inRoom;
         if (!cut && facing) glass |= 1 << b;
       });
       fv.mask.standing.value = cut ? 0 : 0xffff;
       fv.mask.glass.value = glass;
+      if(fv.mask.glassAlpha)fv.mask.glassAlpha.value=this.adaptiveLabels?.45:.2;
     }
   }
 

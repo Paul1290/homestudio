@@ -223,8 +223,45 @@ _DOCK_BUTTON = vol.Schema(
         vol.Optional("showLabel"): bool,
     }
 )
+_INFO_ENTITY = vol.Any("", vol.All(str, vol.Length(max=255), vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+\Z")))
+_INFO_ICON = vol.Any("", vol.All(str, vol.Match(r"^mdi:[a-z0-9-]{1,80}\Z")))
+_INFO_ROW = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Required("type"): vol.In(["value", "button", "chart"]),
+        vol.Required("entity"): _INFO_ENTITY,
+        vol.Optional("label"): _TITLE,
+        vol.Optional("icon"): _INFO_ICON,
+        vol.Optional("action"): vol.In(["more-info", "toggle", "scene"]),
+    }
+)
+_INFO_PIN = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Required("title"): _TITLE,
+        vol.Optional("icon"): _INFO_ICON,
+        vol.Required("scene"): _ID,
+        vol.Optional("building"): vol.Any("", _ID),
+        vol.Optional("floor"): vol.All(str, vol.Length(max=160)),
+        **{vol.Required(axis): _finite_range(-100000, 100000) for axis in ("x", "y", "z")},
+        vol.Required("kind"): vol.In(["pin", "card"]),
+        vol.Required("visibility"): vol.In(["all", "overview", "floor", "heat", "normal"]),
+        vol.Required("distance"): _finite_range(0, 200),
+        vol.Optional("width"): _finite_range(120, 340),
+        vol.Optional("opacity"): _finite_range(15, 100),
+        vol.Optional("size"): _finite_range(80, 140),
+        vol.Optional("columns"): vol.In([1, 2, 3]),
+        vol.Optional("background"): _COLOR,
+        vol.Optional("foreground"): _COLOR,
+        vol.Optional("accent"): _COLOR,
+        vol.Optional("iconPosition"): vol.In(["left", "top"]),
+        vol.Optional("occlusion"): bool,
+        vol.Required("rows"): vol.All([_INFO_ROW], vol.Length(max=12)),
+    }
+)
 _CHROME = vol.Schema(
     {
+        vol.Optional("infoPins"): vol.All([_INFO_PIN], vol.Length(max=24)),
         vol.Optional("pathOpacity"): _NUMBER,
         vol.Optional("floorPinDistance"): _finite_range(2, 120),
         vol.Optional("sidebarMode"): vol.In(["context", "overview"]),
@@ -304,6 +341,15 @@ def validate_layout(value):
     for page in d["pages"]:
         if len({w["id"] for w in page["widgets"]}) != len(page["widgets"]):
             raise vol.Invalid("Duplicate widget ID")
+        pins = page.get("chrome", {}).get("infoPins", [])
+        if len({pin["id"] for pin in pins}) != len(pins):
+            raise vol.Invalid("Duplicate info pin ID")
+        for pin in pins:
+            if len({row["id"] for row in pin["rows"]}) != len(pin["rows"]):
+                raise vol.Invalid("Duplicate info row ID")
+            for row in pin["rows"]:
+                if row["type"] == "button" and row["entity"]:
+                    _ACTION({"kind": row.get("action", "more-info"), "entityId": row["entity"]})
         for widget in page["widgets"]:
             if widget.get("targetPageId") and widget["targetPageId"] not in ids:
                 raise vol.Invalid("Missing navigation target")

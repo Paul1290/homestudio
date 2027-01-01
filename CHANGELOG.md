@@ -1,5 +1,11 @@
 # Changelog
 
+## HomeStudio 0.3.50
+
+- Up-&-Down-Außenleuchten strahlen auf die Fassade nach oben und unten. Außenwände bleiben im Dashboard in der automatischen Ansicht gleichmäßig halbtransparent; Beleuchtung ist auch auf Glaswänden sichtbar.
+- Zwei neue skalierbare Gartenmodelle: großer Laubbaum und Nadelbaum.
+- Frei platzierbare 3D-Pins und Infokarten im Dashboard-Editor: Sensorwerte, lokale Schaltflächen, Szenen, Entitätsdetails und 24-Stunden-Verläufe. Position, Sichtweite, Ansichtsfilter, Farben, Transparenz, Schriftgröße, Raster und Inhalte konfigurierbar.
+
 ## HomeStudio 0.3.49
 
 - Raumwahl im Dashboard richtet die Kamera auf den Raum, ohne den Rest der Etage wegzuzoomen.

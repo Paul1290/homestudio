@@ -65,6 +65,7 @@ try {
       },
       callService:async (...args)=>window.serviceCalls.push(args),
       callWS: async m => {
+        if (m.type==="history/history_during_period")return {"sensor.test_temp":[{s:"19",lu:100},{s:"20",lu:200},{s:"21",lu:300}]};
         if (m.type==="homestudio/dashboard/get") return {layout:structuredClone(savedLayout),revision};
         if (m.type==="homestudio/dashboard/save"){
           if (revision!==m.base_revision) throw Error("Revision mismatch");
@@ -266,7 +267,43 @@ try {
   await change('select[aria-label="Vorschauformat"]',"phone"); await settled();
   assert.deepEqual((await geometry()).slice(0,2),[390,844]);
   await change('select[aria-label="Vorschauformat"]',"tablet"); await settled();
+  await click("header button","Bearbeiten");await settled();
+  // Create, place and configure a world-space information card using real editor controls.
+  await click('[data-settings-category="info"]');await settled();
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector('[data-info-add]')?.disabled===false);
+  await click('[data-info-add]');await settled();
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-placement"));
+  await page.evaluate(()=>{
+    const o=ed.shadowRoot.querySelector("homestudio-overview"),v=o.viewer,rect=v.renderer.domElement.getBoundingClientRect();
+    o.shadowRoot.querySelector(".info-placement").dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:rect.x+rect.width*.51,clientY:rect.y+rect.height*.51}));
+  });
+  await page.waitForFunction(()=>!ed._infoPlacement&&ed.page.chrome.infoPins?.length===1);
+  const pinInput=async(label,value)=>page.evaluate(([label,value])=>{
+    const p=ed.shadowRoot.querySelector("[data-info-config]"),field=[...p.querySelectorAll("label")].find(e=>e.textContent.trim().startsWith(label))?.querySelector("input,select");
+    if(!field)throw Error("Missing info field "+label);
+    if(field.type==="checkbox")field.checked=value;else field.value=String(value);
+    field.dispatchEvent(new Event("change",{bubbles:true}));
+  },[label,value]);
+  const rowInput=async(index,label,value)=>page.evaluate(([index,label,value])=>{
+    const row=ed.shadowRoot.querySelectorAll("[data-info-row]")[index],field=[...row.querySelectorAll("label")].find(e=>e.textContent.trim().startsWith(label))?.querySelector("input,select");
+    if(!field)throw Error("Missing row field "+label);
+    field.value=value;field.dispatchEvent(new Event("change",{bubbles:true}));
+  },[index,label,value]);
+  await pinInput("Titel","PV & Temperatur");await settled();
+  await pinInput("Sichtbar","all");await settled();
+  await pinInput("Maximaler Kameraabstand (m)",200);await settled();
+  await pinInput("Durch Gebäude verdecken lassen",false);await settled();
+  await change('select[aria-label="Inhalt hinzufügen"]',"value");await settled();
+  await rowInput(0,"Entität","sensor.test_temp");await settled();
+  await change('select[aria-label="Inhalt hinzufügen"]',"chart");await settled();
+  await rowInput(1,"Entität","sensor.test_temp");await settled();
+  await change('select[aria-label="Inhalt hinzufügen"]',"button");await settled();
+  await rowInput(2,"Entität","light.test_light");await settled();
+  await rowInput(2,"Aktion","toggle");await settled();
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-pin polyline"));
+  assert.ok(await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-cell:is(button)").disabled),"editor must not operate devices");
   await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty&&!ed._busy);
+  assert.ok(await page.evaluate(()=>savedLayout.pages[0].chrome.infoPins[0].title==="PV & Temperatur"&&savedLayout.pages[0].chrome.infoPins[0].rows.length===3));
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.showTitle), false);
   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(["pathOpacity","floorPinDistance","floorPinSize","floorPinOpacity","thermalBadgeDistance","thermalCardDistance","thermalPipeDistance","sidebarMode","showFloorPins"].map(k=>[k,savedLayout.pages[0].chrome[k]]))),{pathOpacity:40,floorPinDistance:35,floorPinSize:90,floorPinOpacity:60,thermalBadgeDistance:5,thermalCardDistance:12,thermalPipeDistance:7,sidebarMode:"overview",showFloorPins:false});
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "furniture").visible), false);
@@ -288,6 +325,17 @@ try {
   assert.deepEqual(await overview(), preferenceSnapshot, "saved header and dock after opening dashboard again");
   assert.deepEqual(await roofPrefs(), expectedRoof, "saved roof animation after opening dashboard again");
   await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview")?.viewer?.roofAnimation);
+  await page.waitForFunction(()=>{
+    const r=ed.shadowRoot.querySelector("homestudio-overview").shadowRoot;
+    return r.querySelector(".info-pin:not([hidden])")?.textContent.includes("21")&&r.querySelector(".info-pin polyline");
+  },{timeout:20000});
+  await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-cell:is(button)").click());
+  assert.deepEqual(await page.evaluate(()=>serviceCalls.at(-1)),["light","toggle",{entity_id:"light.test_light"}]);
+  assert.ok(await page.evaluate(()=>{
+    const v=ed.shadowRoot.querySelector("homestudio-overview").viewer;
+    return v.floors.every(f=>f.geo.buckets.every((n,i)=>!n||!!(f.mask.glass.value&(1<<i))))&&v.floors.every(f=>f.mask.glassAlpha.value===.45);
+  }),"exterior glass stays consistent in the live dashboard");
+
   assert.ok(await page.evaluate(()=>{
     const ov=ed.shadowRoot.querySelector("homestudio-overview");
     return ov.viewer.roofAnimation.roof_duration===750 && ov.viewer.roofAnimation.roof_fade_start===40 &&

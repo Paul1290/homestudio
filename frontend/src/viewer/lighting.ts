@@ -14,7 +14,7 @@ import { LOWER_OFFSET, triangulate } from "./geo.ts";
 import { clipConvex } from "../geometry/area.ts";
 
 /** How a lamp spreads its light. */
-export type LightKind = "omni" | "ceiling" | "spot" | "pendant" | "up" | "wall";
+export type LightKind = "omni" | "ceiling" | "spot" | "pendant" | "up" | "wall" | "updown";
 
 export interface LightSource {
   x: number;
@@ -365,6 +365,8 @@ function characteristic(kind: LightKind, dy: number): number {
       return 0.25 + 0.85 * down ** 2 + 0.2 * up;
     case "up":
       return 0.25 + 0.75 * up;
+    case "updown":
+      return 0.025 + 0.975 * Math.abs(dy) ** 3;
     case "wall":
       return 0.45 + 0.35 * Math.abs(dy);
     default:

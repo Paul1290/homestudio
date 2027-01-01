@@ -1,3 +1,4 @@
+import { infoPins, pinInView, infoPosition, editInfoPin, renderInfoCards, refreshInfoHistory } from "./dashboard-info.js";
 // Interactive house overview and embedded map, migrated from the shipped HomeStudio bundle.
 import { dashboardChrome } from "./dashboard-chrome.js";
 import { floorDistance, positionFloorLabels } from "./dashboard-labels.js";
@@ -436,6 +437,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       }
       this.positionBars();
       this.layoutPins();
+      void refreshInfoHistory(this,this.infoItems??[]);
     }
     grip(key) {
       return this.moving ? html`<button class="grip" aria-label="Leiste verschieben" data-grip=${key}
@@ -498,7 +500,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     // Read layout after a render or resize, never in the camera's animation loop.
     layoutPins() {
       const layer = this.renderRoot.querySelector(".pins");
-      if (!layer || !this.anchors?.length) {
+      if (!layer) {
         this.pinBounds = null;
         return;
       }
@@ -508,6 +510,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const buttons = Array.from(layer.children, button => ({button, width: button.offsetWidth, height: button.offsetHeight}));
       this.pinBounds = {
         width: layer.clientWidth, height: layer.clientHeight, buttons,
+        info: Array.from(this.renderRoot.querySelectorAll(".info-pin"),el=>({el,w:el.offsetWidth,h:el.offsetHeight})),
         top, bottom: top + rack.offsetHeight,
         dock: dock?.offsetWidth ? {
           left: dock.offsetLeft, right: dock.offsetLeft + dock.offsetWidth,
@@ -518,8 +521,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     }
     project = () => {
       const v=this.viewer;
-      if(!v||!this.pinBounds||!this.anchors?.length)return;
-      const {width,height,buttons,top,bottom,dock}=this.pinBounds;
+      if(!v||!this.pinBounds)return;
+      const {width,height,buttons,info,top,bottom,dock}=this.pinBounds;
       if(!width||!height)return;
       const vector=v.controls.view.target.clone(),cam=v.camera.position;
       const project=(x,y,z)=>{
@@ -588,7 +591,44 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           if(button.style.transform!==pos)button.style.transform=pos;
         }
       }
+      const scope={scene:this.widget.planId??"main",building:this.card?.hsPlan,floor:this.card?._floorId??this.card?._config?.floor,group:v.floorGroup,heat:v.thermalMode==="focus"};
+      for(const [i,box] of info.entries()){
+        const pin=this.infoItems?.[i],{el,w,h}=box;
+        let show=!!pin&&pinInView(pin,scope);
+        const fv=pin?.floor?v.floorMap.get(pin.floor):null;
+        if(pin?.floor&&(!fv||!fv.group.visible))show=false;
+        if(show){
+          const point=vector.set(pin.x,pin.y+(fv?.y??0),pin.z);
+          show=point.distanceTo(cam)<=pin.distance&&(!pin.occlusion||!v.buildingBlocked(point,roofMeshes));
+          const p=point.project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
+          show=show&&p.z>=-1&&p.z<=1&&x>=w/2&&x<=width-w/2&&y-h>=top&&y<=bottom&&
+            (!dock||x+w/2<dock.left||x-w/2>dock.right||y<dock.top||y-h>dock.bottom)&&
+            !placed.some(b=>Math.abs(x-b.x)<(w+b.w)/2+6&&y>b.y-b.h-6&&y-h<b.y+6);
+          if(show){el.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-100%)`;placed.push({x,y,w,h});}
+        }
+        el.hidden=!show;
+      }
     };
+    placeInfo(event) {
+      const host=this.hostPanel,id=host._infoPlacement,v=this.viewer;
+      if(!host.canEdit||!id||!v)return;
+      const rect=v.renderer.domElement.getBoundingClientRect();
+      const ray=v.rayAt(event.clientX-rect.left,event.clientY-rect.top);
+      const meshes=[...v.labelRoofMeshes(),...v.floors.filter(f=>f.group.visible&&f.to>.99).map(f=>f.floorMesh)];
+      const hit=ray.intersectObjects(meshes,false)[0];
+      let point=hit?.point;
+      if(!point){
+        const y=v.controls.view.target.y,d=ray.ray.direction;
+        const t=(y-ray.ray.origin.y)/d.y;
+        if(!Number.isFinite(t)||t<=0)return;
+        point=ray.ray.at(t,v.controls.view.target.clone());
+      }
+      const pos=infoPosition(this,point);
+      if(!pos)return;
+      editInfoPin(host,this.pageData,id,pos);
+      host._infoPlacement=null;
+      host.requestUpdate();this.requestUpdate();
+    }
     restoreRoof() {
       if (this.roofAuto !== false) return;
       this.roofAuto = true;
@@ -1098,6 +1138,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     render() {
       const ui = dashboardChrome(this.pageData.chrome, this.pageData.widgets);
       this.labelSettings=ui;
+      this.infoItems=infoPins(this.pageData.chrome);
       const active = this.effective,
         opts = active.view ?? {},
         item = this.selection;
@@ -1146,6 +1187,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
             <div class="pins">
               ${this.anchors.map((a) => html`<button data-kind=${a.kind} class=${a.focus ? "pin selected" : a.kind==="floor" ? "pin floor-pin" : "pin"} @click=${() => this.go(a)}>${icon(a.focus ? "mark" : a.kind==="floor" ? "floor" : "building")}<span>${a.name}</span></button>`)}
             </div>
+            <div class="info-layer">${renderInfoCards(html,nothing,this,this.infoItems)}</div>
+            ${this.hostPanel.canEdit&&this.infoItems.some(p=>p.id===this.hostPanel._infoPlacement)?html`<div class="info-placement" @click=${this.placeInfo}><span>Position für Infokarte wählen</span></div>`:nothing}
           </div>
           <div class="hud">
             ${this.header(ui)}
@@ -1599,6 +1642,30 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       }
       .camera span { max-width: 124px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       button:disabled { opacity: .48; cursor: not-allowed; }
+      .info-layer,.info-placement { position:absolute; inset:0; z-index:2; pointer-events:none; overflow:hidden; }
+      .info-placement { z-index:8; cursor:crosshair; pointer-events:auto; background:#1018200b; }
+      .info-placement span { position:absolute;top:18%;left:50%;transform:translateX(-50%);padding:9px 14px;border-radius:12px;background:var(--hs-chrome,#172731); }
+      .info-pin { position:absolute;top:0;left:0;pointer-events:auto;width:var(--info-width);max-width:65%;box-sizing:border-box;
+        border:1px solid #ffffff20;border:1px solid color-mix(in srgb,var(--info-accent) 32%,transparent);border-radius:14px;padding:11px;
+        background:var(--info-bg);color:var(--info-fg);font-size:var(--info-size);
+        box-shadow:0 6px 24px #0004;backdrop-filter:blur(10px); }
+      .info-pin.compact { display:flex;align-items:center;width:max-content;max-width:min(var(--info-width),70%);gap:10px;padding:8px 12px; }
+      .info-pin[hidden] { display:block!important;visibility:hidden;pointer-events:none; }
+      .info-pin.compact[hidden] { display:flex!important; }
+      .info-pin:after { content:"";position:absolute;left:50%;top:100%;height:12px;border-left:1px solid var(--info-accent); }
+      .info-title { display:flex;align-items:center;gap:7px;font-size:.84em;line-height:1.2;margin-bottom:7px;overflow-wrap:anywhere; }
+      .info-pin.compact .info-title { margin:0;white-space:normal; }
+      .info-pin ha-icon { color:var(--info-accent);--mdc-icon-size:18px;flex:none; }
+      .info-content { display:grid;grid-template-columns:repeat(var(--info-cols),minmax(0,1fr));gap:6px; }
+      .info-pin.compact .info-content { display:flex;flex-wrap:wrap; }
+      .info-cell { display:flex;align-items:center;gap:6px;position:relative;flex-wrap:wrap;min-width:0;padding:5px 7px;border-radius:8px;background:#ffffff0b;color:inherit;font:inherit;text-align:left; }
+      .info-cell span { display:grid;gap:3px;min-width:0;font-size:.72em;overflow-wrap:anywhere; }
+      .info-cell b { font-size:1.45em;line-height:1.15;font-weight:650; }
+      .info-cell.chart { grid-column:1/-1; }
+      .info-cell svg { width:100%;height:34px;color:var(--info-accent); }
+      .info-cell small { font-size:.7em; }
+      .info-cell:is(button) { border:1px solid #ffffff23;min-height:44px;cursor:pointer; }
+      .info-pin[data-icons="top"] .info-cell { align-items:flex-start;flex-direction:column; }
       .pins {
         position: absolute;
         inset: 0;

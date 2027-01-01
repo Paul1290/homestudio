@@ -511,7 +511,7 @@ class DashboardStudio extends ne {
     return e.kind === "sensor" ? f`<div class="widget-content">${e.icon ? f`<ha-icon icon=${e.icon}></ha-icon>` : y}${e.showTitle !== false ? f`<small>${r}</small>` : y}<div class="widget-value">${n} ${i}</div></div>` : f`<div class="widget-content">${e.showTitle !== false ? f`<small>${r}</small>` : y}<span class="widget-text">${e.text ?? ""}</span></div>`;
   }
   dashboardSettings(page,layout,building) {
-    const categories=[["general","Allgemein","cog-outline"],["navigation","Navigation","dock-left"],["header","Kopfbereich","page-layout-header"],["model","3D & Wärme","cube-outline"],["controls","Bedienung","gesture-tap-button"]];
+    const categories=[["general","Allgemein","cog-outline"],["navigation","Navigation","dock-left"],["header","Kopfbereich","page-layout-header"],["model","3D & Wärme","cube-outline"],["info","Infokarten","card-text-outline"],["controls","Bedienung","gesture-tap-button"]];
     const available=this.singleDashboard?categories:categories.slice(0,2);
     const category=available.some(([key])=>key===this._settingsCategory)?this._settingsCategory:"general";
     return f`<div class="settings-categories" role="group" aria-label="Dashboard-Einstellungen">

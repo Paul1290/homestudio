@@ -1,3 +1,4 @@
+import { renderInfoSettings } from "./dashboard-info.js";
 import { dashboardChrome, dockActions, dockButton, dockIcons, chromeRanges } from "./dashboard-chrome.js";
 
 export const roofPresets = {
@@ -73,6 +74,7 @@ export function dashboardPreferences(html, nothing, icon) {
       set({thermalCardDistance:value});
     };
     const sections={
+      info:()=>renderInfoSettings(html,nothing,host,page),
       navigation:()=>html`<details class="studio-section prefs" open><summary>Navigation & Seitenleiste</summary>
         ${select("sidebarMode","Ansicht",{context:"Kontext · Ebenen und Räume",overview:"Übersicht · Alle Gebäude sichtbar"})}
         ${range("sidebarWidth","Breite der Seitenleiste")}
