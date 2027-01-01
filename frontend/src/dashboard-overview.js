@@ -296,6 +296,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.pinBounds = null;
       this.modelKey = null;
       this.historyRequest = null;
+      this.homeStatus=null;
     }
     willUpdate(changed) {
       this.dataOnly=changed.has("hass")&&this.viewer&&this.pinBounds&&!this.hostPanel.editing&&
@@ -884,8 +885,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.popup = this.popup === kind ? "" : kind;
     }
     filters() {
-      const plan = this.card?.hsPlan;
-      const scope = this.targets.filter((a) => !plan || a.planId === plan);
       const words = clean(this.query).trim().split(/\s+/).filter(Boolean);
       if (words.length) {
         return this.targets
@@ -904,19 +903,18 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           })
           .sort((a, b) => Number(clean(b.name).startsWith(words[0])) - Number(clean(a.name).startsWith(words[0])));
       }
-      if (this.group === "home") return this.targets.filter((i) => i.kind === "building");
       if (this.group === "heat") return this.targets.filter(i=>i.kind==="heat" || i.kind==="device" && (
         i.heating || /^(climate|water_heater|valve)\./.test(i.entity) ||
         this.hass?.states?.[i.entity]?.attributes?.device_class==="temperature" ||
         /heiz|therm|boiler|warmwasser|wärme|pumpe|vorlauf|rücklauf|heating|heat_pump/i.test(i.entity+" "+i.name)
       ));
-      return scope.filter((i) => i.kind === this.group);
+      return [];
     }
     deviceIcon(item) {
       const domain=item.entity?.split(".")[0];
       return ({sensor:"sensor",binary_sensor:"sensor",climate:"heat",water_heater:"heat",switch:"switch",input_boolean:"switch",cover:"cover",media_player:"media"})[domain]??"device";
     }
-    row(item, nested = false) {
+    row(item) {
       const value = readable(this.hass, item.entity);
       return html`<button
         class="result"
@@ -926,31 +924,31 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       >
         <span class="glyph">${icon(item.kind==="device"?this.deviceIcon(item):item.kind)}</span>
         <span class="info"><b>${item.name}</b>
-          ${!nested ? html`<small>${item.where}</small>` : nothing}
+          <small>${item.where}</small>
         </span>
-        ${value ? html`<span class="value">${value}</span>` : nested ? nothing : icon("next")}
+        ${value ? html`<span class="value">${value}</span>` : icon("next")}
       </button>`;
     }
-    buildingNavigation(results) {
-      const plan=this.activePlan;
-      const context=!!plan && (!this.wholeSite || !!this.card?.hsPlan);
-      const level=this.card?._floorId?this.floors.find(f=>this.matchesLevel(f,this.card.currentFloor())):null;
-      const rooms=level?this.targets.filter(r=>r.kind==="room"&&r.planId===level.planId&&level.floorIds.includes(r.floorId)):[];
-      if(!context)return html`<div class="building-list" aria-label="Gebäude" data-mode=${this.labelSettings.sidebarMode}>
-        ${results.map(i=>this.row(i,true))}
+    // Reuse the totals the viewer already computes, including automatically
+    // linked window contacts. No second scan of the HA state registry.
+    updateHomeStatus({detail}) {
+      if(!detail?.counts)return;
+      let lights=0,open=0;
+      for(const floor of detail.counts.values()){
+        lights+=floor.lightsOn;
+        open+=floor.open;
+      }
+      if(this.homeStatus?.lights===lights&&this.homeStatus.open===open)return;
+      this.homeStatus={lights,open};
+      if(this.group==="home"&&this.labelSettings.showHomeStatus)this.requestUpdate();
+    }
+    homeSummary() {
+      const status=this.homeStatus;
+      if(!this.labelSettings.showHomeStatus||!status)return nothing;
+      return html`<div class="home-status" role="status">
+        <div ?data-active=${!!status.lights}>${icon("device")}<b>${status.lights}</b><span>${status.lights===1?"Licht an":"Lichter an"}</span></div>
+        <div ?data-active=${!!status.open}>${icon("cover")}<b>${status.open}</b><span>Fenster/Türen offen</span></div>
       </div>`;
-      return html`
-          ${results.length>1||this.card?.isSite?html`<label class="building-switch">${icon("building")}<select aria-label="Gebäude wechseln"
-            .value=${plan.planId??""} @change=${e=>{const key=e.target.value;if(key==="__site"){this.home();return;}this.go(results.find(r=>(r.planId??"")===key));}}>
-            ${this.card?.isSite?html`<option value="__site">Gesamtes Grundstück</option>`:nothing}
-            ${results.map(r=>html`<option value=${r.planId??""} ?selected=${r.planId===plan.planId}>${r.name}</option>`)}
-          </select></label>`:html`<h3>${plan.name}</h3>`}
-          <div class="level-grid">
-            <button class="level-choice" aria-label="Gesamtes Gebäude" aria-pressed=${!level} @click=${()=>this.go(plan)}>${icon("building")}<span>Gesamt</span></button>
-            ${this.floors.slice().reverse().map(f=>html`<button class="level-choice" data-kind="floor" aria-pressed=${level===f} @click=${()=>this.go(f)}>${icon("floor")}<span>${f.name}</span></button>`)}
-          </div>
-          ${level?html`<h3>Räume <span>${rooms.length}</span></h3><div class="room-list">${rooms.map(r=>this.row(r,true))}</div>`:nothing}
-        `;
     }
     get activePlan() {
       const buildings=this.targets.filter(a=>a.kind==="building");
@@ -1082,8 +1080,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const results = this.filters();
       const search = !!this.query.trim();
       const choices = Object.keys(groups);
-      const heading = search ? "Treffer" : this.group === "home" ? "Gebäude" :
-        (this.group === "heat" ? "Alle Gebäude" : this.activePlan?.name ?? "Alle Gebäude");
+      const heading = search ? "Treffer" : "Wärme";
       return html`<aside class=${this.drawer ? "open" : ""} aria-label="Ziele" ?inert=${!!this.popup}>
         <div class="mobileHead">
           <b>Direkt zum Ziel</b>${this.button("close", "Suche schließen", () => (this.drawer = false))}
@@ -1108,7 +1105,9 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           ${choices.map((k) => html`<button data-group=${k} aria-pressed=${!search && this.group === k} @click=${() => this.selectGroup(k)}>${icon(k)}${groups[k]}</button>`)}
         </div>
         <section class="results">
-          ${!search && this.group === "home"?html`${results.length?this.buildingNavigation(results):nothing}${this.homeCards()}`:!search && this.group === "energy"
+          ${!search && this.group === "home"?html`${this.homeSummary()}
+            ${this.labelSettings.showWaste?html`<hs3d-home-waste .hass=${this.hass} .sources=${this.labelSettings.wasteSources} .building=${this.card?.data?.building} .tick=${this.tick}></hs3d-home-waste>`:nothing}
+            ${this.homeCards()}`:!search && this.group === "energy"
             ? this.energyDetails()
             : html`<h3 aria-live="polite">${heading} <span>${results.length}</span></h3>
               ${!results.length
@@ -1323,6 +1322,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
               .hass=${this.hass}
               .widget=${model}
               @studio-model=${this.sync}
+              @status-change=${this.updateHomeStatus}
               @studio-home=${this.reset}
             ></homestudio-studio-building>
             <div class="pins">
@@ -1644,24 +1644,14 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .free svg:last-child {
         margin-left: auto;
       }
-      .building-switch { display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; gap:6px; margin:9px 2px 6px; color:var(--soft); font-size:12px; }
-      .building-switch select { width:100%; padding:10px; border:1px solid var(--line); border-radius:11px;
-        background:var(--hs-panel); color:var(--fg); font:inherit; font-size:14px; }
-      .building-list { display:flex;flex-wrap:wrap;gap:5px;margin-top:10px }
-      .building-list .result { flex:1 1 max-content;width:auto;min-width:calc(50% - 3px);max-width:100%;min-height:44px;margin:0;padding:5px;gap:4px;display:flex }
-      .building-list[data-mode=overview] .result { flex-basis:100% }
-      .building-list .result .info b { font-size:12px;white-space:normal;overflow-wrap:anywhere }
-      .building-list .result .glyph{width:21px;height:24px;flex:none;background:transparent}
-      .building-list .result .glyph svg,.building-switch svg{width:17px}
-      .level-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
-      .level-choice { min-width:0; min-height:42px; padding:5px; display:flex; gap:6px;
-        justify-content:flex-start; text-align:left; border:1px solid var(--line); border-radius:11px;
-        background:var(--hs-raised); font-size:12px; overflow-wrap:anywhere; }
-      .level-choice svg { width:17px; flex:none; color:var(--soft); }
-      .level-choice[aria-pressed=true],.result[aria-current=true] { background:var(--selected); border-color:var(--accent); }
-      .room-list .result { min-height:44px; padding:6px 8px; margin-bottom:4px; background:transparent; }
-      .room-list .glyph { width:28px; height:28px; }
-      .room-list .info b { font-size:14px; font-weight:500; }
+      .result[aria-current=true] { background:var(--selected); border-color:var(--accent); }
+      .home-status{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 0;border-bottom:1px solid var(--line);color:var(--soft)}
+      .home-status div{display:flex;flex-wrap:wrap;align-content:start;justify-content:center;align-items:center;gap:3px 7px;padding:0 4px}
+      .home-status div+div{border-left:1px solid var(--line)}
+      .home-status svg{width:18px;height:18px}
+      .home-status b{font-size:17px;font-variant-numeric:tabular-nums}
+      .home-status [data-active] :is(b,svg){color:var(--accent)}
+      .home-status span{width:100%;text-align:center;font-size:11.5px;line-height:1.3;overflow-wrap:anywhere}
       .home-board{position:relative;margin-top:10px}
       .home-tile{position:absolute;padding:3px;container:tile / inline-size}
       @container tile (max-width:145px){

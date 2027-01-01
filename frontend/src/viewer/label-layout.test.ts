@@ -22,3 +22,13 @@ test("a modest zoom out still admits devices and gives thermostats priority over
   const make=(item:string,kind:"room"|"device",priority:number)=>({item,kind,priority,x:100,y:100,w:40,h:40});
   assert.deepEqual([...selectSceneLabels([make("room","room",3),make("climate","device",4)],500,300,25)],["climate"]);
 });
+
+test("room temperatures can use free space at floor zoom but never cover an alert",()=>{
+  const pins:SceneLabel<number>[] = Array.from({length:12},(_,i)=>({
+    item:i,kind:"device",priority:4,x:50+i%6*100,y:55+Math.floor(i/6)*85,w:60,h:40,
+  }));
+  assert.equal(selectSceneLabels(pins,600,220,32).size,12);
+  assert.equal(selectSceneLabels(pins,600,220,43).size,2);
+  const visible=selectSceneLabels([...pins,{...pins[0],kind:"alert",priority:8,item:20}],600,220,22);
+  assert.ok(visible.has(20)&&!visible.has(0));
+});

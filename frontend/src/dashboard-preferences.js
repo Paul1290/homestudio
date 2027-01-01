@@ -76,7 +76,9 @@ export function dashboardPreferences(html, nothing, icon) {
     const sections={
       info:()=>renderInfoSettings(html,nothing,host,page),
       navigation:()=>html`<details class="studio-section prefs" open><summary>Navigation & Seitenleiste</summary>
-        ${select("sidebarMode","Gebäude in Home",{context:"Kacheln",overview:"Liste"})}
+        ${check("showHomeStatus","Licht und offene Fenster / Türen in Home anzeigen")}
+        ${check("showWaste","Müllabfuhr in Home anzeigen")}
+        ${ui.showWaste?html`<hs3d-waste-settings .hass=${host.hass} .sources=${ui.wasteSources} @sources-change=${e=>set({wasteSources:e.detail})}></hs3d-waste-settings>`:nothing}
         ${range("sidebarWidth","Breite der Seitenleiste")}
         ${range("pathOpacity","Pfad-Deckkraft","%")}
       </details><details class="studio-section prefs"><summary>Zusätzliche Navigationsleiste</summary>${host.navigationSettings()}</details>`,

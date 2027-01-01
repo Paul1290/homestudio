@@ -314,6 +314,14 @@ export function isRoomClimateSensor(hass: HomeAssistant, entityId: string): bool
   return !NOT_ROOM_NAME.test(`${entityId} ${hass.states[entityId]?.attributes.friendly_name ?? ""}`);
 }
 
+/** Compute priority when HA markers change, never while rotating the camera. */
+export function temperatureMarker(hass: HomeAssistant, id: string, room: string | null, linked: ReadonlySet<string>): boolean {
+  if (id.startsWith("climate.") || linked.has(id)) return true;
+  if (!room || !id.startsWith("sensor.")) return false;
+  const a = hass.states[id]?.attributes;
+  return !!a && (a.device_class === "temperature" || /^°[CF]$/.test(String(a.unit_of_measurement))) && isRoomClimateSensor(hass, id);
+}
+
 /**
  * Sensors a room's temperature, humidity or CO2 is read from: the chosen one, or automatically the
  * room sensors of its area plus the ones placed in the room (an area sensor placed in another room

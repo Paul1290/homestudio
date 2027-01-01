@@ -111,9 +111,17 @@ try {
     window.over = () => db.shadowRoot?.querySelector("homestudio-overview");
     window.rootOv = () => over()?.shadowRoot;
     window.calls = [];
+    window.binReads = 0;
+    orig.states["calendar.abfallkalender"]={entity_id:"calendar.abfallkalender",state:"off",attributes:{friendly_name:"Abfallkalender"}};
     db.hass = {
       ...orig,
       callService: (...args) => calls.push(args),
+      callApi: async (method,path)=>{
+        if(!path.startsWith("calendars/calendar.abfallkalender?"))return orig.callApi?.(method,path);
+        window.binReads++;
+        const date=n=>{const d=new Date(); d.setDate(d.getDate()+n);return d.toLocaleDateString("sv-SE")};
+        return [{start:date(4),summary:"Altpapier"},{start:date(1),summary:"Restmüll"},{start:date(8),summary:"Biotonne"}];
+      },
       callWS: async (m) => {
         if (m.type === "homestudio/dashboard/get") return { revision: 1, layout };
         const r = await orig.callWS(m);
@@ -252,12 +260,23 @@ try {
   await page.waitForFunction(() => over().targets.filter((i) => i.kind === "building").length === 3);
   await page.waitForFunction(()=>over().viewer.thermalHooks?.layers.get("site")?.group.visible);
   await shot("desktop");
-  assert.ok(await page.evaluate(()=>{
-    const entries=[...rootOv().querySelectorAll(".building-list .result")];
-    const name=entries.find(e=>e.textContent.includes("Ferienwohnung")).querySelector("b");
-    const range=document.createRange();range.selectNodeContents(name);
-    return entries[0].offsetTop===entries[1].offsetTop&&range.getClientRects().length===1;
-  }),"short names share a row, longer building names use available space");
+  const homeIsClear=()=>page.evaluate(()=>!rootOv().querySelector("aside :is(.building-list,.building-switch,.level-grid,.room-list,.result)"));
+  assert.ok(await homeIsClear(),"Home leaves navigation to the scene, path and search");
+  await page.waitForFunction(()=>rootOv().querySelectorAll(".home-status b").length===2);
+  assert.ok(await page.evaluate(()=>[...rootOv().querySelectorAll(".home-status b")].every(b=>Number.isInteger(+b.textContent))));
+  await page.waitForFunction(()=>rootOv().querySelector("hs3d-home-waste")?.shadowRoot?.querySelector(".mark"));
+  assert.ok(await page.evaluate(async()=>{
+    const bins=rootOv().querySelector("hs3d-home-waste"),root=bins.shadowRoot;
+    if(!root.textContent.includes("Heute rausstellen")||!root.querySelector(".next")?.textContent.includes("Papier"))return false;
+    root.querySelector(".summary").click();await bins.updateComplete;
+    if(root.querySelectorAll(".row").length!==3||!root.textContent.includes("Bioabfall"))return false;
+    root.querySelector(".mark").click();await bins.updateComplete;
+    return root.querySelector(".mark").getAttribute("aria-pressed")==="true"&&root.textContent.includes("Rausgestellt");
+  }),"next bins, expanded schedule and check-off");
+  await click('[data-group="energy"]');
+  await click('[data-group="home"]');
+  await page.waitForFunction(()=>rootOv().querySelector("hs3d-home-waste")?.shadowRoot?.querySelector('.mark[aria-pressed="true"]'));
+  assert.equal(await page.evaluate(()=>binReads),1,"the calendar must be reused across tabs");
   // Sensor updates must not force synchronous remeasurement and raycasts.
   // Keep all changes in one task to exclude camera animation and resize frames.
   assert.deepEqual(await page.evaluate(async()=>{
@@ -276,7 +295,7 @@ try {
   }),[0,"11"]);
   await page.evaluate(()=>over().change({view:{explode:true}}));
   await page.waitForFunction(()=>over().viewer.explode);
-  assert.ok(await page.evaluate(()=>!rootOv().querySelector('[data-group="building"]')&&over().group==="home"&&rootOv().querySelectorAll('.building-list .result').length===3));
+  assert.ok(await page.evaluate(()=>!rootOv().querySelector('[data-group="building"]')&&over().group==="home"&&rootOv().querySelectorAll('.pin[data-kind="building"]').length===3));
 
   assert.ok(await page.evaluate(()=>!rootOv().querySelector('header [aria-label="Kioskmodus"]')));
   await click('[data-group="heat"]');
@@ -342,6 +361,7 @@ try {
   );
   await page.keyboard.press("/");
   await page.waitForFunction(() => rootOv().activeElement?.localName === "input");
+  await search("Gartenhaus");
   console.log("Overview loaded");
   const navFrameMs = await page.evaluate(async () => {
     const start = performance.now();
@@ -368,9 +388,10 @@ try {
     return [radius,phi,Math.sin(theta),Math.cos(theta),...target.toArray()].map(n=>+n.toFixed(4));
   });
   const propertyCamera=await cameraPose();
-  await click('.result[data-kind="building"]', "Gartenhaus");
+  await click('.pin[data-kind="building"]:not([hidden])', "Gartenhaus");
   await selected("building");
-  await page.waitForFunction(()=>rootOv().querySelector('.building-switch select')?.value==="pgarten");
+  assert.ok(await homeIsClear());
+  assert.ok(await page.evaluate(()=>rootOv().querySelector(".crumbs").textContent.includes("Gartenhaus")));
   await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="floor"]:not([hidden])').length>0);
   assert.ok(await page.evaluate(()=>{
     const o=over(),old=o.labelSettings.floorPinDistance;
@@ -388,7 +409,7 @@ try {
   assert.ok(await page.evaluate(()=>over().group==="heat"&&over().viewer.thermalHooks.layers.get("site").group.visible));
   await click('footer.dock [data-action="heat"]');
   await page.waitForFunction(()=>over().viewer.thermalMode==="normal"&&over().group==="home");
-  await click('.result[data-kind="building"]', "Gartenhaus");
+  await click('.pin[data-kind="building"]:not([hidden])', "Gartenhaus");
   await selected("building");
   await page.waitForFunction(()=>rootOv().querySelector('.pin[data-kind="floor"]:not([hidden])'));
   await click('.pin[data-kind="floor"]:not([hidden])');
@@ -401,28 +422,31 @@ try {
   });
   await click('footer.dock [data-action="roof"]');
   await page.waitForFunction(()=>!over().card._floorId && over().viewer.roof.group.visible && over().card.hsPlan==="pgarten");
-  await click('.level-choice[data-kind="floor"]');
+  await page.waitForFunction(()=>rootOv().querySelector('.pin[data-kind="floor"]:not([hidden])'));
+  await click('.pin[data-kind="floor"]:not([hidden])');
   await selected("floor");
+  assert.ok(await homeIsClear());
+  await search(await page.evaluate(()=>over().targets.find(a=>a.kind==="room"&&a.planId==="pgarten").name));
   await click('.result[data-kind="room"]');
   await selected("room");
   assert.ok(await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().sceneRoom(over().selection)));
   assert.ok(await retainedScene(), "building → floor → room rebuilt the site");
   await click('[aria-label="Übersicht"]');
-  // No duplicated tree: select a building, see all its levels, then the rooms of
-  // the chosen level. Both Home layouts collapse to a single selected building.
+  // Stored sidebar preferences must never restore the redundant tree.
   await page.evaluate(()=>{window.oldDashboardLayout=db._layout;db._layout=structuredClone(db._layout);db._layout.pages[0].chrome={sidebarMode:"overview",floorPinDistance:120};});
   await page.waitForFunction(()=>over().labelSettings.sidebarMode==="overview");
+  await search("Haus");
   await click('.result[data-kind="building"]',"Haus");
   await selected("building");
   await page.waitForFunction(()=>rootOv().querySelectorAll('.pin[data-kind="floor"]:not([hidden])').length===over().floors.length);
-  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.building-list .result').length===0&&rootOv().querySelector('.building-switch select').value==="main"&&rootOv().querySelectorAll('.level-choice[data-kind="floor"]').length===over().floors.length));
-  assert.ok(await page.evaluate(()=>!rootOv().querySelector('.tree')));
+  assert.ok(await homeIsClear());
   const split=await page.evaluate(()=>over().floors.find(f=>f.floorIds.includes("split-test"))?.name);
   assert.ok(split,"split-level navigation entry must exist");
-  await click('.level-choice[data-kind="floor"]',split);
+  await click('.pin[data-kind="floor"]:not([hidden])',split);
   await selected("floor");
   await page.waitForFunction(()=>over().viewer.floorMap.get("split-test")?.to===1&&over().viewer.floorMap.get(over().sceneFloor(over().selection))?.to===1);
-  assert.ok(await page.evaluate(()=>rootOv().querySelectorAll('.room-list .result').length>1&&rootOv().textContent.includes("Versetzter Raum")&&over().selection.floorIds.length===2));
+  assert.ok(await homeIsClear());
+  assert.ok(await page.evaluate(()=>over().selection.floorIds.length===2&&rootOv().querySelector(".crumbs").textContent.includes(over().selection.name)));
   assert.ok(await retainedScene(),"split level selection must not rebuild the site");
   await page.waitForFunction(()=> {
     const v=over().viewer,h=v.thermalHooks;
@@ -434,7 +458,8 @@ try {
     return Math.abs(t.x-a.x)<.1&&Math.abs(t.z-a.z)<.1;
   });
   const splitFloorRadius=await page.evaluate(()=>over().viewer.controls.view.radius);
-  await click('.room-list .result',"Versetzter Raum");
+  await search("Versetzter Raum");
+  await click('.result[data-kind="room"]',"Versetzter Raum");
   await selected("room");
   assert.ok(await page.evaluate(()=>over().card._roomId==="split-test-room"));
   await page.waitForFunction(()=>{
@@ -464,7 +489,7 @@ try {
   await shot("energy");
   assert.ok(await retainedScene(), "opening energy rebuilt the site");
   await click('[data-group="home"]');
-  await click('.result[data-kind="building"]', "Gartenhaus");
+  await click('.pin[data-kind="building"]:not([hidden])', "Gartenhaus");
   await selected("building");
   await shot("building");
   console.log("Building selected");
@@ -506,7 +531,6 @@ try {
   await page.waitForFunction(()=>!over().viewer.controls.busy&&over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail"));
   assert.ok(await page.evaluate(()=>{const c=over().viewer.controls.view;
     return c.radius>=11&&c.radius<12&&c.phi>.9&&c.target.distanceTo({x:3,y:1,z:2})<.1;}),"3D tap centres the tank and zooms in");
-  await page.evaluate(()=>over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail header button").click());
   const heatDistance=await page.evaluate(()=>over().viewer.thermalHooks.nearestCardDistance());
   assert.ok(heatDistance>0);
   await page.evaluate(()=>{window.heatLayout=db._layout;db._layout=structuredClone(db._layout);db._layout.pages[0].chrome={thermalBadgeDistance:0,thermalCardDistance:0,thermalPipeDistance:0};});
@@ -519,6 +543,21 @@ try {
   await page.evaluate(()=>{db._layout=heatLayout;});
   await page.waitForFunction(()=>over().viewer.thermalLabelDistances?.cards===16);
   assert.ok(await retainedScene(),"distance changes rebuilt the site");
+  const detailTitle=()=>page.evaluate(()=>over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail h3")?.textContent);
+  const gesture=await page.evaluate(()=>{
+    const v=over().viewer,r=v.renderer.domElement.getBoundingClientRect();
+    return {x:r.x+r.width*.32,y:r.y+r.height*.54,theta:v.controls.view.theta};
+  });
+  await page.mouse.move(gesture.x,gesture.y);
+  await page.mouse.down();
+  assert.equal(await detailTitle(),"Pufferspeicher","pressing the scene must not close the panel");
+  await page.mouse.move(gesture.x+88,gesture.y-25,{steps:4});
+  await page.mouse.up();
+  assert.ok(await page.evaluate(theta=>over().viewer.controls.view.theta!==theta,gesture.theta),"camera actually rotated");
+  await page.mouse.wheel({deltaY:-30});
+  assert.equal(await detailTitle(),"Pufferspeicher","drag and mouse wheel must preserve selection");
+  await page.mouse.click(gesture.x,gesture.y);
+  await page.waitForFunction(()=>!over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail"));
   await search("Kueche");
   await click('[data-kind="room"]');
   if(await page.evaluate(()=>over().selection?.kind==="floor")){
