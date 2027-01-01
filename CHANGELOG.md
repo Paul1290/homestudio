@@ -1,5 +1,11 @@
 # Changelog
 
+## HomeStudio 0.3.53
+
+- Der Reiter Home ersetzt die Geräteliste. Geräte bleiben über die Suche erreichbar. Frei platzierbare Home-Karten steuern etwa die Außenbeleuchtung.
+- Ein Karteneditor für Modell und Home mit Vorlagen für Solarthermie, PV, Batterie, Raumklima, Stromverbrauch, Licht, Schalter und Szenen. Vier Designs, optionale Graphen und Pin-Linien sowie getrennte Aktionen für Karte und Pfeil.
+- Beim Antippen von Speichern und weiteren Wärmeobjekten fährt die Kamera zum Objekt und öffnet die vorhandenen Details.
+
 ## HomeStudio 0.3.52
 
 - Außenwände nutzen die Materialfarbe des Hauses ohne zusätzlichen Blaustich.

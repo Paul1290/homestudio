@@ -1,3 +1,4 @@
+import {linksEnergy} from "./dashboard-card-presets.js";
 import {screenPin,sensorValue} from "./dashboard-info-tools.js";
 import {infoCardStyles} from "./dashboard-info-layout.js";
 import {roofPickMeshes,infoAnchor} from "./dashboard-info-anchor.js";
@@ -215,7 +216,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         items.push(...heatItems(pipe, pipe.points, { kind: "heat", where: "Grundstück", world: true, planId: null }));
     return items;
   }
-  const groups = { building: "Gebäude", device: "Geräte", heat: "Wärme", energy: "Energie" };
+  const groups = { home:"Home", building:"Gebäude", heat:"Wärme", energy:"Energie" };
 
   class HomeOverview extends LitElement {
     static properties = {
@@ -441,7 +442,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.viewer?.setStudioOpacity((100-this.labelSettings.wallTransparency)/100,(100-this.labelSettings.roofTransparency)/100);
       this.positionBars();
       this.layoutPins();
-      void refreshInfoHistory(this,this.infoItems??[]);
+      void refreshInfoHistory(this,[...this.infoItems,...this.homeItems]);
     }
     grip(key) {
       return this.moving ? html`<button class="grip" aria-label="Leiste verschieben" data-grip=${key}
@@ -728,7 +729,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       if (!item) return;
       this.restoreRoof();
       this.roofAuto = true;
-      this.group = item.kind==="device" && this.group==="heat" ? "heat" : ["device", "heat"].includes(item.kind) ? item.kind : "building";
+      this.group = item.kind==="device" ? this.group : item.kind==="heat" ? "heat" : "building";
       this.query = "";
     }
     async go(item) {
@@ -865,7 +866,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
                 ...ids,
                 ...ids.map((id) => this.hass?.states?.[id]?.attributes?.friendly_name),
                 a.where,
-                a.kind === "room" ? "Räume" : a.kind === "floor" ? "Etage" : groups[a.kind],
+                a.kind === "room" ? "Räume" : a.kind === "floor" ? "Etage" : a.kind==="device"?"Geräte":groups[a.kind],
               ].join(" "),
             );
             return words.every((w) => text.includes(w));
@@ -879,20 +880,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         /heiz|therm|boiler|warmwasser|wärme|pumpe|vorlauf|rücklauf|heating|heat_pump/i.test(i.entity+" "+i.name)
       ));
       return scope.filter((i) => i.kind === this.group);
-    }
-    deviceSections(results) {
-      const groups=new Map();
-      for(const item of results){
-        const heading=item.roomName||"Ohne Raum";
-        const key=JSON.stringify([item.planId,item.levelName,item.roomId]);
-        if(!groups.has(key))groups.set(key,{heading,where:[item.planName,item.levelName].filter(Boolean).join(" · "),items:[]});
-        groups.get(key).items.push(item);
-      }
-      const sections=[...groups.values()].sort((a,b)=>a.where.localeCompare(b.where,"de")||a.heading.localeCompare(b.heading,"de"));
-      return html`${sections.map((g,index)=>html`<details class="device-section" ?open=${index===0||sections.length<=4||g.items.some(i=>i===this.selection||this.card?._roomId===this.sceneRoom(i))}>
-        <summary>${icon("room")}<span><b>${g.heading}</b><small>${g.where}</small></span><em>${g.items.length}</em>${icon("next")}</summary>
-        <div class="device-list">${g.items.slice().sort((a,b)=>a.name.localeCompare(b.name,"de")).map(i=>this.row(i,true))}</div>
-      </details>`)}`;
     }
     deviceIcon(item) {
       const domain=item.entity?.split(".")[0];
@@ -944,22 +931,30 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const plan=this.activePlan;
       return plan?this.targets.filter(a=>a.kind==="floor"&&a.planId===plan.planId):[];
     }
-    openInfo(pin,id) {
+    homeCards(){
+      const cards=this.homeItems,host=this.hostPanel;
+      const editing=host.editHome;
+      if(!cards.length)return html`<div class="energyEmpty">${icon("home")}<strong>Home</strong><p>Lege unter Dashboard → Karten → Home deine Favoriten an.</p></div>`;
+      const bottom=Math.max(...cards.map(c=>c.frame.y+c.frame.h));
+      return html`${editing?html`<p>Karten ziehen oder am Eckgriff skalieren.</p>`:nothing}
+        <div class="home-board" style=${"height:"+(bottom+(editing?180:0))+"px"}>${renderInfoCards(html,nothing,this,cards)}</div>`;
+    }
+    openInfo(pin,target,id) {
       if(this.hostPanel.canEdit)return;
-      if(pin.tap==="energy"){
-        this.energyId=pin.id;
-        this.selectGroup("energy");
+      if(Object.prototype.hasOwnProperty.call(groups,target)){
+        if(target==="energy")this.energyId=pin.id;
+        this.selectGroup(target);
         this.popup="";
         this.drawer=!!this.renderRoot.querySelector(".mobileSearch")?.offsetWidth;
         this.requestUpdate();
-      }else if(pin.tap==="details"){
+      }else if(target==="details"){
         const values=pin.rows.filter(row=>row.entity&&row.type!=="icon");
         const row=values.find(r=>r.id===id)??values[0];
         if(row)this.hostPanel.runAction({kind:"more-info",entityId:row.entity});
       }
     }
     energyDetails(){
-      const cards=this.infoItems.filter(p=>p.tap==="energy"&&p.scene===(this.widget.planId??"main"));
+      const cards=[...this.infoItems.filter(p=>p.scene===(this.widget.planId??"main")),...this.homeItems].filter(linksEnergy);
       if(!cards.length)return html`<div class="energyEmpty" role="status">${icon("energy")}<strong>Energie</strong><p>Noch keine Energiedaten verfügbar.</p></div>`;
       cards.sort((a,b)=>Number(b.id===this.energyId)-Number(a.id===this.energyId));
       return cards.map(pin=>html`<section class="energy-detail" data-energy-id=${pin.id}>
@@ -1004,8 +999,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     sidebar() {
       const results = this.filters();
       const search = !!this.query.trim();
-      const choices = Object.keys(groups).filter(k =>
-        k === "building" || k === "heat" || k === "energy" || this.targets.some(i => i.kind === k));
+      const choices = Object.keys(groups);
       const heading = search ? "Treffer" : this.group === "building" ? "Gebäude" :
         (this.group === "heat" ? "Alle Gebäude" : this.activePlan?.name ?? "Alle Gebäude");
       return html`<aside class=${this.drawer ? "open" : ""} aria-label="Ziele" ?inert=${!!this.popup}>
@@ -1032,14 +1026,14 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           ${choices.map((k) => html`<button data-group=${k} aria-pressed=${!search && this.group === k} @click=${() => this.selectGroup(k)}>${icon(k)}${groups[k]}</button>`)}
         </div>
         <section class="results">
-          ${!search && this.group === "energy"
+          ${!search && this.group === "home"?this.homeCards():!search && this.group === "energy"
             ? this.energyDetails()
             : !search && this.group === "building" && results.length ? this.buildingNavigation(results)
             : html`<h3 aria-live="polite">${heading} <span>${results.length}</span></h3>
               ${!results.length
                 ? html`<p>${this.card?.data?.error || (!this.card?.data?.building ? "Plan wird geladen …" :
                   search ? "Kein Treffer. Versuche einen Raum- oder Gerätenamen." : "Keine passenden Objekte in dieser Ansicht.")}</p>`
-                : !search&&this.group==="device"?this.deviceSections(results):results.map(i => this.row(i))}`}
+                : results.map(i => this.row(i))}`}
         </section>
         ${this.hostPanel.singleDashboard ? nothing : html`<button class="free" @click=${() => this.hostPanel.hsToggleOverview(this.pageData, false)}>${icon("grid")}Freies Layout${icon("next")}</button>`}
       </aside>`;
@@ -1195,6 +1189,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const ui = dashboardChrome(this.pageData.chrome, this.pageData.widgets);
       this.labelSettings=ui;
       this.infoItems=infoPins(this.pageData.chrome);
+      this.homeItems=infoPins(this.pageData.chrome,true);
       const active = this.effective,
         opts = active.view ?? {},
         item = this.selection;
@@ -1572,22 +1567,25 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .room-list .result { min-height:44px; padding:6px 8px; margin-bottom:4px; background:transparent; }
       .room-list .glyph { width:28px; height:28px; }
       .room-list .info b { font-size:14px; font-weight:500; }
-      .device-section { border:1px solid var(--line); border-radius:12px; margin:6px 0; overflow:hidden; background:var(--hs-raised); }
-      .device-section summary { display:flex; align-items:center; gap:8px; padding:10px 9px; list-style:none; cursor:pointer; }
-      .device-section summary::-webkit-details-marker { display:none; }
-      .device-section summary>svg { flex:none; width:16px; color:var(--soft); }
-      .device-section[open] summary>svg:last-child { transform:rotate(90deg); }
-      .device-section summary span { display:grid; gap:2px; flex:1; min-width:0; overflow-wrap:anywhere; }
-      .device-section summary b { font-weight:600; font-size:13px; }
-      .device-section summary small { font-size:11px; color:var(--soft); }
-      .device-section summary em { font-size:11px; font-weight:500; font-style:normal; color:var(--soft); }
-      .device-list { padding:0 5px 4px; }
-      .device-list .result { min-height:40px; padding:6px; margin:0; border:0; border-radius:8px; background:transparent; }
-      .device-list .result+.result { border-top:1px solid var(--line); }
-      .device-list .result:hover,.device-list .result[aria-current=true] { background:var(--selected); }
-      .device-list .glyph { width:26px; height:26px; border-radius:8px; }
-      .device-list .info b { font-size:13px; }
-      .device-list .value { font-size:12px; }
+      .home-board{position:relative;margin-top:10px}
+      .home-tile{position:absolute;padding:3px;container:tile / inline-size}
+      @container tile (max-width:145px){
+        .home-board .home-card[data-device] .info-cell{padding:3px;gap:4px}
+        .home-board .home-card[data-device] ha-icon{--mdc-icon-size:18px}
+        .home-board .home-card[data-device] .info-cell small{font-size:11px}
+      }
+      .home-tile[data-edit]{cursor:grab;touch-action:none;user-select:none}
+      .home-tile[data-current]{outline:1px dashed var(--accent);outline-offset:-1px;border-radius:16px}
+      .home-tile[data-edit] .home-card{pointer-events:none}
+      .home-tile .info-handle{width:26px;height:26px;--info-accent:var(--accent)}
+      .home-tile .home-card{width:100%;height:100%;box-shadow:0 2px 6px #0001}
+      .home-board .info-cell{margin:0;max-height:none;justify-content:flex-start}
+      .home-board .info-cell svg{flex:0 0 100%;height:32px}
+      .home-board .info-card[data-simple] .info-cell b{font-size:1.25em}
+      .home-board .info-card[data-simple] .info-cell small{font-size:.9em}
+      .home-board .info-cell[aria-pressed=true]{background:color-mix(in srgb,var(--info-accent) 14%,transparent)}
+      .home-board .info-cell[aria-pressed=true] ha-icon{color:var(--info-accent)}
+      .home-board .info-cell[aria-pressed=false] ha-icon{color:inherit;opacity:.65}
       .energy-detail h3{display:flex;gap:7px;align-items:center}
       .energy-detail h3 svg{width:17px;height:17px}
       .energy-detail .energy-reading{display:grid;width:100%;padding:12px;gap:6px;text-align:left;border:1px solid #ffffff1a;background:#ffffff09;margin-bottom:8px;border-radius:12px}
@@ -1709,7 +1707,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .info-placement span { position:absolute;top:18%;left:50%;transform:translateX(-50%);padding:9px 14px;border-radius:12px;background:var(--hs-chrome,#172731); }
       .info-pin {position:absolute;top:0;left:0;pointer-events:auto;max-width:80%}
       .info-pin[hidden]{display:flex!important;visibility:hidden;pointer-events:none}
-      .info-pin:not([data-simple]):after{content:"";position:absolute;left:50%;top:100%;height:12px;border-left:1px solid var(--info-accent)}
       .pins {
         position: absolute;
         inset: 0;

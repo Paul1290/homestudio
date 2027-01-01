@@ -239,11 +239,30 @@ _INFO_ROW = vol.Schema(
         vol.Optional("iconPosition"): vol.In(["inherit", "left", "top", "none"]),
     }
 )
+_CARD_ACTIONS = ("none", "details", "energy", "heat", "home", "building")
+_CARD_FIELDS = {
+    vol.Required("id"): _ID,
+    vol.Required("title"): _TITLE,
+    vol.Optional("icon"): _INFO_ICON,
+    vol.Required("kind"): vol.In(["pin", "card"]),
+    vol.Optional("width"): _finite_range(120, 420),
+    vol.Optional("height"): _finite_range(0, 600),
+    vol.Optional("layout"): vol.In(["grid", "free"]),
+    vol.Optional("tap"): vol.In(_CARD_ACTIONS),
+    vol.Optional("opacity"): _finite_range(15, 100),
+    vol.Optional("size"): _finite_range(80, 140),
+    vol.Optional("columns"): vol.In([1, 2, 3]),
+    vol.Optional("background"): _COLOR,
+    vol.Optional("foreground"): _COLOR,
+    vol.Optional("accent"): _COLOR,
+    vol.Optional("iconPosition"): vol.In(["left", "top"]),
+    vol.Required("rows"): vol.All([_INFO_ROW], vol.Length(max=12)),
+    vol.Optional("design"): vol.In(["classic", "glass", "ink", "paper", "tide"]),
+    vol.Optional("arrow"): vol.In(["same", *_CARD_ACTIONS]),
+}
 _INFO_PIN = vol.Schema(
     {
-        vol.Required("id"): _ID,
-        vol.Required("title"): _TITLE,
-        vol.Optional("icon"): _INFO_ICON,
+        **_CARD_FIELDS,
         vol.Required("scene"): _ID,
         vol.Optional("building"): vol.Any("", _ID),
         vol.Optional("floor"): vol.All(str, vol.Length(max=160)),
@@ -252,26 +271,32 @@ _INFO_PIN = vol.Schema(
         vol.Required("x"): _finite_range(-100000, 100000),
         vol.Required("y"): _finite_range(-100000, 100000),
         vol.Required("z"): _finite_range(-100000, 100000),
-        vol.Required("kind"): vol.In(["pin", "card"]),
         vol.Required("visibility"): vol.In(["all", "overview", "floor", "heat", "normal"]),
         vol.Required("distance"): _finite_range(0, 200),
-        vol.Optional("width"): _finite_range(120, 420),
-        vol.Optional("height"): _finite_range(0, 600),
-        vol.Optional("layout"): vol.In(["grid", "free"]),
-        vol.Optional("tap"): vol.In(["none", "details", "energy"]),
-        vol.Optional("opacity"): _finite_range(15, 100),
-        vol.Optional("size"): _finite_range(80, 140),
-        vol.Optional("columns"): vol.In([1, 2, 3]),
-        vol.Optional("background"): _COLOR,
-        vol.Optional("foreground"): _COLOR,
-        vol.Optional("accent"): _COLOR,
-        vol.Optional("iconPosition"): vol.In(["left", "top"]),
         vol.Optional("occlusion"): bool,
-        vol.Required("rows"): vol.All([_INFO_ROW], vol.Length(max=12)),
+        vol.Optional("stem"): bool,
     }
 )
+
+
+def _home_frame(value):
+    frame = vol.Schema(
+        {
+            vol.Required("x"): _finite_range(0, 70),
+            vol.Required("y"): _finite_range(0, 36000),
+            vol.Required("w"): _finite_range(30, 100),
+            vol.Required("h"): _finite_range(60, 600),
+        }
+    )(value)
+    if frame["x"] + frame["w"] > 100:
+        raise vol.Invalid("Card is outside the sidebar")
+    return frame
+
+
+_HOME_CARD = vol.Schema({**_CARD_FIELDS, vol.Required("frame"): _home_frame})
 _CHROME = vol.Schema(
     {
+        vol.Optional("homeCards"): vol.All([_HOME_CARD], vol.Length(max=24)),
         vol.Optional("infoPins"): vol.All([_INFO_PIN], vol.Length(max=24)),
         vol.Optional("wallTransparency"): _finite_range(0, 100),
         vol.Optional("roofTransparency"): _finite_range(0, 100),
@@ -354,7 +379,8 @@ def validate_layout(value):
     for page in d["pages"]:
         if len({w["id"] for w in page["widgets"]}) != len(page["widgets"]):
             raise vol.Invalid("Duplicate widget ID")
-        pins = page.get("chrome", {}).get("infoPins", [])
+        chrome = page.get("chrome", {})
+        pins = chrome.get("infoPins", []) + chrome.get("homeCards", [])
         if len({pin["id"] for pin in pins}) != len(pins):
             raise vol.Invalid("Duplicate info pin ID")
         for pin in pins:

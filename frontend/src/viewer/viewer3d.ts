@@ -32,7 +32,7 @@ export type { WalkState } from "./walk.ts"; // walking geometry and camera load 
 export const funLib = { Group, Mesh, MeshBasicMaterial, CanvasTexture, Color, PlaneGeometry, BufferGeometry: Geometry, Float32BufferAttribute, DoubleSide };
 
 export const thermalLib = {...funLib,Vector3,Sprite,SpriteMaterial,SRGBColorSpace,Raycaster};
-export type ThermalSelection = {floorId:string;kind:"tank"|"pipe";id:string;entity?:string};
+export type ThermalSelection = {floorId:string;kind:"tank"|"pipe";id:string;entity?:string;point?:Vector3};
 export interface ThermalHooks {
   readonly mounted: Group;
   clear(): void;
@@ -5310,6 +5310,11 @@ export class FloorplanViewer {
     }
     if(!this.furnish && this.options.onThermalTap){
       const heat=this.thermalHooks?.pick(this.rayAt(x,y));
+      if (heat?.point && this.studioProject) {
+        const back = 1 / Math.min(1, Math.max(.5, this.camera.aspect || 1));
+        const radius = Math.min(this.controls.view.radius, (heat.kind === "tank" ? 5 : 4.4) * back);
+        this.controls.flyTo({target:heat.point, radius, phi:.68}, 650);
+      }
       if(heat)return this.options.onThermalTap(heat);
     }
     let hit = this.pick(x, y, !this.tapOpens);

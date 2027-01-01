@@ -1,7 +1,7 @@
 // Build into a staging directory; never overwrite the installable HomeStudio bundles.
 // CI compares the staged artifacts against the committed release artifacts.
 
-import { build, context } from "esbuild";
+import { build, context, transformSync } from "esbuild";
 import { createHash } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -26,18 +26,21 @@ const viewerConfig = { ...common, entryPoints: ["src/viewer/viewer3d.ts"], outfi
 const thermalConfig = { ...common, entryPoints: ["src/viewer/thermal-entry.js"], outfile: `${out}/homestudio-thermal.js` };
 const floorHeatingConfig = {...common,entryPoints:["src/floor-heating.ts"],outfile:`${out}/homestudio-floor-heating.js`};
 const heatEditorConfig = { ...common, entryPoints: ["src/site-thermal-editor.js"], outfile: `${out}/homestudio-heat-editor.js` };
-// esbuild preserves indentation in Lit's tagged template strings. Trim only
-// the static overview stylesheet, leaving HTML and dynamic CSS untouched.
-const trimOverviewStyles = {
-  name: "trim-overview-styles",
+// Minify static Lit styles and drop indentation before HTML tags, keeping
+// line breaks for text separation. Use the JS build's browser targets.
+const dashboardStyles = {
+  name: "dashboard-styles",
   setup(b) {
-    b.onLoad({ filter: /[/\\]dashboard-overview\.js$/ }, ({path}) => ({
-      contents: readFileSync(path,"utf8").replace(/\bcss`[^`$]*`/g, css => css.replace(/\n +/g,"\n")),
-      loader: "js",
+    b.onLoad({ filter: /[/\\]dashboard-(overview|runtime|info-layout|info|preferences)\.js$/ }, ({path}) => ({
+      contents: readFileSync(path,"utf8").replace(/\n +(?=<[a-z/]|\$\{)/g,"\n").replace(/\b(css|se)`([^`$]*)`/g, (_,tag,source) => {
+        const {code}=transformSync(source,{loader:"css",minify:true,target:common.target});
+        return tag+"`"+code.trim().replaceAll("\\","\\\\")+"`";
+      }),
+      loader:"js",
     }));
   },
 };
-const dashboardConfig = { ...common, plugins: watch ? [] : [trimOverviewStyles], entryPoints: ["src/dashboard-entry.js"], outfile: `${out}/homestudio-dashboard.js` };
+const dashboardConfig = { ...common, plugins: watch ? [] : [dashboardStyles], entryPoints: ["src/dashboard-entry.js"], outfile: `${out}/homestudio-dashboard.js` };
 const walkConfig = { ...common, entryPoints: ["src/viewer/walk.ts"], outfile: `${out}/homestudio-walk.js` };
 // the card's visual editor only loads in the dashboard's card dialog
 // the language files (lang/*.json) are fetched with a hash of their content, so a new text is never stale
