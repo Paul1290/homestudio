@@ -148,6 +148,9 @@ try {
   await change('[data-chrome="pathOpacity"]',40); await settled();
   assert.equal(await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".shell").style.getPropertyValue("--path-alpha")),"40%");
   await openPrefs("3D-Beschriftungen");
+  await change('[data-chrome="wallTransparency"]',62);await settled();
+  await change('[data-chrome="roofTransparency"]',35);await settled();
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview")?.viewer?.studioWallOpacity===.38);
   await change('[data-chrome="floorPinDistance"]',35); await settled();
   await change('[data-chrome="floorPinSize"]',90); await settled();
   await change('[data-chrome="floorPinOpacity"]',60); await settled();
@@ -300,10 +303,54 @@ try {
   await change('select[aria-label="Inhalt hinzufügen"]',"button");await settled();
   await rowInput(2,"Entität","light.test_light");await settled();
   await rowInput(2,"Aktion","toggle");await settled();
+  // The side preview is rendered independently of 3D visibility and uses the same card grid.
+  await pinInput("Darstellung","pin");await settled();
+  await pinInput("Breite (px)",160);await settled();
+  await rowInput(0,"Beschriftung","PV Momentanleistung");await settled();
+  assert.ok(await page.evaluate(()=>{
+    const e=ed.shadowRoot.querySelector(".info-preview-card .info-cell.value b");
+    return e&&getComputedStyle(e).whiteSpace==="nowrap"&&e.clientWidth>=20&&e.offsetHeight<40;
+  }),"compact values must not wrap into individual letters");
+  await pinInput("Darstellung","card");await settled();
+  await pinInput("Breite (px)",240);await settled();
+  await pinInput("Spalten",2);await settled();
+  await page.evaluate(()=>{
+    const root=ed.shadowRoot,preview=root.querySelector(".info-preview-card"),row=ed.page.chrome.infoPins[0].rows[2];
+    preview.querySelector('[data-row-id="'+row.id+'"]').click();
+    // Move the selected button into the blank cell beside the first value.
+  });await settled();
+  await click('.info-preview-card [aria-label="Position 5"]');await settled();
+  assert.equal(await page.evaluate(()=>ed.page.chrome.infoPins[0].rows[2].slot),4);
+  await click('.info-preview-card [aria-label="Position 2"]');await settled();
+  assert.equal(await page.evaluate(()=>ed.page.chrome.infoPins[0].rows[2].slot),1);
+  assert.equal(await page.evaluate(()=>ed.shadowRoot.querySelector(".info-preview-card").querySelector('[data-row-id="'+ed.page.chrome.infoPins[0].rows[2].id+'"]').style.gridColumnStart),"2");
+  if(process.env.HS_INFO_SHOT)await page.screenshot({path:process.env.HS_INFO_SHOT});
+
   await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-pin polyline"));
   assert.ok(await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-cell:is(button)").disabled),"editor must not operate devices");
+  await openPrefs("Dachanimation");
+  await change('[data-roof="roof_mode"]',"always");await settled();
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview").viewer?.roof?.group.visible);
+  await click('[data-settings-category="info"]');await settled();
+  await click('[data-info-add]');await settled();
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-placement"));
+  const picked=await page.evaluate(()=>{
+    const ov=ed.shadowRoot.querySelector("homestudio-overview"),v=ov.viewer,rect=v.renderer.domElement.getBoundingClientRect();
+    const meshes=v.roof.parts.flatMap(p=>p.group.children.filter(m=>m.isMesh&&m.material===v.roof.solid));
+    for(let y=.32;y<.75;y+=.035)for(let x=.36;x<.78;x+=.035){
+      if(!v.rayAt(rect.width*x,rect.height*y).intersectObjects(meshes,false).length)continue;
+      ov.shadowRoot.querySelector(".info-placement").dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:rect.x+rect.width*x,clientY:rect.y+rect.height*y}));
+      return true;
+    }return false;
+  });
+  assert.ok(picked,"actual roof surface available");
+  await page.waitForFunction(()=>!ed._infoPlacement&&ed.page.chrome.infoPins.length===2);
+  assert.equal(await page.evaluate(()=>ed.page.chrome.infoPins[1].attachment),"roof");
+  assert.ok(await page.evaluate(()=>!!ed.page.chrome.infoPins[1].roofKey));
+  await openPrefs("Dachanimation");
+  await change('[data-roof="roof_mode"]',"auto");await settled();
   await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty&&!ed._busy);
-  assert.ok(await page.evaluate(()=>savedLayout.pages[0].chrome.infoPins[0].title==="PV & Temperatur"&&savedLayout.pages[0].chrome.infoPins[0].rows.length===3));
+  assert.ok(await page.evaluate(()=>savedLayout.pages[0].chrome.infoPins[0].title==="PV & Temperatur"&&savedLayout.pages[0].chrome.infoPins[0].rows.length===3&&savedLayout.pages[0].chrome.infoPins[0].rows[2].slot===1&&savedLayout.pages[0].chrome.infoPins[1].attachment==="roof"));
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.showTitle), false);
   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(["pathOpacity","floorPinDistance","floorPinSize","floorPinOpacity","thermalBadgeDistance","thermalCardDistance","thermalPipeDistance","sidebarMode","showFloorPins"].map(k=>[k,savedLayout.pages[0].chrome[k]]))),{pathOpacity:40,floorPinDistance:35,floorPinSize:90,floorPinOpacity:60,thermalBadgeDistance:5,thermalCardDistance:12,thermalPipeDistance:7,sidebarMode:"overview",showFloorPins:false});
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "furniture").visible), false);
@@ -328,12 +375,19 @@ try {
   await page.waitForFunction(()=>{
     const r=ed.shadowRoot.querySelector("homestudio-overview").shadowRoot;
     return r.querySelector(".info-pin:not([hidden])")?.textContent.includes("21")&&r.querySelector(".info-pin polyline");
-  },{timeout:20000});
+  },{timeout:20000}).catch(async e=>{
+    console.error("Info projection diagnostic",await page.evaluate(()=>{
+      const o=ed.shadowRoot.querySelector("homestudio-overview"),v=o.viewer;
+      return {pins:o.infoItems,cam:v.camera.position.toArray(),roof:v.roofShown(),roofVisible:v.roof?.group.visible,
+        card:{floor:o.card._floorId,conf:o.card._config.floor,building:o.card.hsPlan},
+        bounds:{...o.pinBounds,info:o.pinBounds.info.map(({el,w,h})=>({w,h,hidden:el.hidden,transform:el.style.transform,text:el.textContent.trim()}))}};
+    }));if(process.env.HS_INFO_SHOT)await page.screenshot({path:process.env.HS_INFO_SHOT.replace(".png","-live.png")});throw e;
+  });
   await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".info-cell:is(button)").click());
   assert.deepEqual(await page.evaluate(()=>serviceCalls.at(-1)),["light","toggle",{entity_id:"light.test_light"}]);
   assert.ok(await page.evaluate(()=>{
     const v=ed.shadowRoot.querySelector("homestudio-overview").viewer;
-    return v.floors.every(f=>f.geo.buckets.every((n,i)=>!n||!!(f.mask.glass.value&(1<<i))))&&v.floors.every(f=>f.mask.glassAlpha.value===.45);
+    return v.floors.every(f=>f.geo.buckets.every((n,i)=>!n||!!(f.mask.glass.value&(1<<i))))&&v.floors.every(f=>f.mask.glassAlpha.value===.38)&&v.studioRoofOpacity===.65;
   }),"exterior glass stays consistent in the live dashboard");
 
   assert.ok(await page.evaluate(()=>{
@@ -353,8 +407,10 @@ try {
     zoomTo(85);
   });
   await page.waitForFunction(()=>live.viewer.roofShown()<.02);
+  assert.ok(await page.evaluate(()=>live.shadowRoot.querySelector('.info-pin[data-info-id="'+ed.page.chrome.infoPins[1].id+'"]')?.hidden),"roof attachment disappears when roof fades");
   await page.evaluate(()=>zoomTo(30));
   await page.waitForFunction(()=>live.viewer.roofShown()>.98);
+  assert.ok(await page.evaluate(()=>Math.abs(live.viewer.roof.solid.opacity-.65)<.02),"roof transparency remains independent of animation");
   await page.evaluate(()=>live.shadowRoot.querySelector('[data-action="explode"]').click());
   await page.waitForFunction(()=>live.viewer.explode===true);
   if(process.env.HS_DASHBOARD_SHOT) await page.screenshot({path:process.env.HS_DASHBOARD_SHOT});

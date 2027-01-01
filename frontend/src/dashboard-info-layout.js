@@ -1,0 +1,58 @@
+// A small, bounded grid shared by the 3D card and its editor preview.
+export const INFO_SLOTS=36;
+export function infoGrid(pin) {
+  const cols=pin.columns, used=new Set(), cells=[];
+  for(const row of pin.rows){
+    const span=Math.min(cols,row.span??(row.type==="chart"?cols:1));
+    const fits=slot=>slot>=0&&slot+span<=INFO_SLOTS&&slot%cols+span<=cols&&
+      Array.from({length:span},(_,i)=>slot+i).every(i=>!used.has(i));
+    let slot=Number.isInteger(row.slot)&&fits(row.slot)?row.slot:-1;
+    if(slot<0)for(let i=0;i<INFO_SLOTS;i++)if(fits(i)){slot=i;break;}
+    if(slot<0)return infoGrid({...pin,rows:pin.rows.map(({slot,...r})=>r)});
+    for(let i=0;i<span;i++)used.add(slot+i);
+    cells.push({row,slot,span});
+  }
+  return {cells,used,rows:Math.max(1,...cells.map(c=>Math.floor(c.slot/cols)+1))};
+}
+export function moveInfoTile(pin,id,target){
+  const {cells}=infoGrid(pin),source=cells.find(c=>c.row.id===id);
+  if(!source||!Number.isInteger(target)||target<0||target>=INFO_SLOTS)return pin.rows;
+  const cols=pin.columns,slot=Math.min(target,Math.floor(target/cols)*cols+cols-source.span);
+  const hit=cells.find(c=>c.row.id!==id&&slot<c.slot+c.span&&slot+source.span>c.slot);
+  // Give the moved tile priority; preserve all other positions where possible.
+  const next={...source.row,slot};
+  const rest=cells.filter(c=>c.row.id!==id).map(c=>({...c.row,slot:c===hit?source.slot:c.slot}));
+  const layout=infoGrid({...pin,rows:[next,...rest]});
+  return pin.rows.map(row=>({...row,slot:layout.cells.find(c=>c.row.id===row.id)?.slot??row.slot}));
+}
+export function infoCardStyles(css){
+  return css`
+    .info-card{display:block;box-sizing:border-box;width:max(var(--info-width),calc(24px + var(--info-cols) * 86px));max-width:100%;padding:12px;
+      border:1px solid #ffffff24;border-radius:14px;background:var(--info-bg);color:var(--info-fg);
+      box-shadow:0 6px 22px #0003,inset 0 1px 0 #ffffff09;backdrop-filter:blur(12px);
+      font-size:var(--info-size);line-height:1.3;font-variant-numeric:tabular-nums}
+    .info-card.compact{padding:9px 11px;border-radius:12px}
+    .info-title{display:flex;align-items:center;gap:7px;min-width:0;font-size:.88em;line-height:1.3;margin:0 0 9px}
+    .info-title strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+    .info-title:last-child{margin:0}
+    .info-card ha-icon{color:var(--info-accent);--mdc-icon-size:18px;flex:none}
+    .info-content{display:grid;grid-template-columns:repeat(var(--info-cols),minmax(0,1fr));gap:6px;align-items:stretch;min-width:0}
+    .info-card .info-cell{display:flex;align-items:center;gap:7px;min-width:0;max-width:100%;box-sizing:border-box;padding:7px 8px;
+      border:1px solid #ffffff0c;border-radius:9px;background:#ffffff08;color:inherit;font-family:inherit;text-align:left;
+      box-shadow:none;line-height:1.25;font-size:inherit;overflow:hidden}
+    .info-cell span{display:grid;gap:4px;min-width:0;flex:1}
+    .info-cell small{display:block;margin:0;font-size:.72em;opacity:.78;line-height:1.25;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+    .info-cell b{display:block;font-size:clamp(12px,1.22em,24px);line-height:1.2;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .info-card .info-cell.chart{flex-wrap:wrap}
+    .info-cell svg{width:100%;height:34px;color:var(--info-accent)}
+    .info-card .info-cell:is(button){border-color:#ffffff28;min-height:44px;cursor:pointer}
+    .info-card .info-cell:disabled{opacity:.85;cursor:default}
+    .info-cell[data-icon-pos="top"]{flex-direction:column;align-items:flex-start}
+    .info-card .info-cell.icon{justify-content:center;min-height:36px}
+    .info-card .info-cell.icon ha-icon{--mdc-icon-size:25px}
+    .info-card .info-cell[data-selected]{outline:2px solid var(--info-accent);outline-offset:-2px}
+    .info-card [draggable="true"]{cursor:grab}
+    .info-card .info-empty{border:1px dashed #ffffff25;border-radius:8px;min-height:32px;background:transparent;cursor:pointer;padding:3px;color:#ccd7e1}
+    .info-card .info-empty:hover{border-color:var(--info-accent)}
+  `;
+}

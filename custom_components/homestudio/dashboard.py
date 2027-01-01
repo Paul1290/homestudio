@@ -228,11 +228,14 @@ _INFO_ICON = vol.Any("", vol.All(str, vol.Match(r"^mdi:[a-z0-9-]{1,80}\Z")))
 _INFO_ROW = vol.Schema(
     {
         vol.Required("id"): _ID,
-        vol.Required("type"): vol.In(["value", "button", "chart"]),
+        vol.Required("type"): vol.In(["value", "button", "chart", "icon"]),
         vol.Required("entity"): _INFO_ENTITY,
         vol.Optional("label"): _TITLE,
         vol.Optional("icon"): _INFO_ICON,
         vol.Optional("action"): vol.In(["more-info", "toggle", "scene"]),
+        vol.Optional("slot"): vol.All(int, vol.Range(min=0, max=35)),
+        vol.Optional("span"): vol.All(int, vol.Range(min=1, max=3)),
+        vol.Optional("iconPosition"): vol.In(["inherit", "left", "top", "none"]),
     }
 )
 _INFO_PIN = vol.Schema(
@@ -243,13 +246,15 @@ _INFO_PIN = vol.Schema(
         vol.Required("scene"): _ID,
         vol.Optional("building"): vol.Any("", _ID),
         vol.Optional("floor"): vol.All(str, vol.Length(max=160)),
+        vol.Optional("attachment"): vol.In(["auto", "world", "floor", "roof"]),
+        vol.Optional("roofKey"): vol.All(str, vol.Length(max=200)),
         vol.Required("x"): _finite_range(-100000, 100000),
         vol.Required("y"): _finite_range(-100000, 100000),
         vol.Required("z"): _finite_range(-100000, 100000),
         vol.Required("kind"): vol.In(["pin", "card"]),
         vol.Required("visibility"): vol.In(["all", "overview", "floor", "heat", "normal"]),
         vol.Required("distance"): _finite_range(0, 200),
-        vol.Optional("width"): _finite_range(120, 340),
+        vol.Optional("width"): _finite_range(120, 420),
         vol.Optional("opacity"): _finite_range(15, 100),
         vol.Optional("size"): _finite_range(80, 140),
         vol.Optional("columns"): vol.In([1, 2, 3]),
@@ -264,6 +269,8 @@ _INFO_PIN = vol.Schema(
 _CHROME = vol.Schema(
     {
         vol.Optional("infoPins"): vol.All([_INFO_PIN], vol.Length(max=24)),
+        vol.Optional("wallTransparency"): _finite_range(0, 100),
+        vol.Optional("roofTransparency"): _finite_range(0, 100),
         vol.Optional("pathOpacity"): _NUMBER,
         vol.Optional("floorPinDistance"): _finite_range(2, 120),
         vol.Optional("sidebarMode"): vol.In(["context", "overview"]),

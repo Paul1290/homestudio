@@ -7,6 +7,7 @@ export const dockIcons = {...dockActions, home: "Haus", building: "Gebäude", fl
 export const dockButton = action => ({action, icon:action, label:dockActions[action], visible:true, showLabel:false});
 export const chromeRanges = {
   sidebarWidth:[220,380,278], headerSize:[75,130,100], headerGap:[4,36,16], headerOpacity:[0,100,72],
+  wallTransparency:[0,100,55], roofTransparency:[0,100,6],
   pathOpacity:[0,100,92], floorPinDistance:[2,120,36], floorPinOpacity:[0,100,82], floorPinSize:[75,130,100],
   thermalBadgeDistance:[0,120,8], thermalCardDistance:[0,120,16], thermalPipeDistance:[0,120,16],
   dockSize:[16,32,21], dockGap:[0,20,6], dockOpacity:[0,100,80], dockBlur:[0,28,14],

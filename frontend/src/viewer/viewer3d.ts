@@ -709,6 +709,8 @@ export class FloorplanViewer {
   private solarLevels = new Map<string, number>();
   private solarActive = false;
   private roofO = 0;
+  private studioWallOpacity = .45;
+  private studioRoofOpacity = ROOF_OPACITY;
   thermalMode: "normal"|"focus"|"off" = "normal";
   thermalHooks: ThermalHooks | null = null;
   /** The roof stays put while the camera comes close (no lift, no fade): the editor's roof tool, or a choice of the viewer. */
@@ -3702,12 +3704,13 @@ export class FloorplanViewer {
     const previousOpacity = this.roofO;
     this.roofO = ROOF_OPACITY * (focus || !house ? 0 : roofStep(this.roofShown(), target, dt, options));
     if (this.anchors?.length && this.roofO !== previousOpacity) this.labelsDirty = true;
-    roof.group.visible = this.roofO > 0.02;
+    const opacity = this.roofShown() * (this.adaptiveLabels ? this.studioRoofOpacity : ROOF_OPACITY);
+    roof.group.visible = this.roofO > 0.02 && opacity > 0.001;
     roof.wins.visible = !hidden;
     // The cached shadow is redrawn only when the roof actually appears or disappears.
     if (before !== roof.group.visible && Number.isFinite(dt)) this.buildSunFx();
     const cheekFade = Math.max(0, Math.min(1, (this.roofO / ROOF_OPACITY - 0.6) / 0.4));
-    roof.cheekSolid.opacity = house ? this.roofO * cheekFade : 0.22;
+    roof.cheekSolid.opacity = house ? opacity * cheekFade : 0.22;
     roof.cheekSolid.depthWrite = house && roof.cheekSolid.opacity > 0.9;
     // each part rides on its floor (pulled apart or stacked), lifted while it fades in or out
     for (const part of roof.parts) {
@@ -3743,12 +3746,12 @@ export class FloorplanViewer {
       w.win.position.y = fv.floor.elevation + fv.y;
       w.win.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut";
     }
-    roof.solid.opacity = this.roofO;
-    roof.solid.depthWrite = this.roofO > 0.9;
-    roof.lines.opacity = this.roofO;
-    roof.glass.opacity = this.roofO * 0.28;
-    roof.roofWinGlass.opacity = this.roofO * 0.35;
-    roof.live.opacity = this.roofO;
+    roof.solid.opacity = opacity;
+    roof.solid.depthWrite = opacity > 0.9;
+    roof.lines.opacity = opacity;
+    roof.glass.opacity = opacity * 0.28;
+    roof.roofWinGlass.opacity = opacity * 0.35;
+    roof.live.opacity = opacity;
     // Snow and decorative lights fade with the roof (NeonPlan #1315).
     if (this.snowMat) this.snowMat.opacity = 0.85 * this.roofSnow * this.roofShown();
     this.fadeRoofLights();
@@ -6512,7 +6515,7 @@ export class FloorplanViewer {
       });
       fv.mask.standing.value = cut ? 0 : 0xffff;
       fv.mask.glass.value = glass;
-      if(fv.mask.glassAlpha)fv.mask.glassAlpha.value=this.adaptiveLabels?.45:.2;
+      if(fv.mask.glassAlpha)fv.mask.glassAlpha.value=this.adaptiveLabels?this.studioWallOpacity:.2;
     }
   }
 
@@ -6538,6 +6541,12 @@ export class FloorplanViewer {
       this.placed.set(el, transform);
       el.style.transform = transform;
     }
+  }
+
+  setStudioOpacity(wall:number,roof:number):void {
+    if(wall===this.studioWallOpacity&&roof===this.studioRoofOpacity)return;
+    this.studioWallOpacity=wall;this.studioRoofOpacity=roof;
+    this.labelsDirty=true;this.invalidate();
   }
 
   setAdaptiveLabels(on:boolean):void {
