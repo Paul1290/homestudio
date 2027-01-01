@@ -369,7 +369,11 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
                    (card._floorId && (!item || item.kind === "building"))) {
           const level = card._floorId && this.targets.find(a => a.kind === "floor" &&
             (!card.hsPlan || a.planId === card.hsPlan) && this.matchesLevel(a,floor));
-          this.selectTarget(level ?? this.activePlan);
+          // Closing the native room panel must reuse the selected building's
+          // level bounds, even if several plans share a composed scene floor.
+          if(item?.kind==="room"&&level&&level.planId===item.planId&&!card.roomsLocked){
+            void this.go(level);
+          }else this.selectTarget(level ?? this.activePlan);
         }
         this.requestUpdate();
       }
@@ -608,7 +612,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       for(const [i,box] of info.entries()){
         const pin=this.infoItems?.[i],{el,w,h}=box;
         let show=!!pin&&pinInView(pin,scope);
-        if(show&&v.collectorFace&&pin.solar&&pin.roofKey&&v.roof?.parts.some(p=>p.faces.includes(v.collectorFace)&&p.faces.includes(pin.roofKey)))show=false;
         const anchor=pin?infoAnchor(v,pin):null;
         if(!anchor?.visible||anchor.fade<=0)show=false;
         if(show){
@@ -736,6 +739,15 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       this.group = item.kind==="device" ? this.group : item.kind==="heat" ? "heat" : "home";
       this.query = "";
     }
+    async readyView(card) {
+      await this.hostPanel.updateComplete;
+      await this.updateComplete;
+      await this.renderRoot.querySelector("homestudio-studio-building")?.updateComplete;
+      await card.updateComplete;
+      const view = card.view3d();
+      await view?.updateComplete;
+      return view;
+    }
     async go(item) {
       if (!item || !this.card) return;
       if(item.collector)return this.openCollector(item);
@@ -762,22 +774,17 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       card._roomId = item.kind === "room" ? roomId : null;
       card.roomApplied = true;
       card.requestUpdate();
-      await this.hostPanel.updateComplete;
-      await this.updateComplete;
-      await this.renderRoot.querySelector("homestudio-studio-building")?.updateComplete;
-      await card.updateComplete;
-      const view = card.view3d();
-      await view?.updateComplete;
+      const view=await this.readyView(card);
       for (let i = 0; i < 65 && this.isConnected && this.seq === ticket; i++) {
         const viewer = view?.viewer;
         if (viewer && (!floorId || viewer.floorMap.has(floorId))) {
           if (item.world) {
             const target = viewer.controls.view.target.clone().set(item.x, item.y, item.z);
-            viewer.controls.flyTo({ target, radius: 11, phi: 1 }, 650);
+            viewer.controls.flyTo({ target, radius: 14, phi: 1 }, 650);
             viewer.invalidate();
           } else if (item.kind === "device" || item.kind === "heat") {
             viewer.focus(floorId, point.x, point.z, item.y ?? 0, item.entity || null, {
-              radius: item.kind === "heat" ? 8 : 7,
+              radius: item.kind === "heat" ? 11 : 10,
               phi: 1.04,
             });
           } else if (item.kind === "room") {
@@ -790,7 +797,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
             const floorRadius=a?viewer.distanceFor(size.set(a.halfX*2,a.height,a.halfZ*2))*1.07:viewer.controls.view.radius;
             const back=1/Math.min(1,Math.max(.5,viewer.camera.aspect||1));
             const target=size.set(point.x,viewer.floorMap.get(floorId).floor.elevation+viewer.floorMap.get(floorId).ty+.35,point.z);
-            viewer.controls.flyTo({target,radius:Math.max(4.6*back,span*2.1*back,floorRadius*.8)},650);
+            viewer.controls.flyTo({target,radius:Math.max(4.6*back,span*2.1*back,floorRadius*.9)},650);
             viewer.invalidate();
           } else if (item.kind === "floor" && item.anchor) {
             const a=item.anchor,fv=viewer.floorMap.get(floorId);
@@ -947,7 +954,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const all=this.targets.filter(i=>i.collector);
       if(pin.collector)return all.find(i=>i.collector===pin.collector);
       const linked=all.filter(i=>i.refs.some(id=>pin.rows.some(r=>r.entity===id)));
-      if(pin.roofKey){
+      if(pin.roofKey&&(pin.solar||linked.length)){
         const roof=this.viewer?.roof?.parts.find(p=>p.faces.includes(pin.roofKey));
         const onRoof=(linked.length?linked:all).filter(i=>{
           const tanks=this.viewer?.floorMap.get(this.sceneFloor(i))?.floor.thermal?.tanks;
@@ -977,12 +984,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       card.roomApplied=true;
       card.requestUpdate();
       this.change({view:{thermal_mode:"focus"}});
-      await this.hostPanel.updateComplete;
-      await this.updateComplete;
-      await this.renderRoot.querySelector("homestudio-studio-building")?.updateComplete;
-      await card.updateComplete;
-      const view=card.view3d();
-      await view?.updateComplete;
+      const view=await this.readyView(card);
       if(ticket!==this.seq||!view?.viewer||!this.isConnected)return;
       const floorId=this.sceneFloor(item);
       const tank=view.viewer.floorMap.get(floorId)?.floor.thermal?.tanks.find(t=>t.id===item.collector);
@@ -1247,6 +1249,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const ui = dashboardChrome(this.pageData.chrome, this.pageData.widgets);
       this.labelSettings=ui;
       this.infoItems=infoPins(this.pageData.chrome);
+      // Link custom heat cards by their sensor as well as by explicit collector ID.
+      for(const pin of this.infoItems)if(!pin.collector&&(pin.tap==="heat"||pin.arrow==="heat")){
+        pin.collector=this.collectorFor(pin)?.collector??"";
+      }
       this.homeItems=infoPins(this.pageData.chrome,true);
       const active = this.effective,
         opts = active.view ?? {},
@@ -1651,8 +1657,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .home-board .info-cell svg{flex:0 0 100%}
       .home-board .home-card:not([data-solar]) .info-cell svg{height:32px}
       .home-board .info-card[data-simple] .info-cell b{font-size:1.25em}
-      .home-board .info-card[data-simple] .info-cell small{font-size:.9em}
-      .home-board .info-cell[aria-pressed=true]{background:color-mix(in srgb,var(--info-accent) 14%,transparent)}
+      .home-card[data-device] button.info-cell:hover{background:none}
+      .home-board .home-card[data-device]:hover{border-color:var(--info-accent)}
       .home-board .info-cell[aria-pressed=true] ha-icon{color:var(--info-accent)}
       .home-board .info-cell[aria-pressed=false] ha-icon{color:inherit;opacity:.65}
       .energy-detail h3{display:flex;gap:7px;align-items:center}

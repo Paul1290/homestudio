@@ -273,21 +273,23 @@ try {
     v.thermalHooks.sync();
     window.prevLayout=db._layout;
     db._layout=structuredClone(prevLayout);
-    db._layout.pages[0].chrome={infoPins:[{id:"kol",scene:"site",kind:"card",title:"Solarthermie",icon:"mdi:solar-power",arrow:"heat",rows:[{id:"temp",type:"value",entity:"sensor.kollektor"}]}]};
+    db._layout.pages[0].chrome={infoPins:[{id:"kol",scene:"site",x:5,y:9.8,z:3,distance:200,attachment:"roof",roofKey:t.roof_face,kind:"card",title:"Solarthermie",icon:"mdi:solar-power",arrow:"heat",rows:[{id:"temp",type:"value",entity:"sensor.kollektor"}]}]};
   });
   await page.waitForFunction(()=>rootOv().querySelector('[data-info-id="kol"] .info-arrow'));
   await page.evaluate(()=>rootOv().querySelector('[data-info-id="kol"] .info-arrow').click());
   await page.waitForFunction(()=>over().viewer.thermalMode==="focus"&&over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail h3")?.textContent==="Kollektor West"&&!over().viewer.controls.busy);
   assert.ok(await page.evaluate(()=>{
     const v=over().viewer,view=v.controls.view;
-    return v.roof.group.visible&&v.roofShown()>.99&&Math.abs(view.target.x-5)<.05&&Math.abs(view.target.z-3)<.05&&view.radius>=8;
-  }),"the solar arrow keeps the roof visible and frames the collector in heat focus");
+    const layer=[...v.thermalHooks.layers.values()].find(l=>l.tanks.some(t=>t.tank.id==="roof-test"));
+    return !v.roof.group.visible&&layer.group.visible&&layer.opacity===1&&Math.abs(view.target.x-5)<.05&&Math.abs(view.target.z-3)<.05&&view.radius>=11;
+  }),"the solar arrow frames the collector without showing the roof");
+  await page.waitForFunction(()=>!rootOv().querySelector('[data-info-id="kol"]').hidden);
   await page.evaluate(()=>{
     const v=over().viewer;
     v.controls.flyTo({radius:3},0);v.invalidate();
   });
   await page.waitForFunction(()=>over().viewer.controls.view.radius===3);
-  assert.ok(await page.evaluate(()=>over().viewer.roofShown()>.99),"the selected collector stays on its roof at close range");
+  assert.ok(await page.evaluate(()=>over().viewer.roofShown()===0),"the roof stays hidden at close range in heat focus");
   await page.evaluate(()=>over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail header button").click());
   await page.waitForFunction(()=>!over().viewer.roof.group.visible);
   await page.evaluate(()=>{db._layout=prevLayout;over().home();});
@@ -413,8 +415,17 @@ try {
     return Math.abs(t.x-p.x)<.1&&Math.abs(t.z-p.z)<.1;
   });
   assert.ok(await page.evaluate(radius=>over().viewer.controls.view.radius>=radius*.79,splitFloorRadius),"room selection must not zoom much closer than the selected storey");
-  await click('.crumbs button:nth-of-type(3)');
-  await selected("floor");
+  const closeRoom=async()=>{
+    await page.waitForFunction(()=>over().card.shadowRoot.querySelector("hs3d-room-panel")?.shadowRoot.querySelector(".hs3d-rp-close:not(.hs3d-rp-walk)"));
+    await page.evaluate(()=>over().card.shadowRoot.querySelector("hs3d-room-panel").shadowRoot.querySelector(".hs3d-rp-close:not(.hs3d-rp-walk)").click());
+    await selected("floor");
+    await page.waitForFunction(()=>{
+      const o=over(),a=o.selection.anchor,t=o.viewer.controls.view.target;
+      return !o.card._roomId&&Math.abs(t.x-a.x)<.1&&Math.abs(t.z-a.z)<.1;
+    });
+  };
+  await closeRoom();
+  assert.ok(await page.evaluate(r=>Math.abs(over().viewer.controls.view.radius-r)<.1,splitFloorRadius));
   assert.ok(await page.evaluate(()=>over().viewer.adaptiveLabels===true));
   console.log("Split-level navigation, camera and visibility passed");
   await click('[aria-label="Übersicht"]');
@@ -467,7 +478,7 @@ try {
   }),"storage tank is selectable through real 3D picking");
   await page.waitForFunction(()=>!over().viewer.controls.busy&&over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail"));
   assert.ok(await page.evaluate(()=>{const c=over().viewer.controls.view;
-    return c.radius>=7.5&&c.radius<10&&c.phi>.9&&c.target.distanceTo({x:3,y:1,z:2})<.1;}),"3D tap centres the tank and zooms in");
+    return c.radius>=11&&c.radius<12&&c.phi>.9&&c.target.distanceTo({x:3,y:1,z:2})<.1;}),"3D tap centres the tank and zooms in");
   await page.evaluate(()=>over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail header button").click());
   const heatDistance=await page.evaluate(()=>over().viewer.thermalHooks.nearestCardDistance());
   assert.ok(heatDistance>0);
@@ -517,6 +528,8 @@ try {
   assert.ok(
     await page.evaluate(() => over().card.hsPlan === "pgarten" && over().card._roomId === over().sceneRoom(over().selection)),
   );
+  await closeRoom();
+  assert.equal(await page.evaluate(()=>over().card.hsPlan),"pgarten");
   await click('[aria-label="Übersicht"]');
   assert.ok(await page.evaluate(()=>!rootOv().querySelector('[data-group="device"]')));
   await click('[data-group="home"]');
