@@ -1,3 +1,5 @@
+import {infoCardStyles} from "./dashboard-info-layout.js";
+import {roofPickMeshes,infoAnchor} from "./dashboard-info-anchor.js";
 import { infoPins, pinInView, infoPosition, editInfoPin, renderInfoCards, refreshInfoHistory } from "./dashboard-info.js";
 // Interactive house overview and embedded map, migrated from the shipped HomeStudio bundle.
 import { dashboardChrome } from "./dashboard-chrome.js";
@@ -435,6 +437,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         const path=this.renderRoot.querySelector(".crumbs");
         if(path) path.scrollLeft=path.scrollWidth;
       }
+      this.viewer?.setStudioOpacity((100-this.labelSettings.wallTransparency)/100,(100-this.labelSettings.roofTransparency)/100);
       this.positionBars();
       this.layoutPins();
       void refreshInfoHistory(this,this.infoItems??[]);
@@ -595,10 +598,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       for(const [i,box] of info.entries()){
         const pin=this.infoItems?.[i],{el,w,h}=box;
         let show=!!pin&&pinInView(pin,scope);
-        const fv=pin?.floor?v.floorMap.get(pin.floor):null;
-        if(pin?.floor&&(!fv||!fv.group.visible))show=false;
+        const anchor=pin?infoAnchor(v,pin):null;
+        if(!anchor?.visible)show=false;
         if(show){
-          const point=vector.set(pin.x,pin.y+(fv?.y??0),pin.z);
+          const point=vector.set(pin.x,anchor.y,pin.z);
           show=point.distanceTo(cam)<=pin.distance&&(!pin.occlusion||!v.buildingBlocked(point,roofMeshes));
           const p=point.project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
           show=show&&p.z>=-1&&p.z<=1&&x>=w/2&&x<=width-w/2&&y-h>=top&&y<=bottom&&
@@ -607,6 +610,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           if(show){el.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-100%)`;placed.push({x,y,w,h});}
         }
         el.hidden=!show;
+        if(show)el.style.opacity=String(anchor.fade);
       }
     };
     placeInfo(event) {
@@ -614,7 +618,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       if(!host.canEdit||!id||!v)return;
       const rect=v.renderer.domElement.getBoundingClientRect();
       const ray=v.rayAt(event.clientX-rect.left,event.clientY-rect.top);
-      const meshes=[...v.labelRoofMeshes(),...v.floors.filter(f=>f.group.visible&&f.to>.99).map(f=>f.floorMesh)];
+      const meshes=[...roofPickMeshes(v),...v.floors.filter(f=>f.group.visible&&f.to>.99).map(f=>f.floorMesh)];
       const hit=ray.intersectObjects(meshes,false)[0];
       let point=hit?.point;
       if(!point){
@@ -623,7 +627,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         if(!Number.isFinite(t)||t<=0)return;
         point=ray.ray.at(t,v.controls.view.target.clone());
       }
-      const pos=infoPosition(this,point);
+      const pos=infoPosition(this,point,hit);
       if(!pos)return;
       editInfoPin(host,this.pageData,id,pos);
       host._infoPlacement=null;
@@ -1226,7 +1230,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       </div>`;
     }
 
-    static styles = css`
+    static styles = [infoCardStyles(css),css`
       :host {
         display: block;
         height: 100%;
@@ -1645,27 +1649,9 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .info-layer,.info-placement { position:absolute; inset:0; z-index:2; pointer-events:none; overflow:hidden; }
       .info-placement { z-index:8; cursor:crosshair; pointer-events:auto; background:#1018200b; }
       .info-placement span { position:absolute;top:18%;left:50%;transform:translateX(-50%);padding:9px 14px;border-radius:12px;background:var(--hs-chrome,#172731); }
-      .info-pin { position:absolute;top:0;left:0;pointer-events:auto;width:var(--info-width);max-width:65%;box-sizing:border-box;
-        border:1px solid #ffffff20;border:1px solid color-mix(in srgb,var(--info-accent) 32%,transparent);border-radius:14px;padding:11px;
-        background:var(--info-bg);color:var(--info-fg);font-size:var(--info-size);
-        box-shadow:0 6px 24px #0004;backdrop-filter:blur(10px); }
-      .info-pin.compact { display:flex;align-items:center;width:max-content;max-width:min(var(--info-width),70%);gap:10px;padding:8px 12px; }
-      .info-pin[hidden] { display:block!important;visibility:hidden;pointer-events:none; }
-      .info-pin.compact[hidden] { display:flex!important; }
-      .info-pin:after { content:"";position:absolute;left:50%;top:100%;height:12px;border-left:1px solid var(--info-accent); }
-      .info-title { display:flex;align-items:center;gap:7px;font-size:.84em;line-height:1.2;margin-bottom:7px;overflow-wrap:anywhere; }
-      .info-pin.compact .info-title { margin:0;white-space:normal; }
-      .info-pin ha-icon { color:var(--info-accent);--mdc-icon-size:18px;flex:none; }
-      .info-content { display:grid;grid-template-columns:repeat(var(--info-cols),minmax(0,1fr));gap:6px; }
-      .info-pin.compact .info-content { display:flex;flex-wrap:wrap; }
-      .info-cell { display:flex;align-items:center;gap:6px;position:relative;flex-wrap:wrap;min-width:0;padding:5px 7px;border-radius:8px;background:#ffffff0b;color:inherit;font:inherit;text-align:left; }
-      .info-cell span { display:grid;gap:3px;min-width:0;font-size:.72em;overflow-wrap:anywhere; }
-      .info-cell b { font-size:1.45em;line-height:1.15;font-weight:650; }
-      .info-cell.chart { grid-column:1/-1; }
-      .info-cell svg { width:100%;height:34px;color:var(--info-accent); }
-      .info-cell small { font-size:.7em; }
-      .info-cell:is(button) { border:1px solid #ffffff23;min-height:44px;cursor:pointer; }
-      .info-pin[data-icons="top"] .info-cell { align-items:flex-start;flex-direction:column; }
+      .info-pin {position:absolute;top:0;left:0;pointer-events:auto;max-width:80%}
+      .info-pin[hidden]{display:block!important;visibility:hidden;pointer-events:none}
+      .info-pin:after{content:"";position:absolute;left:50%;top:100%;height:12px;border-left:1px solid var(--info-accent)}
       .pins {
         position: absolute;
         inset: 0;
@@ -1948,7 +1934,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           transition: none;
         }
       }
-    `;
+     `];
   }
   customElements.define("homestudio-overview", HomeOverview);
   customElements.define("homestudio-map", class extends HomeOverview {

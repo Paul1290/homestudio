@@ -80,7 +80,11 @@ export function dashboardPreferences(html, nothing, icon) {
         ${range("sidebarWidth","Breite der Seitenleiste")}
         ${range("pathOpacity","Pfad-Deckkraft","%")}
       </details><details class="studio-section prefs"><summary>Zusätzliche Navigationsleiste</summary>${host.navigationSettings()}</details>`,
-      model:()=>html`<details class="studio-section prefs" open><summary>3D-Beschriftungen</summary>
+      model:()=>html`<details class="studio-section prefs" open><summary>Haus & Dach</summary>
+        ${range("wallTransparency","Außenwand-Transparenz","%")}
+        ${range("roofTransparency","Dachtransparenz","%")}
+        <small>0 % = undurchsichtig, 100 % = unsichtbar.</small>
+      </details><details class="studio-section prefs" open><summary>3D-Beschriftungen</summary>
         ${check("showFloorPins","Etagen-Hologramme anzeigen")}
         ${ui.showFloorPins?html`${range("floorPinDistance","Etagen sichtbar bis","m")}${range("floorPinSize","Etagen-Größe","%")}${range("floorPinOpacity","Etagen-Deckkraft","%")}`:nothing}
         <div class="settings-subgroup">

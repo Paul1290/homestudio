@@ -1,5 +1,11 @@
 # Changelog
 
+## HomeStudio 0.3.51
+
+- Neu gestaltete 3D-Infokarten mit stabilen Kartenbreiten, eigener interaktiver Layout-Vorschau, frei belegbarem Raster und Symbol-/Text-Elementen.
+- Karten auf Dächern und Etagen folgen deren Animation und werden mit der zugehörigen Geometrie ausgeblendet; bestehende Karten werden soweit möglich automatisch zugeordnet.
+- Separate Transparenzregler für Dach und Außenwände im Dashboard-Editor.
+
 ## HomeStudio 0.3.50
 
 - Up-&-Down-Außenleuchten strahlen auf die Fassade nach oben und unten. Außenwände bleiben im Dashboard in der automatischen Ansicht gleichmäßig halbtransparent; Beleuchtung ist auch auf Glaswänden sichtbar.

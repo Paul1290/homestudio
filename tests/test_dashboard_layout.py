@@ -273,3 +273,33 @@ def test_info_pins_reject_arbitrary_action_and_duplicate_rows():
     pin["rows"].append(copy.deepcopy(row))
     with pytest.raises(vol.Invalid):
         validate_layout(value)
+
+
+def test_info_card_grid_anchoring_and_transparency():
+    value = layout()
+    card = {
+        "id": "pv",
+        "title": "PV",
+        "scene": "site",
+        "floor": "main:upper",
+        "attachment": "roof",
+        "roofKey": "main:pv:a",
+        "x": 1,
+        "y": 6,
+        "z": 2,
+        "kind": "card",
+        "visibility": "all",
+        "distance": 45,
+        "width": 400,
+        "rows": [{"id": "symbol", "type": "icon", "entity": "", "slot": 5, "span": 2, "iconPosition": "top"}],
+    }
+    value["pages"][0]["chrome"] = {"infoPins": [card], "roofTransparency": 40, "wallTransparency": 65}
+    assert validate_layout(value) == value
+    for field, invalid in (("slot", 36), ("span", 4), ("iconPosition", "invalid")):
+        bad = copy.deepcopy(value)
+        bad["pages"][0]["chrome"]["infoPins"][0]["rows"][0][field] = invalid
+        with pytest.raises(vol.Invalid):
+            validate_layout(bad)
+    value["pages"][0]["chrome"]["roofTransparency"] = 101
+    with pytest.raises(vol.Invalid):
+        validate_layout(value)

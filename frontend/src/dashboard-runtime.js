@@ -1,3 +1,4 @@
+import {infoCardStyles} from "./dashboard-info-layout.js";
 import { dashboardPreferences } from "./dashboard-preferences.js";
 // Maintained dashboard implementation, migrated from the 0.3.40 release bundle.
 // The narrow dependency bridge in frontend/sync-dashboard-runtime.mjs keeps this
@@ -709,7 +710,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
       </main>
     </div>`;
   }
-  static styles = se`
+  static styles = [infoCardStyles(se),se`
     :host{display:block;height:100%;min-height:0;color:var(--primary-text-color,#e4eefb);font:inherit}
     *{box-sizing:border-box} .root{height:100%;min-height:0;display:flex;flex-direction:column;background:#101827;color:#e4eefb}
     header,.toolbar,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;background:#162235;border-bottom:1px solid #35445a}
@@ -874,6 +875,11 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
     .dock-item summary svg{width:18px;height:18px;vertical-align:middle;margin-right:6px}
     .prefs .button-order{display:flex;flex-wrap:wrap;gap:6px}
     .prefs .fade-strip{height:8px;border-radius:8px;background:linear-gradient(90deg,#83d9ec var(--start),#354862 var(--end))}
+    .info-preview{display:grid;gap:10px;padding:10px;border:1px solid #30465a;border-radius:12px;background:#0b1521}
+    .info-preview-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px;font-size:12px}
+    .info-preview-head small{font-size:10px;color:#a6bacb}
+    .info-preview-card{justify-self:center}
+    .info-anchor-note{color:#9ddcd2}
     .prefs small{display:block;line-height:1.45}
     .prefs [role=status]:empty{display:none}
     .root aside .model-link{padding:12px;text-align:left;white-space:normal}
@@ -925,7 +931,7 @@ ${this._cameraWidget === e.id ? f`<small class="muted">Drehe, zoome und verschie
       .root .nav-left nav.dashboard-nav button span,.root .nav-right nav.dashboard-nav button span{font-size:11px;overflow-wrap:anywhere}
     }
 
-  `;
+   `];
 };
 customElements.get(prefix + "-dashboard-editor") || customElements.define(prefix + "-dashboard-editor", DashboardStudio);
 class DashboardPanel extends DashboardStudio {
