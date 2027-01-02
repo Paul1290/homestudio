@@ -1306,15 +1306,9 @@ export function coversIn(s: RoofSection, covers: readonly RoofCover[]): LocalCov
   return covers.map((c) => ({ poly: c.poly.map(([x, z, y]) => [...sectionUV(s, x, z), y] as Q), depth: c.depth }));
 }
 
-/**
- * Whether two sections cut each other where they overlap: closed sloped ones – also a dormer or a cross gable and the
- * roof it sits on (#1315): each keeps what shows above the other, and they meet in valleys. Only a dormer with a flat
- * roof, or an open one, still opens a hole in the slope instead (see crossAsWing).
- */
-export function sectionsCut(sections: readonly RoofSection[], p: RoofSection, q: RoofSection): boolean {
-  const sloped = (s: RoofSection) => !s.open && s.shape !== "flat" && s.shape !== "parapet";
-  if (p === q || !sloped(p) || !sloped(q)) return false;
-  return (dormerParent(sections, p) !== q || crossAsWing(sections, p)) && (dormerParent(sections, q) !== p || crossAsWing(sections, q));
+/** Closed sections meet at the intersection of their surfaces, including flat slabs. */
+export function sectionsCut(_sections: readonly RoofSection[], p: RoofSection, q: RoofSection): boolean {
+  return p !== q && !p.open && !q.open;
 }
 
 /**
@@ -1328,18 +1322,9 @@ export function turnedDormer(sections: readonly RoofSection[], d: RoofSection): 
   return Math.min(a % 90, 90 - (a % 90)) > 0.5;
 }
 
-/**
- * A section on a bigger roof that meets it like a wing – each keeps what shows above the other, with a valley where
- * they meet – instead of opening a hole in it: every sloped dormer and cross gable. A hole cut as strips across the
- * dormer's depth left a saw-tooth edge in the slope and no valley line, and the dormer's own roof ran on under the
- * slope beside the valleys, where its eaves are lower than its ridge (#1315); a cross gable as high as its roof, at a
- * hipped end, had parts of both roofs left standing (#970). Only a flat roof on a slope (its edge against the slope is
- * straight) and an open one keep the hole.
- */
+/** Closed dormers cut the slope by their actual surface. Only open ones still use strips. */
 export function crossAsWing(sections: readonly RoofSection[], d: RoofSection): boolean {
-  if (turnedDormer(sections, d)) return true;
-  if (d.open || d.shape === "flat" || d.shape === "parapet") return false;
-  return dormerParent(sections, d) !== null;
+  return d.open ? turnedDormer(sections, d) : dormerParent(sections, d) !== null;
 }
 
 /**

@@ -5,6 +5,7 @@ import type { BufferGeometry } from "three";
 import { floorGroups } from "../floor-groups.ts";
 import { generateWalls, type Wall } from "../geometry/walls.ts";
 import type { Building, Floor } from "../model.ts";
+import { clipBuffer, type ClipVolume } from "./clip-buffer.ts";
 import type { GeoBuffer, LineBuffer } from "./geo.ts";
 
 export interface Neighbour { floor: Floor; walls: Wall[] }
@@ -22,12 +23,9 @@ export function splitNeighbours(b: Building) {
   return pairs;
 }
 
-type Vertex = number[]; // x, y, z, r, g, b
-type Plane = (p: Vertex) => number;
-interface Overlap { id: string; planes: Plane[] }
 type OpeningSpan = { s0: number; s1: number; top: number };
 
-function overlap(w: Wall, other: Wall, id: string, bottom: number, openings?: readonly OpeningSpan[]): Overlap | null {
+function overlap(w: Wall, other: Wall, id: string, bottom: number, openings?: readonly OpeningSpan[]): ClipVolume | null {
   const dx = w.b[0] - w.a[0], dz = w.b[1] - w.a[1], len = Math.hypot(dx, dz);
   if (len < .01) return null;
   const along = (x: number, z: number) => ((x - w.a[0]) * dx + (z - w.a[1]) * dz) / len;
@@ -54,32 +52,12 @@ function overlap(w: Wall, other: Wall, id: string, bottom: number, openings?: re
   ] };
 }
 
-// Split triangles and outline segments at exactly the same planes. Clipping
-// only complete triangles leaves a diagonal streak in a transparent wall.
-function partition(poly: Vertex[], distance: Plane): [Vertex[], Vertex[]] {
-  const inside: Vertex[] = [], outside: Vertex[] = [];
-  const ds = poly.map(p => { const d = distance(p); return Math.abs(d) < 1e-6 ? 0 : d; });
-  if (ds.every(d => d >= 0)) return [poly, outside];
-  if (ds.every(d => d <= 0)) return [inside, poly];
-  for (let i = 0; i < poly.length; i++) {
-    const j = (i + 1) % poly.length, p = poly[i];
-    if (ds[i] >= 0) inside.push(p);
-    if (ds[i] <= 0) outside.push(p);
-    if ((poly.length === 2 && i === 1) || ds[i]*ds[j] >= 0) continue;
-    const t = ds[i] / (ds[i] - ds[j]);
-    const hit = p.map((v,k) => v + t * (poly[j][k] - v));
-    inside.push(hit);
-    outside.push(hit);
-  }
-  return [inside, outside];
-}
-
 export type JoinUpdate = (walls: BufferGeometry, lines: BufferGeometry, together: (id: string) => boolean) => void;
 
 export function joinLevelWalls(floor: Floor, neighbours: Neighbour[] | undefined, walls: Wall[],
   openings: ReadonlyMap<Wall, readonly OpeningSpan[]>, solid: GeoBuffer, lines: LineBuffer, slab: number): JoinUpdate | undefined {
   if (!neighbours) return;
-  const cuts: Overlap[] = [];
+  const cuts: ClipVolume[] = [];
   for (const w of walls) {
     if (!w.exterior || w.slope) continue;
     const h = w.height ?? floor.height;
@@ -100,43 +78,7 @@ export function joinLevelWalls(floor: Floor, neighbours: Neighbour[] | undefined
   const updates: ((geo: BufferGeometry, together: (id: string) => boolean) => void)[] = [];
   for (const buf of [solid, lines]) {
     const n = buf === solid ? 3 : 2;
-    const { p, c, f } = buf;
-    buf.p = []; buf.c = []; buf.f = [];
-    const hidden = new Map<string, number[]>();
-    for (let start = 0; start < f.length; start += n) {
-      const emit = (poly: Vertex[], id?: string) => {
-        for (let j = n-1; j < poly.length; j++) {
-          if (id) {
-            if (!hidden.has(id)) hidden.set(id, []);
-            hidden.get(id)!.push(buf.p.length);
-          }
-          for (const v of n === 3 ? [poly[0],poly[j-1],poly[j]] : [poly[0],poly[j]]) {
-            buf.p.push(v[0],v[1],v[2]);
-            buf.c.push(v[3],v[4],v[5]);
-            buf.f.push(f[start]);
-          }
-        }
-      };
-      const visit = (poly: Vertex[], from: number) => {
-        for (let k = from; k < cuts.length; k++) {
-          const { planes, id } = cuts[k];
-          if (planes.some(d => poly.every(v => d(v) < -1e-6))) continue;
-          for (const d of planes) {
-            const [inside, outside] = partition(poly, d);
-            if (outside.length >= n) visit(outside, k+1);
-            if (inside.length < n) return;
-            poly = inside;
-          }
-          emit(poly, id);
-          return;
-        }
-        emit(poly);
-      };
-      visit(Array.from({ length: n }, (_,i) => {
-        const j = (start+i)*3;
-        return [...p.slice(j,j+3), ...c.slice(j,j+3)];
-      }), 0);
-    }
+    const hidden = clipBuffer(buf, n, cuts);
     const fragments = [...hidden].map(([id, offsets]) => ({
       id, offsets, saved: offsets.map(i => buf.p.slice(i, i+3*n)), joined: false,
     }));

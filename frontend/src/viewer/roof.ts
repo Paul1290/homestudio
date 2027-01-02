@@ -6,9 +6,10 @@
 import { Color } from "three";
 import type { Building, Floor, RoofSection, SolarField, Vec2 } from "../model.ts";
 import { pointInPolygon, polygonArea, signedArea } from "../model.ts";
-import { generateWalls, slopeTop } from "../geometry/walls.ts";
-import { insideOf, continuousDormer, planeOf, coversIn, crossAsWing, cutHole, cutUnder, overhangTrim, lineOutside, meetLine, sectionCovers, sectionFloor, sectionsCut, dormerHoles, dormerParent, effectiveDormer, turnedDormer, offsetPolygon, sectionGeometry, sectionHeightAt, sectionPolygon, sectionFrame, sectionOverhang, sectionProfile, sectionUV, wingJunction, wingSection, type LocalCover, type Q, type SectionOverhang } from "../roof-sections.ts";
-import { DEG, GeoBuffer, LineBuffer, pushPrism, shade } from "./geo.ts";
+import { clipBuffer, type ClipVolume } from "./clip-buffer.ts";
+import { generateWalls, locateOpening, openingHost, slopeTop, type Wall } from "../geometry/walls.ts";
+import { insideOf, continuousDormer, planeOf, coversIn, crossAsWing, cutHole, cutUnder, overhangTrim, lineOutside, meetLine, sectionCovers, sectionFloor, sectionsCut, dormerHoles, dormerParent, effectiveDormer, turnedDormer, offsetPolygon, sectionGeometry, sectionHeightAt, sectionPolygon, sectionFrame, sectionOverhang, sectionProfile, sectionUV, wingJunction, wingSection, polygonBox, type LocalCover, type RoofCover, type Q, type SectionOverhang } from "../roof-sections.ts";
+import { DEG, GeoBuffer, LineBuffer, pushPrism, shade, triangulate } from "./geo.ts";
 import { fieldModules, roofFaces, roofFootprint, roofWindowRoom, windowCorners, type RoofFace } from "../solar.ts";
 import { hexColor, palette } from "./palette.ts";
 
@@ -274,13 +275,130 @@ function buildSingleRoof(b: Building): RoofGeometry | null {
   return { floor, base: floor.height, solid, lines, glass: new GeoBuffer() };
 }
 
+/** A flat roof hides the area below its actual outline. Concave plans need convex pieces. */
+function slabCovers(s: RoofSection): RoofCover[] {
+  const poly = sectionPolygon(s, 0);
+  const pieces = s.points && s.points.length >= 3 ? triangulate(poly).map(t => t.map(i => poly[i])) : [poly];
+  return pieces.map(ring => ({ depth: Infinity, poly: ring.map(([x, z]) => [x, z, s.eave_a + .25]) }));
+}
+
+// Use the same contact line for slab, underside, parapet and edge strokes. The
+// vertices in the render buffers are x,y,z, while roof planes are x,z,height.
+function slabCuts(s: RoofSection, outline: Vec2[], covers: RoofCover[]): ClipVolume[] {
+  const top = s.eave_a + .25;
+  const cuts: ClipVolume[] = [];
+  const {x0,x1,z0,z1} = polygonBox(outline);
+  const nearby = covers.filter(({poly}) => !(
+    poly.every(p => p[0] < x0) || poly.every(p => p[0] > x1) ||
+    poly.every(p => p[1] < z0) || poly.every(p => p[1] > z1) ||
+    poly.every(p => p[2] <= top + .001)));
+  if (!nearby.length) return cuts;
+  for (const {poly, depth} of nearby) {
+    const eq = planeOf(poly);
+    if (!eq) continue;
+    const [a, b, k] = eq;
+    const delta = (v: number[]) => a*v[0] + b*v[2] + k - top;
+    const planes: ClipVolume["planes"] = insideOf(poly).map(([x,z,c]) => v => x*v[0] + z*v[2] + c);
+    planes.unshift(v => delta(v) - .001);
+    if (Number.isFinite(depth)) planes.push(v => depth - delta(v));
+    cuts.push({ planes });
+  }
+  // The eave is supported by the corresponding stretch of the roof edge.
+  // Project hidden stretches out to the lip, including a hidden corner.
+  const fr = sectionFrame(s);
+  const body = s.points && s.points.length >= 3 ? s.points :
+    [fr.at(fr.u0, 0), fr.at(fr.u1, 0), fr.at(fr.u1, fr.w), fr.at(fr.u0, fr.w)];
+  const side = Math.sign(signedArea(body));
+  const deep = nearby.filter(c => !Number.isFinite(c.depth));
+  for (let i = 0; deep.length && i < body.length; i++) {
+    const a = body[i], b = body[(i+1) % body.length];
+    const dx = b[0]-a[0], dz = b[1]-a[1], len = Math.hypot(dx,dz);
+    if (len < .001) continue;
+    const across = (x: number, z: number) => side*((x-a[0])*dz-(z-a[1])*dx)/len;
+    const width = across(...outline[i]);
+    if (width < .001) continue;
+    const along = (x: number, z: number) => ((x-a[0])*dx+(z-a[1])*dz)/(len*len);
+    const left = Math.min(0, along(...outline[i]));
+    const right = Math.max(1, along(...outline[(i+1) % body.length]));
+    const visible = lineOutside([...a,top], [...b,top], deep);
+    const spans = visible.map(([p,q]): [number,number] => [along(p[0],p[1]), along(q[0],q[1])]);
+    for (const [from,to] of without(spans, .0001)) {
+      cuts.push({planes: [
+        v => across(v[0],v[2]),
+        v => width-across(v[0],v[2]),
+        v => along(v[0],v[2])-(from < 1e-6 ? left : from),
+        v => (to > 1-1e-6 ? right : to)-along(v[0],v[2]),
+      ]});
+    }
+  }
+  return cuts;
+}
+
+/** Close exposed slab edges. On a clipped top triangle only the intervals
+ * that touch a cut are new edges. A triangle can span several partial cuts. */
+function closeSlab(solid: GeoBuffer, first: number, base: number, cuts: ClipVolume[], color: Color) {
+  const {p} = solid, end = p.length;
+  for (let i = first*3; i < end; i += 9) {
+    const y = p[i+1];
+    if (y < base + .001 || Math.abs(y-p[i+4]) > 1e-6 || Math.abs(y-p[i+7]) > 1e-6) continue;
+    const bottom = y > base + .26 ? base + .25 : base;
+    for (let j = 0; j < 3; j++) {
+      const a = p.slice(i+j*3, i+j*3+3), k = i+((j+1)%3)*3, b = p.slice(k,k+3);
+      const spans: [number,number][] = [];
+      for (const {planes} of cuts) {
+        let lo = 0, hi = 1;
+        for (const d of planes) {
+          const u = d(a), v = d(b);
+          if (u < -1e-6 && v < -1e-6) { hi = 0; break; }
+          if (u < -1e-6) lo = Math.max(lo, u/(u-v));
+          if (v < -1e-6) hi = Math.min(hi, u/(u-v));
+        }
+        if (hi-lo > 1e-6) spans.push([lo,hi]);
+      }
+      // Union the spans so adjoining volumes never double a face.
+      if (!spans.length) continue;
+      const at = (t: number, h: number) => [a[0]+(b[0]-a[0])*t,h,a[2]+(b[2]-a[2])*t];
+      for (const [l,r] of without(without(spans,0),1e-6)) {
+        solid.tri(at(l,y),at(l,bottom),at(r,bottom),color);
+        solid.tri(at(l,y),at(r,bottom),at(r,y),color);
+      }
+    }
+  }
+}
+
+/** A recessed roof outline may stop at the inner face of the facade. Keep
+ * the reveal clear too, but only over the actual window and at its height. */
+function windowCovers(f: Floor, walls: Wall[]): RoofCover[] {
+  const out: RoofCover[] = [];
+  for (const o of f.openings) {
+    if (o.type !== "window") continue;
+    const host = openingHost(o, f.rooms, f.walls ?? []);
+    const hit = host && locateOpening(walls, o, host);
+    if (!hit?.wall.exterior) continue;
+    const {wall: w, s} = hit;
+    const x = w.b[0]-w.a[0], z = w.b[1]-w.a[1], len = Math.hypot(x,z);
+    if (len < .001) continue;
+    const corner = (side: number, d: number): Q => {
+      const t = s + side * (o.width/2 + .02);
+      return [w.a[0]+(t*x+d*z)/len, w.a[1]+(t*z-d*x)/len, f.elevation+o.sill+o.height];
+    };
+    out.push({poly:[corner(-1,-w.left),corner(1,-w.left),corner(1,w.right),corner(-1,w.right)], depth:o.height});
+  }
+  return out;
+}
+
 /** Roof sections, grouped by the floor whose wall tops are nearest below each section's base. */
 function buildSections(b: Building, sections: readonly RoofSection[], overhang: number): RoofGeometry[] {
   const floors = b.floors.filter((f) => f.rooms.length > 0).sort((p, q) => p.elevation - q.elevation);
   if (!floors.length) return [];
   const parts = new Map<string, RoofGeometry>();
   const faceMap = new Map(roofFaces(b).map((f) => [f.key, f]));
-  const inWall = floorWallsAlong(b);
+  const cache = new Map<Floor, Wall[]>();
+  const wallsOf = (f: Floor) => {
+    if (!cache.has(f)) cache.set(f, generateWalls(f.rooms, { exterior: b.settings.wall_exterior, interior: b.settings.wall_interior }, f.walls ?? []).walls);
+    return cache.get(f)!;
+  };
+  const inWall = floorWallsAlong(b, wallsOf);
   const usable = sections.filter((sec) => Math.abs(sec.x1 - sec.x0) >= 0.1 && Math.abs(sec.z1 - sec.z0) >= 0.1);
   // what each section draws: a dormer only as deep as its ridge meets the slope, a wing running into another
   // roof on to that roof's ridge line without an overhang there (#605) – the other roof's planes cut it off
@@ -293,9 +411,11 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
       const own = sectionOverhang(b, parent ? drawn : sec, drawn.overhang ?? overhang);
       const ov: SectionOverhang = junction ? { ...own, [junction.end === 0 ? "u0" : "u1"]: 0 } : own;
       const sloped = !drawn.open && drawn.shape !== "flat" && drawn.shape !== "parapet";
-      return [sec, { parent, junction, drawn, ov, covers: sloped ? sectionCovers(drawn, sectionGeometry(drawn, ov).faces) : [] }] as const;
+      return [sec, { parent, junction, drawn, ov, sloped, covers: sloped ? sectionCovers(drawn, sectionGeometry(drawn, ov).faces) : drawn.open ? [] : slabCovers(drawn) }] as const;
     }),
   );
+  const windows = usable.length > 1
+    ? floors.flatMap(f => f.openings.length ? windowCovers(f, wallsOf(f)) : []) : [];
   for (const sec of usable) {
     const plan = plans.get(sec)!;
     // the floor the section sits on: the highest one that starts below its walls' top – a dormer's is the floor of the
@@ -312,9 +432,8 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
     const parent = plan.parent;
     const attic = floor.elevation + floor.height > sec.base + 0.05 && !sec.dormer && !parent;
     if (attic) part.attic = true;
-    // the slope opens under a flat-roofed dormer sitting on this section, and under its roof windows (a sloped dormer
-    // or cross gable cuts the slope by its planes instead and meets it in valleys, see sectionsCut, #1315)
-    const holes = sections.filter((d) => d !== sec && dormerParent(sections, d) === sec && !crossAsWing(sections, d)).flatMap((d) => dormerHoles(sec, d));
+    // Closed dormers now intersect the surface directly. Keep explicit holes for open dormers and skylights.
+    const holes = sections.filter((d) => d.open && d !== sec && dormerParent(sections, d) === sec && !crossAsWing(sections, d)).flatMap((d) => dormerHoles(sec, d));
     for (const w of b.settings.roof.windows ?? []) {
       const face = faceMap.get(w.face);
       const corners = face && face.section === sec.id ? windowCorners(face, w) : null;
@@ -344,12 +463,26 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
       frontEnd = h(fr.u0) <= h(fr.u1) ? 0 : 1;
     }
     // where sections overlap, each keeps only what shows above the others (#466, #605); the line where two
-    // roofs meet is drawn once, by the first of the two
+    // roofs meet is drawn once, by the slope when it meets a slab
     const others = usable.filter((q) => sectionsCut(sections, sec, q));
+    const covers = others.flatMap(q => plans.get(q)!.covers);
+    if (others.length && windows.length) {
+      // Test the entire thickness, not just the top skin. Skip distant floors.
+      const thickness = plan.sloped ? THICK : .25;
+      const heights = plan.covers.flatMap(c => c.poly.map(p => p[2]));
+      const min = Math.min(...heights) - thickness, max = Math.max(...heights);
+      for (const {poly,depth} of windows) {
+        const lintel = poly[0][2];
+        // For a horizontal slab every point is in the same height band.
+        if (lintel > min && lintel-depth < max)
+          covers.push({poly: poly.map(([x,z,h]) => [x,z,h+thickness]), depth: plan.sloped ? depth+thickness : Infinity});
+      }
+    }
     const cut: SectionCut | null = others.length
       ? {
-          covers: coversIn(drawn, others.flatMap((q) => plans.get(q)!.covers)),
-          lines: coversIn(drawn, others.filter((q) => usable.indexOf(q) > usable.indexOf(sec)).flatMap((q) => plans.get(q)!.covers)),
+          covers: plan.sloped ? coversIn(drawn, covers) : [],
+          slab: plan.sloped ? undefined : covers,
+          lines: plan.sloped ? coversIn(drawn, others.filter((q) => !plans.get(q)!.sloped || usable.indexOf(q) > usable.indexOf(sec)).flatMap((q) => plans.get(q)!.covers)) : [],
           wallU: plan.junction ? [sectionFrame(sec).u0, sectionFrame(sec).u1] : null,
         }
       : null;
@@ -366,6 +499,7 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
 
 /** Other sections over this one (in its frame): its planes end where they go under them (#466, #605). */
 export interface SectionCut {
+  slab?: RoofCover[];
   covers: LocalCover[];
   /** The covers whose meeting line (a valley) this section draws. */
   lines: LocalCover[];
@@ -427,6 +561,7 @@ export function pushSection(
   let geom0: Q[][] = [];
   let trim: ReturnType<typeof overhangTrim> = null;
   if (s.shape === "flat" || s.shape === "parapet") {
+    const firstFace = solid.f.length, firstEdge = lines.f.length;
     const y = s.eave_a;
     const parapet = s.shape === "parapet";
     // a free shape takes its polygon (grown by the overhang), a plain section its rectangle; a parapet roof has no overhang
@@ -454,6 +589,14 @@ export function pushSection(
         pushPrism(solid, strip, y - yOff + 0.25, y - yOff + 0.65, hexColor(s.color) ?? RF.ROOF, hexColor(s.color) ?? RF.ROOF_TOP);
         lines.seg([outer[i][0], y - yOff + 0.652, outer[i][1]], [outer[(i + 1) % n][0], y - yOff + 0.652, outer[(i + 1) % n][1]], RIDGE);
         lines.seg([inner[i][0], y - yOff + 0.652, inner[i][1]], [inner[(i + 1) % n][0], y - yOff + 0.652, inner[(i + 1) % n][1]], RIDGE);
+      }
+    }
+    if (cut?.slab?.length) {
+      const cuts = slabCuts(s, poly, cut.slab);
+      if (cuts.length) {
+        clipBuffer(solid, 3, cuts, firstFace);
+        clipBuffer(lines, 2, cuts, firstEdge);
+        closeSlab(solid, firstFace, y - yOff, cuts, under);
       }
     }
   } else {
@@ -854,11 +997,11 @@ const IN_WALL = 0.02;
  * whose outer face is the dormer's front) builds the front up to its own top, with its windows and doors; the dormer
  * front only adds what lies above (#1185). The walls are worked out once, when a dormer asks first.
  */
-function floorWallsAlong(b: Building): WallsAlong {
+function floorWallsAlong(b: Building, wallsOf: (f: Floor) => Wall[]): WallsAlong {
   let all: { poly: Vec2[]; dir: Vec2; bottom: number; sloped: boolean; top: (p: Vec2) => number }[] | null = null;
   const walls = () =>
     (all ??= b.floors.flatMap((f) =>
-      generateWalls(f.rooms, { exterior: b.settings.wall_exterior, interior: b.settings.wall_interior }, f.walls ?? []).walls.map((w) => ({
+      wallsOf(f).map((w) => ({
         poly: w.footprint,
         dir: [w.b[0] - w.a[0], w.b[1] - w.a[1]] as Vec2,
         bottom: f.elevation, sloped: !!w.slope,

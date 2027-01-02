@@ -27,10 +27,10 @@ const themeShader = {
   name: "theme-shader",
   setup(b) {
     // Three embeds GLSL chunks as quoted strings. Trim indentation and extra
-    // spaces after commas, preserving line breaks needed for directives.
+    // spaces after commas and inside parentheses, preserving line breaks needed for directives.
     b.onLoad({ filter: /[/\\]three[/\\]build[/\\]three\.module\.js$/ }, ({path}) => ({
       contents: readFileSync(path, "utf8").replace(/^var \w+ = "[^"]*";$/gm,
-        line => line.includes("\\n") ? line.replace(/\\n(?:\\t)+/g, "\\n").replace(/, +/g, ",") : line),
+        line => line.includes("\\n") ? line.replace(/\\n(?:\\t)+/g, "\\n").replace(/, +/g, ",").replace(/\( +/g, "(").replace(/ +\)/g, ")") : line),
       loader: "js",
     }));
     b.onLoad({filter: /[/\\]viewer[/\\](?:theme|pool-water)\.ts$/}, ({path}) => ({

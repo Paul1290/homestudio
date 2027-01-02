@@ -532,10 +532,12 @@ test("a cross gable at an angle on a bigger roof is cut by that roof like a wing
   const square = { ...bay, rotation: 90 };
   assert.equal(turnedDormer([main, square], square), false);
   assert.equal(sectionsCut([main, square], main, square), true);
-  // a flat roof on the slope still opens a hole in it
+  // a flat section cuts the slope at its actual height, unless it is open
   const flat = { ...square, shape: "flat" as const };
-  assert.equal(crossAsWing([main, flat], flat), false);
-  assert.equal(sectionsCut([main, flat], main, flat), false);
+  assert.equal(crossAsWing([main, flat], flat), true);
+  assert.equal(sectionsCut([main, flat], main, flat), true);
+  const canopy = { ...flat, open: true };
+  assert.equal(sectionsCut([main, canopy], main, canopy), false);
   // a dormer turned along with its turned roof is still a dormer (#634)
   const tp = section({ x1: 14, z1: 10, rotation: 25, pivot: [7, 5] });
   const td = proposeDormer(tp, "a", "d1");
