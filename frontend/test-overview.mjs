@@ -317,6 +317,21 @@ try {
       return [measured,o.card.view3d().hass.states["sensor.unrelated"].state];
     }finally{ o.layoutPins=original;db.hass=old; }
   }),[0,"11"]);
+  assert.deepEqual(await page.evaluate(async()=>{
+    const old=db.hass,o=over(),id="weather.zuhause";
+    const change=async states=>{
+      db.hass={...old,states};
+      await db.updateComplete;await o.updateComplete;
+      return rootOv().querySelector(".weather b").textContent;
+    };
+    try{
+      const current=old.states[id];
+      const changed=await change({...old.states,[id]:{...current,attributes:{...current.attributes,temperature:19}}});
+      const others=Object.fromEntries(Object.entries(old.states).filter(([key])=>!key.startsWith("weather.")));
+      const fallback=await change({...others,"weather.other":{...current,attributes:{...current.attributes,temperature:3}}});
+      return [changed.startsWith("19°"),fallback.startsWith("3°")];
+    }finally{db.hass=old;await db.updateComplete;await o.updateComplete}
+  }),[true,true],"weather stays live after unrelated sensor updates and station removal");
   await page.evaluate(()=>over().change({view:{explode:true}}));
   await page.waitForFunction(()=>over().viewer.explode);
   assert.ok(await page.evaluate(()=>!rootOv().querySelector('[data-group="building"]')&&over().group==="home"&&rootOv().querySelectorAll('.pin[data-kind="building"]').length===3));

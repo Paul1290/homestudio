@@ -32,9 +32,13 @@ export function packFloorLabels(labels, top, bottom, gap=5) {
   return ordered;
 }
 
+export function overlapsBar(bars,x,y,w,h) {
+  return bars.some(b=>x+w/2>b.left-4 && x-w/2<b.right+4 && y>b.top-5 && y-h<b.bottom+5);
+}
+
 // Keep each chip close to its physical level. Opposite side is preferable
 // to moving a label several storeys away from the floor it identifies.
-export function positionFloorLabels(labels,width,top,bottom,dock) {
+export function positionFloorLabels(labels,width,top,bottom,bars=[]) {
   const placed=[];
   const intersects=(a,b)=>a.x-a.width/2 < b.x+b.width/2+5 && a.x+a.width/2 > b.x-b.width/2-5
     && a.y-a.h < b.y+5 && a.y > b.y-b.h-5;
@@ -48,7 +52,7 @@ export function positionFloorLabels(labels,width,top,bottom,dock) {
         const x=Math.min(width-w/2-8,Math.max(w/2+8,side==="right"?l.right+w/2+10:l.left-w/2-10));
         const y=Math.min(bottom,Math.max(top+h,l.y+h/2+shift));
         const box={...l,x,y,h,width:w,side};
-        if(dock&&x+w/2>dock.left-4&&x-w/2<dock.right+4&&y>dock.top-5&&y-h<dock.bottom+5)continue;
+        if(overlapsBar(bars,x,y,w,h))continue;
         if(!placed.some(p=>intersects(box,p))){found=box;break;}
       }
       if(found)break;

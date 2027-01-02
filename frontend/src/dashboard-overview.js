@@ -5,7 +5,7 @@ import {roofPickMeshes,infoAnchor} from "./dashboard-info-anchor.js";
 import { infoPins, pinInView, infoPosition, editInfoPin, renderInfoCards, refreshInfoHistory } from "./dashboard-info.js";
 // Interactive house overview and embedded map, migrated from the shipped HomeStudio bundle.
 import { dashboardChrome } from "./dashboard-chrome.js";
-import { floorDistance, positionFloorLabels } from "./dashboard-labels.js";
+import { floorDistance, positionFloorLabels, overlapsBar } from "./dashboard-labels.js";
 
 import { floorGroups, mappedFloorId } from "./floor-groups.ts";
 
@@ -259,6 +259,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     connectedCallback() {
       super.connectedCallback();
       window.addEventListener("keydown", this.quickSearch);
+      // Reconnect to the rebuilt viewer even when HA reuses the same states.
+      if (this.hasUpdated) this.card?.requestUpdate();
     }
     disconnectedCallback() {
       window.removeEventListener("keydown", this.quickSearch);
@@ -303,6 +305,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         this.lastLayout===this.hostPanel._layout&&[...changed.keys()].every(k=>k==="hass"||
           k==="pageData"&&changed.get(k)?.id===this.pageData.id);
       this.lastLayout=this.hostPanel._layout;
+      // Re-discover an automatic weather entity on a registry change or clock
+      // tick, not by scanning every HA state on each unrelated sensor event.
+      if(!this.dataOnly || changed.get("hass")?.entities!==this.hass?.entities ||
+          this.weatherId && !this.hass?.states?.[this.weatherId]) this.weatherId=undefined;
       if (changed.has("pageData")&&!this.dataOnly) {
         const key = JSON.stringify([
           this.pageData.id,
@@ -535,7 +541,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         return;
       }
       const rack = this.renderRoot.querySelector(".rack");
-      const dock = this.renderRoot.querySelector(".dock");
       const top = rack.offsetTop;
       // Bars can be freely translated, including inside the scaled editor.
       const rect=layer.getBoundingClientRect(),scale=rect.width/layer.clientWidth||1;
@@ -550,15 +555,14 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         width: layer.clientWidth, height: layer.clientHeight, buttons,
         info: Array.from(this.renderRoot.querySelectorAll(".info-pin"),el=>({el,w:el.offsetWidth,h:el.offsetHeight})),
         top, bottom: top + rack.offsetHeight,
-        dock:bar(dock),
-        bars:this.infoItems?.length?Array.from(this.renderRoot.querySelectorAll(".camera,.crumbs,.identity,.context"),bar).filter(Boolean):[],
+        bars:Array.from(this.renderRoot.querySelectorAll(".camera,.crumbs,.identity,.context,.dock,.focusDetail"),bar).filter(Boolean),
       };
       this.project();
     }
     project = () => {
       const v=this.viewer;
       if(!v||!this.pinBounds)return;
-      const {width,height,buttons,info,top,bottom,dock}=this.pinBounds;
+      const {width,height,buttons,info,top,bottom,bars}=this.pinBounds;
       if(!width||!height)return;
       const vector=v.controls.view.target.clone(),cam=v.camera.position;
       const project=(x,y,z)=>{
@@ -594,7 +598,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         ?levels.filter(l=>l.item.planId===plan):[];
       const floorPositions=new Map();
       if(chosen.length){
-        for(const l of positionFloorLabels(chosen,width,top+8,bottom-8,dock)){
+        for(const l of positionFloorLabels(chosen,width,top+8,bottom-8,bars)){
           floorPositions.set(l.index,l);
         }
       }
@@ -618,7 +622,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         if(!item.focus)v.raiseBuildingLabel(point,roofMeshes??=v.labelRoofMeshes());
         const p=point.clone().project(v.camera),x=(p.x+1)*width/2,y=(1-p.y)*height/2;
         const hide=p.z>1||p.z < -1||x<w/2||x>width-w/2||y<top+46||y>bottom-26||
-          (dock&&x+w/2>dock.left-4&&x-w/2<dock.right+4&&y+26>dock.top&&y-46<dock.bottom)||
+          overlapsBar(bars,x,y,w,h)||
           placed.some(b=>Math.abs(x-b.x)<(w+b.w)/2+8&&Math.abs(y-b.y)<Math.max(h,b.h)+4)||
           !item.focus&&v.buildingBlocked(point,roofMeshes);
         if(button.hidden!==hide)button.hidden=hide;
@@ -864,7 +868,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     }
     weather() {
       const widget = this.pageData.widgets.find((w) => w.kind === "weather");
-      const state = this.hass?.states?.[widget?.entityId || weatherEntity(this.hass)];
+      if(this.weatherId===undefined) this.weatherId=widget?.entityId || weatherEntity(this.hass);
+      const state = this.hass?.states?.[this.weatherId];
       const value = state?.attributes?.temperature,
         condition = state?.state;
       const symbol = /rain|pour|hail|lightning/.test(condition) ? "rain" : condition === "sunny" ? "sun" : "cloud";
@@ -1202,7 +1207,13 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       }
     }
     header(ui) {
-      const time = new Date(this.tick ?? Date.now());
+      const time = this.tick ?? Date.now();
+      if(this.clockTick!==time){
+        this.clockTick=time;
+        const date=new Date(time);
+        this.clockTime=date.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
+        this.clockDate=date.toLocaleDateString("de-DE",{weekday:"short",day:"numeric",month:"short"});
+      }
       const name = ui.showTitle || ui.showGreeting;
       const kiosk = ui.showKiosk && (this.hostPanel.setKiosk || this.hostPanel.editing) && ![...ui.buttons, ...ui.cameraButtons].some(b => b.visible && b.action === "expand");
       const context = ui.showWeather || ui.showDate || ui.showClock || kiosk;
@@ -1217,8 +1228,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         </div>` : nothing}
         ${context ? html`<div class="context">${this.grip("context")}
           ${ui.showClock || ui.showDate ? html`<div class="clock">
-            ${ui.showClock ? html`<b>${time.toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"})}</b>` : nothing}
-            ${ui.showDate ? html`<span class="date">${time.toLocaleDateString("de-DE", {weekday:"short", day:"numeric", month:"short"})}</span>` : nothing}
+            ${ui.showClock ? html`<b>${this.clockTime}</b>` : nothing}
+            ${ui.showDate ? html`<span class="date">${this.clockDate}</span>` : nothing}
           </div>` : nothing}
           ${ui.showWeather ? this.weather() : nothing}
           ${kiosk ? this.button(this.kiosk ? "shrink" : "expand", this.kiosk ? "Kiosk beenden" : "Kioskmodus",

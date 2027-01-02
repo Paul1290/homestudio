@@ -21,7 +21,19 @@ const common = {
   logLevel: "info",
 };
 
-const viewerConfig = { ...common, entryPoints: ["src/viewer/viewer3d.ts"], outfile: `${out}/homestudio-3d.js` };
+// esbuild does not minify the GLSL inside template strings. Keep line breaks
+// (including preprocessor directives) and strip only indentation and comment lines.
+const themeShader = {
+  name: "theme-shader",
+  setup(b) {
+    b.onLoad({filter: /[/\\]viewer[/\\]theme\.ts$/}, ({path}) => ({
+      contents: readFileSync(path,"utf8").replace(/const (?:MORPH_MASK_)?GLSL = `[^`]*`/g,
+        shader => shader.replace(/^[ \t]*(?:\/\/.*)?/gm,"")),
+      loader: "ts",
+    }));
+  },
+};
+const viewerConfig = { ...common, plugins:watch?[]:[themeShader], entryPoints: ["src/viewer/viewer3d.ts"], outfile: `${out}/homestudio-3d.js` };
 // Walk and pathfinding are not needed for a normal house render.
 const thermalConfig = { ...common, entryPoints: ["src/viewer/thermal-entry.js"], outfile: `${out}/homestudio-thermal.js` };
 const floorHeatingConfig = {...common,entryPoints:["src/floor-heating.ts"],outfile:`${out}/homestudio-floor-heating.js`};

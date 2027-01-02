@@ -37,8 +37,12 @@ class HomeWaste extends LitElement {
   protected shouldUpdate(changes:PropertyValues<this>) {
     const previous=changes.get("hass");
     if (!this.hass || !this.isConnected) return false;
+    // An imported all-day calendar only needs a clock refresh at midnight.
+    if (this.imported.length && changes.size===1 && changes.has("tick") &&
+      new Date(changes.get("tick")!).toDateString()===new Date(this.tick).toDateString()) return false;
+    if (!this.imported.length && previous && previous.entities!==this.hass.entities) this.nextDiscovery=0;
     // Most HA state updates have nothing to do with the schedule.
-    if (previous && changes.size===1 && previous.connection===this.hass.connection && previous.user?.id===this.hass.user?.id &&
+    if (previous && changes.size===1 && this.nextDiscovery && previous.connection===this.hass.connection && previous.user?.id===this.hass.user?.id &&
       this.ids.every(id=>previous.states[id]===this.hass.states[id]) &&
       this.bins.every(b=>!b.bin_out || previous.states[b.bin_out]===this.hass.states[b.bin_out])) return false;
     return true;
@@ -62,7 +66,8 @@ class HomeWaste extends LitElement {
         this.expanded=false;
       }
       this.ids=ids;
-      this.nextDiscovery=Date.now()+600000;
+      // During HA startup the registry can precede the first calendar state.
+      this.nextDiscovery=Date.now()+(ids.length || this.imported.length ? 600000 : 60000);
     }
     if (!this.ids.some(id=>id.startsWith("calendar."))) return;
     const request = wasteCalendarsForHome(this.hass,this.ids,now);

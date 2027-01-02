@@ -33,3 +33,12 @@ test("crowded storeys use either side of the building, without overlapping",()=>
     assert.ok(Math.abs(a.x-b.x)>=(a.width+b.width)/2||Math.abs(a.y-b.y)>=Math.max(a.h,b.h));
   assert.ok(placed.every(l=>Math.abs(l.y-l.h/2-labels[l.index].y)<=36));
 });
+
+test("a moved toolbar displaces the floor name to the free side of the building",()=>{
+  const levels=[{left:230,right:380,y:190,width:100,height:26}];
+  const left={left:100,right:230,top:135,bottom:250};
+  const right={left:380,right:520,top:135,bottom:250};
+  assert.equal(positionFloorLabels(levels,600,5,380)[0].side,"left");
+  assert.equal(positionFloorLabels(levels,600,5,380,[left])[0].side,"right");
+  assert.deepEqual(positionFloorLabels(levels,600,5,380,[left,right]),[]);
+});

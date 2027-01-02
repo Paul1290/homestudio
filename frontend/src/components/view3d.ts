@@ -1063,6 +1063,10 @@ export class Fp3dView3d extends LitElement {
 
   protected firstUpdated(): void {
     this.observeStage();
+    // a tap into the 3D view closes the star menu, like any menu (#220)
+    this.renderRoot.querySelector(".hs3d-stage")?.addEventListener("pointerdown", (e) => {
+      if (this._central && !(e.target as Element | null)?.closest?.(".hs3d-central, .hs3d-central-btn")) this._central = false;
+    });
     // the microphone probe lives in the voice bundle: it shows once that has loaded
     if (this._micProbe) loadVoice().catch(() => (this._micProbe = false));
     // a touch means someone uses the screen: the director leaves them the view (a shot on screen stays)
@@ -1105,10 +1109,6 @@ export class Fp3dView3d extends LitElement {
       const mod = await load3d();
       if (!this.isConnected) return;
       const host = this.renderRoot.querySelector(".hs3d-stage") as HTMLElement;
-      // a tap into the 3D view closes the star menu, like any menu (#220)
-      host.addEventListener("pointerdown", (e) => {
-        if (this._central && !(e.target as Element | null)?.closest?.(".hs3d-central, .hs3d-central-btn")) this._central = false;
-      });
       // a graphics chip that lost its context right at the start of this version before starts without the newer
       // effects (#827); only a loss within the first seconds while the page is shown is remembered
       const startedAt = Date.now();

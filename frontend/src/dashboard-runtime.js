@@ -59,7 +59,9 @@ class DashboardStudio extends ne {
     this._time = Date.now();
     if (!this.editing) {
       this.lastRefresh = Date.now();
-      this.load();
+      // A save or reconnect can arrive while an older snapshot is in flight.
+      if (this.loading) this.refreshPending = true;
+      else this.load();
     }
   };
   connectedCallback() {
@@ -88,15 +90,21 @@ class DashboardStudio extends ne {
   async load(e = false) {
     if (!(!this.hass || this.loading || this._busy || !e && this._dirty)) {
       this.loading = true;
+      const initial = this._layout;
       try {
         let t = await B_(this.hass);
-        if (!this.isConnected || this._dirty && !e) return;
+        // A confirmed reload only discards edits present when it was requested.
+        if (!this.isConnected || this._layout !== initial || this._busy || this._dirty && !e) return;
         if (this._layout === null && this.editing && ["desktop","tablet","phone"].includes(t.layout.displayLayout)) this._device = t.layout.displayLayout;
         (this._layout === null || t.revision !== this.revision || e) && (this._layout = t.layout, this.revision = t.revision, this.hsModes = {}, this._overrides = {}, t.layout.pages.some((n) => n.id === this._page) || (this._page = t.layout.startPageId), this._selected = "", this._dirty = false), this._error = "", this.editing && !this._plans.length && (this._plans = (await Zo(this.hass)).plans);
       } catch (t) {
         this._error = gr(t);
       } finally {
         this.loading = false;
+        if (this.refreshPending) {
+          this.refreshPending = false;
+          if (this.isConnected) this.refreshDisplay();
+        }
       }
     }
   }
@@ -987,6 +995,8 @@ class DashboardPanel extends DashboardStudio {
   }
   syncKiosk() {
     const on = this.kioskActive;
+    if (this.appliedKiosk === on) return;
+    this.appliedKiosk = on;
     Object.assign(this.style, { position: on ? "fixed" : "", inset: on ? "0" : "", zIndex: on ? "2147483000" : "", width: on ? "100vw" : "", height: on ? (CSS.supports("height", "100dvh") ? "100dvh" : "100vh") : "calc(100vh - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px))", background: on ? "var(--primary-background-color, #101827)" : "" });
   }
 };

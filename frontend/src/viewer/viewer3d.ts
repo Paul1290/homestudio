@@ -1,3 +1,4 @@
+import { blocksLabel } from "./label-occlusion.ts";
 import { selectSceneLabels, type SceneLabel } from "./label-layout.ts";
 // 3D view (separate bundle, loaded on demand). Renders only when something changes.
 //
@@ -5195,12 +5196,14 @@ export class FloorplanViewer {
     if (hit) point.y = hit.point.y + 1;
   }
 
-  /** A ray from the camera through a screen point of the stage. */
+  /** Only surfaces between the camera and the anchor obscure the label. */
   buildingBlocked(point: Vector3, roofMeshes = this.labelRoofMeshes()): boolean {
-    const delta = point.clone().sub(this.camera.position);
-    const ray = new Raycaster(this.camera.position, delta.clone().normalize(), 0, delta.length() - .08);
+    const origin = this.camera.position, delta = point.clone().sub(origin);
+    const far = delta.length() - .08;
+    if (far <= 0) return false;
+    const ray = new Raycaster(origin, delta.normalize(), 0, far);
     for (const f of this.floors) {
-      if (f.group.visible && f.o > .5 && ray.intersectObjects([f.wallMesh, f.floorMesh].filter(m=>m.visible), false).length) return true;
+      if (f.group.visible && f.o > .5 && (blocksLabel(f.wallMesh, ray) || blocksLabel(f.floorMesh, ray))) return true;
     }
     return ray.intersectObjects(roofMeshes, false).length > 0;
   }
