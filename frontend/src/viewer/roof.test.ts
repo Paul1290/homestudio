@@ -494,3 +494,20 @@ test("a rotated flat dormer with a lip meets its slope in plan coordinates", () 
   assert.equal(at(1.8),0);
   assert.equal(at(3.21),0);
 });
+
+test("a short side wall generated under a secondary roof leaves no sliver in the window", () => {
+  const annex = {...small, x0:2, x1:5.25, z0:-.24, z1:2.7, overhang:.65, base:1.4, eave_a:1.4, eave_b:1.4};
+  const b = joinedRoof([pitched,annex]);
+  b.settings.wall_exterior = .24;
+  b.floors[0].openings=[{id:"w",type:"window",room_id:"r",edge:0,offset:5,width:2,sill:.9,height:1.4,
+    hinge:"left",leaves:1,swing:"in",cover:null,contact:null,contact2:null,tilt:null}];
+  for (const part of buildRoof(b)) {
+    for (const buf of [part.solid,part.lines,part.cheeks]) {
+      if (!buf) continue;
+      for (let i=0;i<buf.p.length;i+=3) {
+        const [x,y,z] = buf.p.slice(i,i+3);
+        assert.ok(x<=4 || x>=6 || y<=.9 || y>=2.3 || z<=-.241 || z>=0,`window fragment at ${x}, ${y}, ${z}`);
+      }
+    }
+  }
+});

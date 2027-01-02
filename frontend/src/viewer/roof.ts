@@ -282,6 +282,10 @@ function slabCovers(s: RoofSection): RoofCover[] {
   return pieces.map(ring => ({ depth: Infinity, poly: ring.map(([x, z]) => [x, z, s.eave_a + .25]) }));
 }
 
+function verticalPlanes(poly: Q[]): ClipVolume["planes"] {
+  return insideOf(poly).map(([x,z,c]) => v => x*v[0] + z*v[2] + c);
+}
+
 // Use the same contact line for slab, underside, parapet and edge strokes. The
 // vertices in the render buffers are x,y,z, while roof planes are x,z,height.
 function slabCuts(s: RoofSection, outline: Vec2[], covers: RoofCover[]): ClipVolume[] {
@@ -298,7 +302,7 @@ function slabCuts(s: RoofSection, outline: Vec2[], covers: RoofCover[]): ClipVol
     if (!eq) continue;
     const [a, b, k] = eq;
     const delta = (v: number[]) => a*v[0] + b*v[2] + k - top;
-    const planes: ClipVolume["planes"] = insideOf(poly).map(([x,z,c]) => v => x*v[0] + z*v[2] + c);
+    const planes = verticalPlanes(poly);
     planes.unshift(v => delta(v) - .001);
     if (Number.isFinite(depth)) planes.push(v => depth - delta(v));
     cuts.push({ planes });
@@ -482,6 +486,7 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
       ? {
           covers: plan.sloped ? coversIn(drawn, covers) : [],
           slab: plan.sloped ? undefined : covers,
+          windows,
           lines: plan.sloped ? coversIn(drawn, others.filter((q) => !plans.get(q)!.sloped || usable.indexOf(q) > usable.indexOf(sec)).flatMap((q) => plans.get(q)!.covers)) : [],
           wallU: plan.junction ? [sectionFrame(sec).u0, sectionFrame(sec).u1] : null,
         }
@@ -500,6 +505,7 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
 /** Other sections over this one (in its frame): its planes end where they go under them (#466, #605). */
 export interface SectionCut {
   slab?: RoofCover[];
+  windows?: RoofCover[];
   covers: LocalCover[];
   /** The covers whose meeting line (a valley) this section draws. */
   lines: LocalCover[];
@@ -701,6 +707,7 @@ export function pushSection(
   const flat = s.shape === "flat" || s.shape === "parapet";
   // A shed dormer often runs parallel to the main ridge. Its two gable
   // profiles are both cheeks. Choosing just one as the front left a hole.
+  const firstWall = walls.f.length;
   const wrap = slope && continuousDormer(s);
   for (const end of [0, 1] as const) {
     const profile = gableProfiles[end];
@@ -758,6 +765,15 @@ export function pushSection(
   for (const v of [0, w]) if (wrap || flat || pr.y(v) - THICK > base + .02)
     edge([u0, v], [u1, v], [0, v === 0 ? -1 : 1]);
   if (wrap || flat) for (const u of [u0, u1]) edge([u, 0], [u, w], [u === u0 ? -1 : 1, 0]);
+  // A cheek crossing the window at right angles is not in the host wall's
+  // plane. Clear only the opening itself, keeping the sill and lintel.
+  if (walls.f.length > firstWall && cut?.windows?.length) {
+    const cuts = cut.windows.map(({poly, depth}): ClipVolume => {
+      const lintel = poly[0][2] - yOff;
+      return {planes: [v => lintel-v[1], v => v[1]-lintel+depth, ...verticalPlanes(poly)]};
+    });
+    clipBuffer(walls, 3, cuts, firstWall);
+  }
 }
 
 /**
