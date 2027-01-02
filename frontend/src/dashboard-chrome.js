@@ -15,7 +15,7 @@ export const chromeRanges = {
 export function dashboardChrome(raw = {}, widgets = []) {
   const has = kind => widgets.some(w=>w.kind===kind);
   const result = {
-    sidebarMode:"context", showFloorPins:true, showKiosk:false, headerMode:"floating", headerAlign:"left", headerGlass:true, headerShadow:true,
+    sidebarMode:"context", showHomeStatus:true, showWaste:true, showFloorPins:true, showKiosk:false, headerMode:"floating", headerAlign:"left", headerGlass:true, headerShadow:true,
     showTitle:true, showGreeting:false, greeting:"Willkommen",
     showClock:has("clock"), showDate:has("clock"), showWeather:has("weather"),
     dockPosition:"bottom", dockAlign:"center", dockDirection:"horizontal", dockShadow:true,

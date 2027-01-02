@@ -202,6 +202,42 @@ test("a dormer's cheeks stand on the slope: nothing of them hangs in the room be
   assert.ok(n > 0);
 });
 
+for (const shape of ["flat", "parapet", "pent"] as const) {
+  test(`${shape} dormer joins both cheeks to the roof without covering a window`, () => {
+    const b = emptyBuilding();
+    b.settings.wall_exterior = 0.24;
+    b.floors = [{ ...newFloor("og", "OG", 2.75), height: 2.5, rooms: [rect("r", 8, 6)] }];
+    const main: RoofSection = { id: "main", x0: -.24, z0: -.24, x1: 8.24, z1: 6.24, shape: "gable", axis: "x",
+      eave_a: 3.7, eave_b: 3.7, pitch_a: 45, pitch_b: 45, base: 3.7 };
+    const d: RoofSection = { ...main, id: "bay", dormer: true, shape, x0: 2, x1: 6, z1: 2.7, pitch_a: 10,
+      eave_a: 5.6, eave_b: 5.6, base: 3.7, overhang: 0.16 };
+    const top = (z: number) => shape === "pent" ? d.eave_a + (z - d.z0) * Math.tan(10 * DEG) - .14 : d.eave_a;
+    const low = (z: number) => main.eave_a + (z - main.z0) - .14;
+    b.settings.roof = { type: "custom", pitch: 45, overhang: .4, sections: [main, d] };
+    const part = buildRoof(b).find(r => r.cheeks)!;
+    const p = part.cheeks!.p;
+    const plane = (axis: number, n: number) => {
+      const points: number[][] = [];
+      for (let i = 0; i < p.length; i += 9) {
+        if (![0, 3, 6].every(k => Math.abs(p[i+k+axis] - n) < 1e-6)) continue;
+        for (const k of [0, 3, 6]) points.push([p[i+k], 2.75 + p[i+k+1], p[i+k+2]]);
+      }
+      return points;
+    };
+    const front = plane(2,d.z0).map(p => p[1]);
+    assert.ok(front.length && Math.min(...front) >= 5.25 - 1e-6, "window below wall top stays unobstructed");
+    assert.ok(Math.abs(Math.max(...front)-top(d.z0))<1e-6, "no gap at the lintel");
+    for (const x of [d.x0,d.x1]) {
+      const side = plane(0,x);
+      assert.ok(side.length >= 3, `missing cheek at ${x}`);
+      assert.ok(side.every(([,y,z])=>y>=low(z)-1e-6&&y<=top(z)+1e-6));
+      assert.ok(side.some(([,y,z])=>Math.abs(z-d.z0)<1e-6&&Math.abs(y-top(z))<1e-6));
+      assert.ok(side.some(([,y,z])=>Math.abs(y-low(z))<1e-6&&Math.abs(y-top(z))<1e-6), "slope intersection");
+    }
+    assert.equal(plane(2,d.z1).length,0,"no rear panel inside the attic");
+  });
+}
+
 test("a dormer and the slope it sits on each keep only what shows above the other, and meet in two valleys (#1315)", () => {
   // a gable roof from 3.7 m at 40° over an attic floor; a wide dormer with low eaves (4.6 m, 30°) and a wide overhang,
   // drawn deeper than its ridge needs: its ridge (5.52 m) meets the slope at z = 1.93, its eaves already at z = 0.83

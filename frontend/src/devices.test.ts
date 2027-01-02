@@ -1110,3 +1110,17 @@ test("a robot with maps of several floors cleans on the floor of the room it rep
   assert.equal(find("Büro", new Set(["down"])), null);
   assert.equal(find("Garage"), null);
 });
+
+test("manually linked room temperatures and idle sensors get thermostat priority",async()=>{
+  const {temperatureMarker}=await import("./devices.ts");
+  const hass={states:{
+    "sensor.room":{attributes:{device_class:"temperature"}},
+    "sensor.external":{attributes:{unit_of_measurement:"°C"}},
+    "sensor.boiler":{attributes:{device_class:"temperature"}},
+  }} as unknown as HomeAssistant;
+  const linked=new Set(["sensor.manual"]);
+  for(const id of ["sensor.room","sensor.manual","climate.hall","sensor.external"])
+    assert.equal(temperatureMarker(hass,id,"hall",linked),true);
+  for(const id of ["sensor.boiler","light.room","sensor.missing"])
+    assert.equal(temperatureMarker(hass,id,"hall",linked),false);
+});

@@ -23,7 +23,7 @@ test("annotation scene, building, grouped levels and focus visibility",()=>{
   assert.equal(pinInView({...pin,visibility:"all",distance:0},scope),false);
 });
 test("chart uses actual time spacing; missing, constant and non-numeric history are safe",()=>{
-  assert.equal(historyCurve([{s:"unavailable"}]),"");
+  assert.equal(historyCurve([null,{s:"  "},{s:"unavailable"},{s:"5"}]),"");
   assert.equal(historyCurve([{s:"10",lu:1},{s:"15",lu:2},{s:"20",lu:5}]),"0,30 30,17 120,4");
   assert.equal(historyCurve([{state:"2",lu:1},{state:"2",lu:3}]),"0,17 120,17");
 });
@@ -34,9 +34,31 @@ test("positions retain world coordinates and undo split/explode offsets",()=>{
 test("history requests are batched and throttled",async()=>{
  const calls=[],over={hass:{callWS:async req=>{calls.push(req);return {"sensor.power":[{s:"2"},{s:"3"}]};}},isConnected:true,requestUpdate(){}};
  await refreshInfoHistory(over,[pin,pin]);await refreshInfoHistory(over,[pin]);
- assert.equal(calls.length,1);assert.deepEqual(calls[0].entity_ids,["sensor.power"]);assert.equal(over.infoHistory["sensor.power"].length,2);
+ assert.equal(calls.length,1);assert.deepEqual(calls[0].entity_ids,["sensor.power"]);assert.equal(over.infoHistory["sensor.power"],"0,30 120,4");
 });
 
+
+test("only the newest chart response is used after changing tabs or reconnecting",async()=>{
+  const pending=[];
+  const over={isConnected:true,hass:{callWS:()=>new Promise((resolve,reject)=>pending.push({resolve,reject}))},requestUpdate(){}};
+  const old=refreshInfoHistory(over,[pin]);
+  await refreshInfoHistory(over,[]);
+  const current=refreshInfoHistory(over,[pin]);
+  pending[1].resolve({"sensor.power":[{s:"8"},{s:"1"}]});
+  await current;
+  pending[0].resolve({"sensor.power":[{s:"2"},{s:"3"}]});
+  await old;
+  assert.equal(over.infoHistory["sensor.power"],"0,4 120,30");
+  over.hass.connection={};
+  const late=refreshInfoHistory(over,[pin]);
+  over.hass.connection={};
+  const latest=refreshInfoHistory(over,[pin]);
+  pending[3].resolve({"sensor.power":[{s:"5"},{s:"5"}]});
+  await latest;
+  pending[2].reject(Error("old connection"));
+  await late;
+  assert.equal(over.infoHistory["sensor.power"],"0,17 120,17");
+});
 
 test("roof cards follow the exact part, including split-level gap and fade",()=>{
  const mesh={isMesh:true,material:{}},part={floorId:"og",faces:["roof:a"],rest:5,group:{visible:true,position:{y:9},children:[mesh]}};

@@ -3,6 +3,7 @@ import { repeat } from "lit/directives/repeat.js";
 import { fetchBuilding, listPlans } from "./api.ts";
 import { searchIndex } from "./search.ts";
 import { weatherEntity } from "./weather.ts";
+import { registerHomeWaste } from "./components/home-waste.ts";
 import { STYLES } from "./looks.ts";
 import { translate } from "./i18n.ts";
 import type { HomeAssistant } from "./types.ts";
@@ -12,6 +13,7 @@ const deps = {LitElement,html,css,nothing,repeat,loadPlans:listPlans,loadBuildin
 let loading: Promise<void> | undefined;
 export function loadDashboard(): Promise<void> {
   if (!loading) {
+    registerHomeWaste();
     const url = new URL(`./homestudio-dashboard.js?v=${__HS_DASHBOARD_HASH__}`, import.meta.url);
     loading = import(url.href).then(module => module.registerDashboard(deps)).catch(error => {
       loading = undefined;

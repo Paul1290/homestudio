@@ -70,8 +70,9 @@ export function pinInView(pin,{scene,building,floor,group,heat}){
 }
 export function historyCurve(rows){
   const points=(Array.isArray(rows)?rows:[]).flatMap((r,i)=>{
+    if(!r)return [];
     const raw=r.s??r.state,n=Number(raw),stamp=r.lu??r.lc??r.last_updated??r.last_changed;
-    if(raw==null||raw===""||!Number.isFinite(n))return [];
+    if(raw==null||!String(raw).trim()||!Number.isFinite(n))return [];
     const t=typeof stamp==="number"?stamp:Date.parse(stamp);
     return [{n,t:Number.isFinite(t)?t:i}];
   });
@@ -298,7 +299,7 @@ export function renderInfoCard(html,nothing,pin,{hass,history,preview=false,sele
       const toggle=row.type==="button"&&row.action==="toggle";
       const value=toggle?({on:"Ein",off:"Aus"}[state?.state]??"—"):row.type==="button"&&row.action==="scene"?"Starten":sensorValue(state,hass?.locale?.language);
       const iconPos=row.iconOnly?"only":row.iconPosition==="inherit"?pin.iconPosition:row.iconPosition;
-      const curve=row.type==="chart"?historyCurve(history?.[row.entity]):"";
+      const curve=row.type==="chart"&&history?.[row.entity];
       const effect=rowEffect(row,hass?.states),part=row.iconOnly?"icon":row.part;
       const content=row.iconOnly?ico(row.icon||pin.icon||"mdi:power"):html`${iconPos!=="none"?ico(row.icon||(simple?pin.icon:"")):nothing}
         ${row.type==="icon"?label?html`<span><small title=${label}>${label}</small></span>`:nothing:html`<span><small title=${label}>${label}${simple&&!device&&!label.endsWith(":")?":":""}</small><b title=${value}>${value}</b></span>`}
@@ -345,12 +346,23 @@ export function renderInfoCards(html,nothing,over,pins){
 export async function refreshInfoHistory(over,pins){
   const ids=[...new Set(pins.flatMap(p=>p.rows.filter(r=>(r.type==="chart"||over.group==="energy"&&linksEnergy(p)&&r.type==="value")&&r.entity).map(r=>r.entity)))].sort().slice(0,48);
   const key=ids.join("|"),now=Date.now();
-  if(over.infoHistoryKey===key&&now-(over.infoHistoryTime??0)<300000)return;
-  if(globalThis.document?.hidden)return;
-  over.infoHistoryKey=key;over.infoHistoryTime=now;
+  const prev=over.historyRequest,connection=over.hass?.connection;
+  if(prev?.key===key&&prev.connection===connection&&now<prev.next)return;
+  if(globalThis.document?.hidden||!over.isConnected)return;
+  // Compare requests by identity. Home → Energie → Home can request the same
+  // entity set twice and the older response may arrive last.
+  const request=over.historyRequest={key,connection,next:now+300000};
   if(!ids.length){over.infoHistory={};return;}
   try{
     const result=await over.hass.callWS({type:"history/history_during_period",start_time:new Date(now-86400000).toISOString(),entity_ids:ids,minimal_response:true,no_attributes:true,significant_changes_only:false});
-    if(over.isConnected&&over.infoHistoryKey===key){over.infoHistory=result??{};over.requestUpdate();if(over.hostPanel?.canEdit)over.hostPanel.requestUpdate();}
-  }catch{if(over.isConnected&&over.infoHistoryKey===key){over.infoHistory={};over.requestUpdate();}}
+    if(!over.isConnected||over.historyRequest!==request)return;
+    // Only the small SVG polylines are shared by the editor, Home and Energy.
+    over.infoHistory=Object.fromEntries(ids.map(id=>[id,historyCurve(result?.[id])]));
+  }catch{
+    if(!over.isConnected||over.historyRequest!==request)return;
+    request.next=Date.now()+60000;
+    over.infoHistory={};
+  }
+  over.requestUpdate();
+  if(over.hostPanel?.canEdit)over.hostPanel.requestUpdate();
 }

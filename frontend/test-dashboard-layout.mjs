@@ -60,6 +60,7 @@ try {
       ...source, user:{...source.user,is_admin:true},
       locale:{...source.locale,language:"de-DE"},
       states:{...source.states,
+        "sensor.abholung":{entity_id:"sensor.abholung",state:"1",attributes:{friendly_name:"Gelbe Tonne"}},
         "sensor.test_pv":{entity_id:"sensor.test_pv",state:"0.16",attributes:{friendly_name:"PV Leistung",unit_of_measurement:"kW"}},
         "sensor.test_temp":{entity_id:"sensor.test_temp",state:"21",attributes:{friendly_name:"Temperatur"}},
         "light.test_light":{entity_id:"light.test_light",state:"on",attributes:{friendly_name:"Testlicht"}},
@@ -148,7 +149,17 @@ try {
     };
   });
   await openPrefs("Navigation & Seitenleiste");
-  await change('[data-chrome="sidebarMode"]',"overview"); await settled();
+  assert.equal(await page.evaluate(()=>ed.shadowRoot.querySelector('[data-chrome="sidebarMode"]')===null),true);
+  await change('[data-chrome="showHomeStatus"]',false); await settled();
+  await page.evaluate(()=>ed.shadowRoot.querySelector("hs3d-waste-settings").shadowRoot.querySelector("summary").click());
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("hs3d-waste-settings").shadowRoot.querySelector("input"));
+  await page.evaluate(()=>{
+    const field=ed.shadowRoot.querySelector("hs3d-waste-settings").shadowRoot.querySelector("input");
+    field.value="sensor.abholung";
+    field.dispatchEvent(new Event("change"));
+  });
+  await settled();
+  assert.deepEqual(await page.evaluate(()=>ed.page.chrome.wasteSources),["sensor.abholung"]);
   await change('[data-chrome="pathOpacity"]',40); await settled();
   assert.equal(await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".shell").style.getPropertyValue("--path-alpha")),"40%");
   await openPrefs("3D-Beschriftungen");
@@ -436,7 +447,8 @@ try {
   await click("header button","Speichern"); await page.waitForFunction(()=>!ed._dirty&&!ed._busy);
   assert.ok(await page.evaluate(()=>savedLayout.pages[0].chrome.infoPins[0].title==="PV & Temperatur"&&savedLayout.pages[0].chrome.infoPins[0].rows.length===3&&savedLayout.pages[0].chrome.infoPins[0].rows[2].slot===1&&savedLayout.pages[0].chrome.infoPins[1].attachment==="roof"));
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.showTitle), false);
-  assert.deepEqual(await page.evaluate(()=>Object.fromEntries(["pathOpacity","floorPinDistance","floorPinSize","floorPinOpacity","thermalBadgeDistance","thermalCardDistance","thermalPipeDistance","sidebarMode","showFloorPins"].map(k=>[k,savedLayout.pages[0].chrome[k]]))),{pathOpacity:40,floorPinDistance:35,floorPinSize:90,floorPinOpacity:60,thermalBadgeDistance:5,thermalCardDistance:12,thermalPipeDistance:7,sidebarMode:"overview",showFloorPins:false});
+  assert.deepEqual(await page.evaluate(()=>savedLayout.pages[0].chrome.wasteSources),["sensor.abholung"]);
+  assert.deepEqual(await page.evaluate(()=>Object.fromEntries(["pathOpacity","floorPinDistance","floorPinSize","floorPinOpacity","thermalBadgeDistance","thermalCardDistance","thermalPipeDistance","showHomeStatus","showFloorPins"].map(k=>[k,savedLayout.pages[0].chrome[k]]))),{pathOpacity:40,floorPinDistance:35,floorPinSize:90,floorPinOpacity:60,thermalBadgeDistance:5,thermalCardDistance:12,thermalPipeDistance:7,showHomeStatus:false,showFloorPins:false});
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "furniture").visible), false);
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "fit").showLabel), true);
   const roofPrefs = () => page.evaluate(() => Object.fromEntries(
@@ -480,10 +492,22 @@ try {
   assert.equal(await page.evaluate(()=>infoEvents.length),count,"arrow must not also open the sensor");
   await page.waitForFunction(()=>live.group==="energy"&&live.shadowRoot.querySelector(".energy-reading polyline"));
   assert.equal(await page.evaluate(()=>live.shadowRoot.querySelector(".energy-reading strong").textContent),"0,16 kW");
+  assert.deepEqual(await page.evaluate(async()=>{
+    const id="sensor.test_pv", old=ed.hass, curve=live.shadowRoot.querySelector(".energy-reading polyline").getAttribute("points");
+    ed.hass={...old,states:{...old.states,[id]:{...old.states[id],state:"5.25"}}};
+    await ed.updateComplete;await live.updateComplete;
+    const v=live.shadowRoot.querySelector(".energy-reading strong").textContent;
+    const same=curve===live.shadowRoot.querySelector(".energy-reading polyline").getAttribute("points");
+    const pin=live.shadowRoot.querySelector(".info-pin[data-simple] b").textContent;
+    ed.hass=old;
+    return [v,pin,same];
+  }),["5,25 kW","5,25 kW",true],"live energy reading and pin update while the curve stays available");
   await page.evaluate(()=>live.shadowRoot.querySelector(".energy-reading").click());
   assert.equal(await page.evaluate(()=>infoEvents.at(-1)),"sensor.test_pv");
   await page.evaluate(()=>live.shadowRoot.querySelector('[data-group="home"]').click());await settled();
   assert.deepEqual(await page.evaluate(()=>live.homeItems[0].frame),frame);
+  assert.ok(await page.evaluate(()=>!live.shadowRoot.querySelector(".home-status,.building-switch,.level-grid,.building-list")),"only the configured Home cards remain");
+  assert.ok(await page.evaluate(()=>live.shadowRoot.querySelector("hs3d-home-waste")?.shadowRoot?.textContent.includes("Gelbe Tonne")));
   assert.equal(await page.evaluate(()=>live.shadowRoot.querySelectorAll(".home-card").length),2);
   await page.waitForFunction(()=>live.shadowRoot.querySelector(".home-card polyline"));
   assert.ok(await page.evaluate(()=>live.shadowRoot.querySelector('.home-card button[data-effect=pulse][aria-label="Außenbeleuchtung"]')&&live.shadowRoot.querySelector(".home-card[data-solar]").offsetHeight===150));
@@ -543,6 +567,20 @@ try {
     wx.hass=weatherHass;wx.widget={entityId:"weather.test"};document.body.append(wx);
   });
   await page.waitForFunction(()=>weatherSubs.length===2);
+  assert.deepEqual(await page.evaluate(async()=>{
+    const original=wx.render;
+    let count=0;
+    wx.render=function(){count++;return original.call(this)};
+    wx.hass={...weatherHass,states:{...weatherHass.states,"sensor.other":{state:"7"}}};
+    await wx.updateComplete;
+    const skipped=count===0;
+    const current=weatherHass.states["weather.test"];
+    wx.hass={...weatherHass,states:{"weather.test":{...current,attributes:{...current.attributes,temperature:15}}}};
+    await wx.updateComplete;
+    const reading=wx.shadowRoot.querySelector(".reading strong").textContent;
+    wx.render=original;wx.hass=weatherHass;
+    return [skipped,reading,weatherSubs.length];
+  }),[true,"15°",2]);
   await page.evaluate(()=>{
     weatherSubs[0].cb({forecast:[{temperature:14,templow:7,datetime:"2026-12-30",condition:"sunny"},
       {temperature:9,templow:2,datetime:"2026-12-31",condition:"rainy",precipitation_probability:65}]});

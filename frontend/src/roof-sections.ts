@@ -996,7 +996,7 @@ function clipHalf(poly: readonly Q[], [a, b, c]: Half): Q[] {
 }
 
 /** The plane through a polygon as height = α·u + β·v + γ (null when it has no area in the plan). */
-function planeOf(poly: readonly Q[]): Half | null {
+export function planeOf(poly: readonly Q[], minArea = 1e-9): Half | null {
   // the corner farthest from the first one and the one farthest off that line: a polygon clipped along its own
   // edges may repeat a corner, and three corners in a row span no plane
   const p0 = poly[0];
@@ -1014,7 +1014,7 @@ function planeOf(poly: readonly Q[]): Half | null {
       p2 = p;
     }
   }
-  if (Math.abs(det) < 1e-9) return null;
+  if (Math.abs(det) < minArea) return null;
   const vx = p2[0] - p0[0];
   const vz = p2[1] - p0[1];
   const dy1 = p1[2] - p0[2];

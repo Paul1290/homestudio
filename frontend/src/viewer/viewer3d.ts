@@ -97,6 +97,8 @@ export interface ViewerOptions {
   onBack?: () => void;
   /** Short tap on a device marker. */
   onDeviceTap?: (entityId: string, x: number, y: number) => void;
+  /** A confirmed scene tap, after orbit, pan, pinch and hold have been ruled out. */
+  onSceneTap?: () => void;
   onThermalTap?: (hit:ThermalSelection)=>void;
   groundCanvas?: (floors:readonly Floor[],studio:boolean,cx:number,cz:number,span:number)=>HTMLCanvasElement;
   /** Double tap on a room of the opened floor (without it, a double tap goes one level back). */
@@ -127,6 +129,8 @@ function exteriorLamp(d:DeviceMarker) {
 }
 
 export interface DeviceMarker {
+  /** Room thermometer or thermostat, independent of current heating state. */
+  temperature?: boolean;
   /** entity_id */
   id: string;
   /** A small label under the pin (the device's own name, #156); empty = none. */
@@ -2812,6 +2816,7 @@ export class FloorplanViewer {
       drop: () => this.dropFurniture(),
       back: () => this.options.onBack?.(),
       doubleTap: (x, y) => {
+        this.options.onSceneTap?.();
         const hit = this.floorId && this.options.onRoomDoubleTap ? this.pick(x, y) : null;
         if (hit && !("entity" in hit) && hit.roomId) this.options.onRoomDoubleTap!(hit.floorId, hit.roomId);
         else this.options.onBack?.();
@@ -5336,6 +5341,7 @@ export class FloorplanViewer {
       cb(fv && p ? { floorId: fv.floor.id, x: p[0], z: p[1] } : null);
       return;
     }
+    this.options.onSceneTap?.();
     if(!this.furnish && this.options.onThermalTap){
       const heat=this.thermalHooks?.pick(this.rayAt(x,y));
       if(heat)return this.options.onThermalTap(heat);
@@ -6690,7 +6696,7 @@ export class FloorplanViewer {
     const offer = this.adaptiveLabels ? (el:HTMLElement,x:number,y:number,kind:SceneLabel<HTMLElement>["kind"],priority:number,wide=false) => {
       // Approximate hidden sizes conservatively; when visible use the actual
       // dimensions too. Do not move a label away from its corresponding object.
-      const text=el.textContent?.trim().length??0;
+      const text=el.textContent?.length??0;
       const estimated=kind==="room"?Math.min(250,Math.max(54,text*9+24)):wide?Math.min(300,48+text*9):54;
       const key=el.className+":"+el.textContent;
       let size=this.labelMetrics.get(el);
@@ -6714,7 +6720,7 @@ export class FloorplanViewer {
         v.set(rp.cx, baseY, rp.cz).project(this.camera);
         const off = v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1;
         const x=(v.x+1)*w/2,y=(1-v.y)*h/2;
-        if(!off&&offer)offer(rp.pin,x,y,"room",3,true);
+        if(!off&&offer)offer(rp.pin,x,y,"room",this.roomInfo.has(rp.room.id)?4:3,true);
         else this.place(rp.pin,off?null:`translate(${x}px, ${y}px) translate(-50%, -50%)`);
       }
     }
@@ -6801,8 +6807,8 @@ export class FloorplanViewer {
         pin.classList.toggle("hs3d-dev-dim", mode === "dim");
       }
       const x=(v.x+1)*w/2,y=(1-v.y)*h/2;
-      // Keep thermostats ahead of room captions, below alerts and selected-room devices.
-      if(offer)offer(pin,x,y,alert?"alert":"device",alert?8:d.roomId===this.roomId&&this.roomId?5:d.id.startsWith("climate.")?4:d.active?2:1,mode==="full"||!!d.caption||!!d.ownName);
+      // Keep room temperatures ahead of room captions, below alerts and selected-room devices.
+      if(offer)offer(pin,x,y,alert?"alert":"device",alert?8:d.roomId===this.roomId&&this.roomId?5:d.temperature?4:d.active?2:1,mode==="full"||!!d.caption||!!d.ownName);
       else this.place(pin,`translate(${x}px, ${y}px) translate(-50%, -50%)`);
     }
   }

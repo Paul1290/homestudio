@@ -5,7 +5,7 @@ import { heatingEntities, loadFloorHeating } from "../load-floor-heating.ts";
 import { css, html, LitElement, nothing, svg, type PropertyValues } from "lit";
 import { animatedPower, configuredAction, ventilationFlows, type DeviceActions } from "../studio-controls.ts";
 import { linesField } from "./lines-field.ts";
-import { carState, type CarState, heatSensorOn, roomClimateValue,
+import { carState, type CarState, heatSensorOn, roomClimateValue, temperatureMarker,
   appColor,
   areaEntities,
   coverCalls,
@@ -1108,8 +1108,6 @@ export class Fp3dView3d extends LitElement {
       // a tap into the 3D view closes the star menu, like any menu (#220)
       host.addEventListener("pointerdown", (e) => {
         if (this._central && !(e.target as Element | null)?.closest?.(".hs3d-central, .hs3d-central-btn")) this._central = false;
-        if (this._info) this._info = null;
-        if(this._hsHeatSelection)this._hsHeatSelection=null;
       });
       // a graphics chip that lost its context right at the start of this version before starts without the newer
       // effects (#827); only a loss within the first seconds while the page is shown is remembered
@@ -1125,6 +1123,10 @@ export class Fp3dView3d extends LitElement {
           floor.rooms.length === 1 ? translate(this.hass, "floor_rooms_one") : translate(this.hass, "floor_rooms", { n: floor.rooms.length }),
         onBack: () => this.fire("back", {}),
         onDeviceTap: (id, x, y) => this.onDeviceTap(id, x, y),
+        onSceneTap: () => {
+          this._info = null;
+          this.closeThermalDetails();
+        },
         onThermalTap: hit=>this.onThermalTap(hit),
         groundCanvas,
         onDeviceHold: (id, x, y) => this.onDeviceHold(id, x, y),
@@ -1472,6 +1474,11 @@ export class Fp3dView3d extends LitElement {
     const carSpots = new Set(
       hasFeature("auto_pro") ? b.floors.flatMap((fl) => fl.furniture.filter((f) => f.type === "parking" && f.car && parkedVehicle(hass, f)).map((f) => f.id)) : [],
     );
+    const linked = new Set<string>();
+    for (const f of b.floors) for (const room of f.rooms) {
+      const temp = room.climate?.temperature;
+      if (temp && temp !== "none") linked.add(temp);
+    }
     v.setDevices([
       ...[...deviceMarkers, ...furniture.markers, ...this.lockMarkers(hass, b)].map((m) => {
         // "without watts" drops the power badge (a plug shows only on / off)
@@ -1485,7 +1492,7 @@ export class Fp3dView3d extends LitElement {
         // (only while the cards show at all: else the pin stays – it vanished with no card in its place)
         const carded = this.cardsOn() && ((hasFeature("sound") && this.mediaCardUp(hass, m.id)) || (hasFeature("auto_pro") && !!m.furnitureId && carSpots.has(m.furnitureId)));
         // a lock at its door asks for its text itself (full): the symbol mode does not take that away
-        return { ...marker, pin: this.showPin(marker) && !carded, full: m.show === "always" || m.full === true, caption };
+        return { ...marker, temperature: temperatureMarker(hass, m.id, m.roomId, linked), pin: this.showPin(marker) && !carded, full: m.show === "always" || m.full === true, caption };
       }),
       // Energie Pro: the street end of the grid cable carries a pin with what comes in or goes out
       ...(pro && (this.flows ?? this._flows) && !this.dimmed && summary.grid !== null ? [this.gridPin(hass, b, summary.grid)] : []).filter((m): m is NonNullable<typeof m> => !!m),
@@ -1912,7 +1919,7 @@ export class Fp3dView3d extends LitElement {
     // a phone's labels carry the floor's name alone: the counts stand in the bar's rooms menu
     v.setFloorInfo(new Map([...counts].map(([id, c]) => [id, this.clean && this._narrowStage ? "" : floorInfoText(hass, c)])));
     // the phone's "What is going on?" list reads what was just worked out (see nowInput)
-    this.fire("status-change", {});
+    this.fire("status-change", { counts });
     // daylight: sun through the windows and a lighter sky
     const sun = hass.states["sun.sun"]?.attributes;
     const elevation = typeof sun?.elevation === "number" ? sun.elevation : null;

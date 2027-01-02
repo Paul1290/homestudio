@@ -408,7 +408,8 @@ export class OrbitControls {
     if (this.held) {
       this.held = false;
       this.down = null;
-    } else if (this.down && !this.down.moved && e.type === "pointerup" && performance.now() - this.down.time < 400) {
+    } else if (this.down && !this.down.moved && e.type === "pointerup" && performance.now() - this.down.time < 400 &&
+      Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) <= 6) {
       const rect = this.el.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;

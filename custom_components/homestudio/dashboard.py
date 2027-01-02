@@ -310,6 +310,10 @@ _CHROME = vol.Schema(
         vol.Optional("roofTransparency"): _finite_range(0, 100),
         vol.Optional("pathOpacity"): _NUMBER,
         vol.Optional("floorPinDistance"): _finite_range(2, 120),
+        vol.Optional("wasteSources"): vol.All(
+            [vol.All(str, vol.Length(max=255), vol.Match(r"^(calendar|sensor)\.[a-z0-9_]+\Z"))],
+            vol.Length(max=12),
+        ),
         vol.Optional("sidebarMode"): vol.In(["context", "overview"]),
         vol.Optional("floorPinOpacity"): _NUMBER,
         vol.Optional("floorPinSize"): _finite_range(75, 130),
@@ -343,6 +347,8 @@ _CHROME = vol.Schema(
             vol.Optional(key): bool
             for key in (
                 "showFloorPins",
+                "showHomeStatus",
+                "showWaste",
                 "showKiosk",
                 "headerGlass",
                 "headerShadow",

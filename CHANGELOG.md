@@ -1,5 +1,14 @@
 # Changelog
 
+## HomeStudio 0.3.56
+
+- Home zeigt deine eigenen Karten und auf Wunsch die Anzahl eingeschalteter Lichter und offener Fenster oder Türen. Gebäude und Etagen bleiben über das 3D-Modell, den Pfad und die Suche erreichbar.
+- Die aufklappbare Müllabfuhr zeigt, welche Tonnen rausmüssen und wann die nächsten Abholungen anstehen. Kalender und Sensoren lassen sich unter „Navigation & Seitenleiste“ wählen. Das Häkchen „Rausgestellt“ gilt pro Termin und Nutzer im jeweiligen Browser.
+- Beim Drehen, Verschieben und Zoomen bleibt das Detailfenster geöffnet. Ein Klick auf eine freie Stelle schließt es.
+- Die Seitenwände rechteckiger Schlepp-, Flachdach- und Attikagauben schließen an die Dachschräge an. Die Fenster bleiben frei.
+- Verknüpfte Raumtemperaturen erhalten beim Herauszoomen die gleiche Priorität wie Thermostate. Nach dem Wärme-Fokus stellt Home den vorherigen Etagenabstand wieder her.
+- Sensorupdates lösen weniger Neuberechnungen der Beschriftungen und Diagramme aus. Verspätete Verlaufsdaten nach einem Ansichtswechsel werden verworfen.
+
 ## HomeStudio 0.3.55
 
 - Das X im Raumfenster führt zur Etage des ausgewählten Gebäudes zurück. Die Kamera hält bei Geräten und Wärmeobjekten mehr Abstand.

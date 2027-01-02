@@ -7,7 +7,7 @@ import { Color } from "three";
 import type { Building, Floor, RoofSection, SolarField, Vec2 } from "../model.ts";
 import { pointInPolygon, polygonArea } from "../model.ts";
 import { generateWalls, slopeTop } from "../geometry/walls.ts";
-import { coversIn, crossAsWing, cutHole, cutUnder, overhangTrim, lineOutside, meetLine, sectionCovers, sectionFloor, sectionsCut, dormerHoles, dormerParent, effectiveDormer, turnedDormer, offsetPolygon, sectionGeometry, sectionHeightAt, sectionPolygon, sectionFrame, sectionOverhang, sectionProfile, sectionUV, wingJunction, wingSection, type LocalCover, type Q, type SectionOverhang } from "../roof-sections.ts";
+import { planeOf, coversIn, crossAsWing, cutHole, cutUnder, overhangTrim, lineOutside, meetLine, sectionCovers, sectionFloor, sectionsCut, dormerHoles, dormerParent, effectiveDormer, turnedDormer, offsetPolygon, sectionGeometry, sectionHeightAt, sectionPolygon, sectionFrame, sectionOverhang, sectionProfile, sectionUV, wingJunction, wingSection, type LocalCover, type Q, type SectionOverhang } from "../roof-sections.ts";
 import { DEG, GeoBuffer, LineBuffer, pushPrism, shade } from "./geo.ts";
 import { fieldModules, roofFaces, roofFootprint, roofWindowRoom, windowCorners, type RoofFace } from "../solar.ts";
 import { hexColor, palette } from "./palette.ts";
@@ -331,7 +331,7 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
     let slope: ((x: number, z: number) => number | null) | null = null;
     if (parent) {
       const fr = sectionFrame(drawn);
-      const pg = sectionGeometry(parent, { u0: 0, u1: 0, a: 0, b: 0 });
+      const pg = sectionGeometry(parent, plans.get(parent)?.ov ?? { u0: 0, u1: 0, a: 0, b: 0 });
       slope = (x, z) => {
         const [pu, pv] = sectionUV(parent, x, z);
         return sectionHeightAt(pg, pu, pv);
@@ -540,9 +540,13 @@ export function pushSection(
     const under = inWall && keep.length ? inWall(fr.at(p[0], p[1]), fr.at(q[0], q[1]), foot) : [];
     return under.length ? keep.flatMap(([t0, t1]) => raised(t0, t1, under, foot)) : keep.map(([t0, t1]): [number, number, number] => [t0, t1, foot]);
   };
+  const flat = s.shape === "flat" || s.shape === "parapet";
+  // A shed dormer often runs parallel to the main ridge. Its two gable
+  // profiles are both cheeks. Choosing just one as the front left a hole.
+  const wrap = slope && (flat || s.shape === "pent") && !s.points?.length;
   for (const end of [0, 1] as const) {
     const profile = gableProfiles[end];
-    if (!profile || (frontEnd !== null && frontEnd !== end)) continue;
+    if (wrap || !profile || (frontEnd !== null && frontEnd !== end)) continue;
     const u = end === 0 ? fr.u0 : fr.u1;
     for (const [t0, t1, foot] of pieces([u, 0], [u, w], [end === 0 ? -1 : 1, 0], base - THICK)) {
       const poly = above(profile, foot);
@@ -551,42 +555,50 @@ export function pushSection(
       if (piece.length >= 3 && Math.abs(polygonArea(piece)) > 1e-6) fan(piece.map(([v, y]) => P(u, v, y)), g, walls);
     }
   }
-  // … and the knee walls along the eaves where the roof starts above the walls (a high back wall of a pent roof)
-  if (s.shape !== "flat" && s.shape !== "parapet") {
-    const [wu0, wu1] = cut?.wallU ?? [fr.u0, fr.u1];
-    for (const v of [0, w]) {
-      const y = pr.y(v) - THICK;
-      if (y <= base + 0.02) continue;
-      for (const [t0, t1, foot] of pieces([wu0, v], [wu1, v], [0, v === 0 ? -1 : 1], base)) {
-        if (y <= foot + 0.02) continue;
-        const ua = wu0 + (wu1 - wu0) * t0;
-        const ub = wu0 + (wu1 - wu0) * t1;
-        if (!slope) {
-          fan([P(ua, v, foot), P(ub, v, foot), P(ub, v, y), P(ua, v, y)], g, walls);
-          continue;
+  // Work on the wall lines, never on the projecting lip of the roof.
+  // The lower edge follows the main slope and any wall already containing
+  // windows. A flat slab sits above its eave, a sloped slab below it.
+  const edge = (p: Vec2, q: Vec2, out: Vec2) => {
+    const bottom = wrap ? yOff : base;
+    for (const [a, b, foot] of pieces(p, q, out, bottom)) {
+      const sample = (t: number) => {
+        const u = p[0] + (q[0] - p[0]) * t, v = p[1] + (q[1] - p[1]) * t;
+        const hi = pr.y(v) - (flat ? 0 : THICK);
+        const lo = slope ? Math.max(foot, (slope(...fr.at(u, v)) ?? base) - THICK) : foot;
+        return { u, v, hi, lo, gap: hi - lo };
+      };
+      // Split only at changes of gradient (hips and the end of a floor
+      // wall). A plain slope needs only two triangles up to the junction.
+      type End = ReturnType<typeof sample>;
+      const strip = (l: End, r: End, start: number, end: number, depth: number) => {
+        const mid = (start + end) / 2;
+        if (slope && depth < 10) {
+          const m = sample(mid);
+          if (Math.abs(2 * m.lo - l.lo - r.lo) > .001) {
+            strip(l, m, start, mid, depth + 1);
+            strip(m, r, mid, end, depth + 1);
+            return;
+          }
         }
-        // a dormer's cheek stands on the slope: what lay under it stood as a slab in the room below (#1315)
-        const STEPS = 16;
-        const low = (i: number): [number, number] => {
-          const u = ua + ((ub - ua) * i) / STEPS;
-          const [x, z] = fr.at(u, v);
-          return [u, Math.max(foot, (slope(x, z) ?? -Infinity) - THICK)];
-        };
-        for (let i = 0; i < STEPS; i++) {
-          let [u0, f0] = low(i);
-          let [u1, f1] = low(i + 1);
-          if (f0 >= y && f1 >= y) continue;
-          // where the slope passes the cheek's top inside the step, the cheek ends in a point there
-          if (f0 > y) [u0, f0] = [u1 + ((u0 - u1) * (y - f1)) / (f0 - f1), y];
-          else if (f1 > y) [u1, f1] = [u0 + ((u1 - u0) * (y - f0)) / (f1 - f0), y];
-          fan([P(u0, v, f0), P(u1, v, f1), P(u1, v, y), P(u0, v, y)], g, walls);
+        if (l.gap <= 0 && r.gap <= 0) return;
+        if (l.gap < 0 || r.gap < 0) {
+          const hit = sample(start + (end - start) * l.gap / (l.gap - r.gap));
+          hit.lo = hit.hi;
+          if (l.gap < 0) l = hit;
+          else r = hit;
         }
-      }
+        const lower = P(l.u, l.v, l.lo), upper = P(r.u, r.v, r.hi);
+        if (r.hi > r.lo) walls.tri(lower, P(r.u, r.v, r.lo), upper, g);
+        if (l.hi > l.lo) walls.tri(lower, upper, P(l.u, l.v, l.hi), g);
+      };
+      strip(sample(a), sample(b), a, b, 0);
     }
-  } else if (s.eave_a > base + 0.02) {
-    for (const [ua, va, ub, vb] of [[fr.u0, 0, fr.u1, 0], [fr.u1, 0, fr.u1, w], [fr.u1, w, fr.u0, w], [fr.u0, w, fr.u0, 0]])
-      fan([P(ua, va, base), P(ub, vb, base), P(ub, vb, s.eave_a), P(ua, va, s.eave_a)], g, walls);
-  }
+  };
+  const [u0, u1] = cut?.wallU ?? [fr.u0, fr.u1];
+  if (flat && !wrap && s.eave_a <= base + .02) return;
+  for (const v of [0, w]) if (wrap || flat || pr.y(v) - THICK > base + .02)
+    edge([u0, v], [u1, v], [0, v === 0 ? -1 : 1]);
+  if (wrap || flat) for (const u of [u0, u1]) edge([u, 0], [u, w], [u === u0 ? -1 : 1, 0]);
 }
 
 /**
@@ -708,38 +720,10 @@ const FLUSH = 0.01;
 /** How far past a joint the neighbour's plane has to go on (bridges a gap of a few millimetres). */
 const REACH = 0.02;
 
-/** The plane through a polygon in (u, v, height) as height = α·u + β·v + γ; null when it has no area. */
-function planeUV(poly: readonly Q[]): [number, number, number] | null {
-  // the corner farthest from the first and the one farthest off that line (clipping may repeat a corner)
-  const p0 = poly[0];
-  if (!p0) return null;
-  let p1 = p0;
-  for (const p of poly) if (Math.hypot(p[0] - p0[0], p[1] - p0[1]) > Math.hypot(p1[0] - p0[0], p1[1] - p0[1])) p1 = p;
-  const ux = p1[0] - p0[0];
-  const uz = p1[1] - p0[1];
-  let p2 = p0;
-  let det = 0;
-  for (const p of poly) {
-    const d = ux * (p[1] - p0[1]) - uz * (p[0] - p0[0]);
-    if (Math.abs(d) > Math.abs(det)) {
-      det = d;
-      p2 = p;
-    }
-  }
-  if (Math.abs(det) < 1e-6) return null;
-  const vx = p2[0] - p0[0];
-  const vz = p2[1] - p0[1];
-  const dy1 = p1[2] - p0[2];
-  const dy2 = p2[2] - p0[2];
-  const al = (dy1 * vz - dy2 * uz) / det;
-  const be = (ux * dy2 - vx * dy1) / det;
-  return [al, be, p0[2] - al * p0[0] - be * p0[1]];
-}
-
 /** Whether two roof planes (in one frame) are one plane where they lie: within FLUSH at every corner of both. */
 function flushPlanes(f: readonly Q[], g: readonly Q[]): boolean {
-  const pf = planeUV(f);
-  const pg = planeUV(g);
+  const pf = planeOf(f, 1e-6);
+  const pg = planeOf(g, 1e-6);
   if (!pf || !pg) return false;
   const gap = (q: Q) => Math.abs((pf[0] - pg[0]) * q[0] + (pf[1] - pg[1]) * q[1] + pf[2] - pg[2]);
   return f.every((q) => gap(q) < FLUSH) && g.every((q) => gap(q) < FLUSH);
