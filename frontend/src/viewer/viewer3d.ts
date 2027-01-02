@@ -1,3 +1,4 @@
+import { splitNeighbours } from "./level-joints.ts";
 import { blocksLabel } from "./label-occlusion.ts";
 import { selectSceneLabels, type SceneLabel } from "./label-layout.ts";
 // 3D view (separate bundle, loaded on demand). Renders only when something changes.
@@ -2964,6 +2965,7 @@ export class FloorplanViewer {
       }
       const other = this.elsewhere(entityId);
       if (other) return this.options.onRoomTap?.(other.floorId, other.roomId);
+      if (this.thermalMode === "focus") this.pulseThermostat(entityId, pin);
       this.options.onDeviceTap?.(entityId, r.left + r.width / 2 - h.left, r.top + r.height / 2 - h.top);
     });
     pin.addEventListener("keydown", (e) => {
@@ -3277,6 +3279,7 @@ export class FloorplanViewer {
     if (!b) return;
     const ordered = [...b.floors].sort((p, q) => p.elevation - q.elevation);
     // the neighbourhood from the map lies on the ground floor's ground
+    const neighbours = splitNeighbours(b);
     const around = placedSurroundings(b);
     const groundId = groundFloor(b)?.id;
     for (const floor of b.floors) {
@@ -3310,7 +3313,7 @@ export class FloorplanViewer {
             return y === null ? null : y - floor.elevation;
           }
         : undefined;
-      const geo = this.dual(() => buildFloorGeometry(withVehicles(floor, this.parked), b.settings.wall_exterior, b.settings.wall_interior, stairHoleParts(b.floors, floor), garden, roofUnder, floor.id === groundId ? around : null, roofRise));
+      const geo = this.dual(() => buildFloorGeometry(withVehicles(floor, this.parked), b.settings.wall_exterior, b.settings.wall_interior, stairHoleParts(b.floors, floor), garden, roofUnder, floor.id === groundId ? around : null, roofRise, neighbours.get(floor.id)));
       const mask: FoldMasks = { standing: { value: 0xffff }, glass: { value: 0 }, glassAlpha:{value:.2} };
       const materials = this.makeMaterials(mask);
       const group = new Group();
@@ -3860,6 +3863,11 @@ export class FloorplanViewer {
       }
       this.applyFloor(fv);
     }
+    // Only levels that stay at their physical offset share wall surfaces.
+    for (const fv of this.floors) fv.geo.updateJoints?.(fv.geo.walls, fv.geo.lines, id => {
+      const other = this.floorMap.get(id);
+      return !!other && other.to > 0 && other.ty === fv.ty;
+    });
     this.invalidate();
   }
 
@@ -5366,7 +5374,7 @@ export class FloorplanViewer {
     if (hit && "entity" in hit) {
       const other = this.elsewhere(hit.entity);
       if (other) return void this.options.onRoomTap?.(other.floorId, other.roomId);
-      this.flashes.set(hit.entity, performance.now() + FLASH_MS);
+      if (this.thermalMode !== "focus" || !this.pulseThermostat(hit.entity)) this.flashes.set(hit.entity, performance.now() + FLASH_MS);
       this.invalidate();
       this.options.onDeviceTap?.(hit.entity, x, y);
       return;
@@ -6380,6 +6388,25 @@ export class FloorplanViewer {
     this.invalidate();
   }
 
+  // The pin's transform contains its screen coordinates. Scaling that element
+  // displaces it farther the farther it lies from the corner of the canvas.
+  private pulseThermostat(id: string, pin?: HTMLElement, floorId?: string): boolean {
+    const device = this.devices.find(d => d.id === id && (!floorId || d.floorId === floorId));
+    if (!id.startsWith("climate.") && !device?.temperature) return false;
+    const icon = (pin ?? (device && this.devicePins.get(pinKey(device))?.el))?.firstElementChild;
+    if (icon) {
+      for (const animation of icon.getAnimations()) if (animation.id === "hs-heat") animation.cancel();
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        icon.animate([
+          { transform: "scale(1)", boxShadow: "none" },
+          { transform: "scale(1.09)", boxShadow: "0 0 0 5px rgba(255,168,64,.36)" },
+          { transform: "scale(1)", boxShadow: "none" },
+        ], { id: "hs-heat", duration: 420, easing: "ease-in-out" });
+      }
+    }
+    return true;
+  }
+
   /** Fly to a point of a floor (search) and let the device there flash. */
   focus(floorId: string, x: number, z: number, y: number, entityId: string | null, view?: { radius?: number; phi?: number; theta?: number }): void {
     const fv = this.floorMap.get(floorId);
@@ -6387,7 +6414,7 @@ export class FloorplanViewer {
     // an upright picture (a phone) shows less to the sides: step back until as much width is in view as on a square one
     const back = 1 / Math.min(1, Math.max(0.5, this.camera.aspect || 1));
     this.controls.flyTo({ target: new Vector3(x, fv.floor.elevation + fv.ty + y, z), radius: (view?.radius ?? (this.studioProject ? 10 : 5.5)) * back, phi: view?.phi ?? (this.studioProject ? 1.04 : 0.78), ...(view?.theta !== undefined ? { theta: view.theta } : {}) }, 900);
-    if (entityId) {
+    if (entityId && !this.pulseThermostat(entityId, undefined, floorId)) {
       this.flashes.set(entityId, performance.now() + 2400);
       const pin = this.host.querySelector<HTMLElement>(`.hs3d-dev[data-entity="${CSS.escape(entityId)}"]`);
       pin?.classList.add("hs3d-dev-found");

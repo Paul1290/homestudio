@@ -171,6 +171,12 @@ export function roofUnderAt(b: RoofHolder, x: number, z: number, level?: number,
     const off = Math.max(u0 - u, u - u1, v0 - v, v - v1);
     const shaped = !!s.points && s.points.length >= 3;
     if (off > ROOF_NEAR) continue;
+    // The lip is above the uncut parent slope. Only the actual dormer
+    // footprint opens that slope, even with manually enlarged overhangs.
+    if (!shaped && off <= m && (u < fr.u0-m || u > fr.u1+m || v < -m || v > fr.w+m)) {
+      const parent = dormerParent(all, s);
+      if (parent && onSection(parent, x, z) && (level === undefined || sectionAbove(parent, level))) continue;
+    }
     // Include the polygon edge, including small rounding differences at exterior wall faces.
     if (shaped && !pointInPolygon([x, z], s.points!) && !nearOutline(s.points!, x, z, ROOF_NEAR)) continue;
     // hipped ends and broken slopes: the planes decide, the profile across is the fallback

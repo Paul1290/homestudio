@@ -246,3 +246,17 @@ test("a wall under a dormer whose front starts above the floor's height rises to
   // a dormer whose walls start below the floor's top changes nothing
   assert.equal(dormerRise({ settings: { roof: { ...b.settings.roof, sections: [section, { ...dormer, base: 3.7 }] } } }, floor.elevation)!(mid, -0.1, 2.5), null);
 });
+
+test("a dormer's projecting lip does not lift the wall outside the opening", () => {
+  const d: RoofSection = { ...section, id: "d", dormer: true, shape: "flat", x0: 2, x1: 6, z1: 2.7,
+    eave_a: 5.6, eave_b: 5.6, overhang_sides: [null, null, .24, .24] };
+  const b = { settings: { roof: { ...building.settings.roof, sections: [section, d] } } };
+  for (const x of [1.8, 1.99, 6.01, 6.2]) {
+    assert.equal(roofUnderAt(b,x,0,2.75), roofUnderAt(building,x,0,2.75), "outside the cheek at x=" + x);
+  }
+  assert.equal(roofUnderAt(b,2.01,0,2.75),5.6);
+  const auto = { ...d, overhang_sides: null };
+  const coverage = new Map([[auto, {a: .12,b: .12,u0: .12,u1: .12}]]);
+  const scene = { settings: { roof: { ...b.settings.roof, sections: [section, auto] } } };
+  assert.equal(roofUnderAt(scene,1.92,0,2.75,coverage),roofUnderAt(building,1.92,0,2.75));
+});

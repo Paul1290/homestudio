@@ -4,7 +4,7 @@ import type { BufferGeometry } from "three";
 import type { Floor, Furniture, Opening, Room, Vec2 } from "../model.ts";
 import { newFloor, pointInPolygon, stairsULayout } from "../model.ts";
 import { generateWalls } from "../geometry/walls.ts";
-import { buildFloorGeometry, clipAlong, facingGroups, packStairHole, stairHoles, stairHoleParts, wallHeight } from "./build.ts";
+import { dormerWallTop, topJump, buildFloorGeometry, clipAlong, facingGroups, packStairHole, stairHoles, stairHoleParts, wallHeight } from "./build.ts";
 import { setNaturalPalette } from "./palette.ts";
 import type { PackItem } from "../packs.ts";
 
@@ -572,4 +572,14 @@ test("the roof clips the eave on the outside even when the wall axis reaches ful
   ));
   near(height(-0.3), 2.425);
   near(height(0), floor.height);
+});
+
+test("a parallel dormer edge carries the wall height through a mitred end", () => {
+  const wall = { a: [0,0] as Vec2, b: [4,0] as Vec2, left: 0, right: .24 };
+  const raw = (x: number, z: number) => z < -.12 ? 1 : 2.6 + .1*x;
+  for (const x of [-.23, -.03, 2, 4.15]) {
+    assert.ok(Math.abs(dormerWallTop(wall, x, -.24, raw(x,-.24), raw, topJump) - raw(x,0)) < .0001, String(x));
+  }
+  const cross = (x: number) => x < 2 ? 1 : 2.6;
+  assert.equal(dormerWallTop(wall,1.9,-.2,1,cross,topJump),1);
 });

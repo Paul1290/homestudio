@@ -862,7 +862,7 @@ function floorWallsAlong(b: Building): WallsAlong {
         poly: w.footprint,
         dir: [w.b[0] - w.a[0], w.b[1] - w.a[1]] as Vec2,
         bottom: f.elevation, sloped: !!w.slope,
-        top: (p: Vec2) => f.elevation + (w.slope ? slopeTop(w.slope, p[0], p[1]) : Math.min(f.height, w.height ?? f.height)),
+        top: (p: Vec2) => f.elevation + (w.slope ? slopeTop(w.slope, p[0], p[1]) : (w.height ?? f.height)),
       })),
     ));
   return (a, c, foot, parentBase) => {

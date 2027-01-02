@@ -7268,8 +7268,7 @@ export class Fp3dView3d extends LitElement {
         pointer-events: auto;
       }
       @media (prefers-reduced-motion: reduce) {
-        .hs3d-alert,
-        .hs3d-dev-found {
+        .hs3d-alert {
           animation: none;
         }
       }
@@ -8822,8 +8821,10 @@ export class Fp3dView3d extends LitElement {
         position: absolute;
         z-index: 6;
       }
-      .hs3d-dev-found {
-        animation: hs3d-found 0.6s ease-in-out 4;
+      @media (prefers-reduced-motion: no-preference) {
+        .hs3d-dev-found > .hs3d-dev-icon {
+          animation: hs3d-found 0.6s ease-in-out 4;
+        }
       }
       @keyframes hs3d-found {
         50% {

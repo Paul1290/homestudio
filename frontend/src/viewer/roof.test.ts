@@ -148,11 +148,11 @@ test("a dormer's front over a floor wall in its plane leaves that wall's height 
   // an attic floor (walls up to 2.75 + 2.5 = 5.25 m) under a gable roof from 3.7 m; the dormer's front lies in the
   // outer face of the room's eave wall (z = -0.24), its walls start at 3.7 m, its ridge is at about 5.8 m
   const section: RoofSection = { id: "s", x0: -0.24, z0: -0.24, x1: 8.24, z1: 6.24, shape: "gable", axis: "x", eave_a: 3.7, eave_b: 3.7, pitch_a: 40, pitch_b: 40, base: 3.7 };
-  const front = (dz: number, height = 2.5) => {
+  const front = (dz: number, height = 2.5, custom = height) => {
     const d = proposeDormer(section, "a", "d", 4);
     const b = emptyBuilding();
     b.settings.wall_exterior = 0.24;
-    b.floors = [{ ...newFloor("og", "OG", 2.75), height, rooms: [{ ...rect("a", 8, 6) }] }];
+    b.floors = [{ ...newFloor("og", "OG", 2.75), height, rooms: [{ ...rect("a", 8, 6), wall_heights: [custom, null, null, null] }] }];
     b.settings.roof = { type: "custom", pitch: 40, overhang: 0.4, sections: [section, { ...d, z0: d.z0 + dz, z1: d.z1 + dz }] };
     const cheeks = buildRoof(b).find((p) => p.cheeks)?.cheeks;
     assert.ok(cheeks);
@@ -170,6 +170,8 @@ test("a dormer's front over a floor wall in its plane leaves that wall's height 
   // the floor wall builds the front up to 5.25 m, with its window; the dormer adds only its gable above it
   const flush = front(0);
   assert.ok(flush.n > 0 && Math.abs(flush.low - 5.25) < 1e-6, JSON.stringify(flush));
+  const tall = front(0, 2.1, 2.6);
+  assert.ok(tall.n > 0 && Math.abs(tall.low - 5.35) < 1e-6, JSON.stringify(tall));
   // set back 50 cm from the wall: no floor wall there, the dormer's front stays closed from its foot (3.7 − 0.14 m)
   const back = front(0.5);
   assert.ok(back.n > 0 && Math.abs(back.low - 3.56) < 1e-6, JSON.stringify(back));
