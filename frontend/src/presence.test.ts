@@ -65,8 +65,25 @@ test("people at home are placed in their room; away people are not", () => {
 test("floor labels count rooms, lights on, open windows and people", () => {
   const { hass, building } = setup();
   const counts = floorCounts(hass, building, new Map(), personsInRooms(hass, building)).get("eg")!;
-  assert.deepEqual(counts, { rooms: 2, lightsOn: 1, open: 0, persons: 2 });
+  assert.deepEqual(counts, { rooms: 2, lightsOn: 1, open: 0, contacts: 0, contactOpen: 0, persons: 2 });
   assert.equal(floorInfoText(hass, counts), "2 Räume · 1 Licht an · 2 Pers.");
+});
+
+test("Home counts live contacts only, including an inverted second leaf", () => {
+  const { hass, building } = setup();
+  building.floors[0].openings = [{id:"w",type:"window"}] as typeof building.floors[0]["openings"];
+  const id="binary_sensor.w";
+  const link={cover:"cover.blind",contact:null,tilt:null,contact2:id,contactInvert:true};
+  const read=()=>floorCounts(hass,building,new Map([["w",link]]),[]).get("eg")!;
+  hass.states["cover.blind"]=st("cover.blind","open");
+  assert.equal(read().contacts,0);
+  hass.states[id]=st(id,"unavailable");
+  assert.equal(read().contacts,0);
+  hass.states[id]=st(id,"off");
+  assert.equal(read().contacts,1);
+  assert.equal(read().contactOpen,1);
+  hass.states[id]=st(id,"on");
+  assert.equal(read().contactOpen,0);
 });
 
 test("located people: a worn device places the person, a phone left elsewhere stands as a thing, away as a thing", () => {

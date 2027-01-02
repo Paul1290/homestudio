@@ -1,7 +1,7 @@
 // Presence and floor summaries: which room a person is in (from a room sensor such as ESPresense or
 // Bermuda, whose state names a room or area), and the counts shown on the floor labels.
 
-import { areaEntities, entityAreaId, kindOf, openingState, primaryEntities, type OpeningEntities } from "./devices.ts";
+import { areaEntities, entityAreaId, kindOf, openingState, windowPosition, primaryEntities, type OpeningEntities } from "./devices.ts";
 import { translate } from "./i18n.ts";
 import type { Building, Room } from "./model.ts";
 import { centroid, innerPoint, pointInPolygon, zonesOf } from "./model.ts";
@@ -350,31 +350,41 @@ export interface FloorCounts {
   rooms: number;
   lightsOn: number;
   open: number;
+  contacts: number;
+  contactOpen: number;
   persons: number;
 }
 
 /** Counts per floor for the floor labels in the house view. */
 export function floorCounts(hass: HomeAssistant, building: Building, links: Map<string, OpeningEntities>, persons: PersonMarker[]): Map<string, FloorCounts> {
   const out = new Map<string, FloorCounts>();
-  const on = (id: string | null) => !!id && hass.states[id]?.state === "on";
   for (const floor of building.floors) {
     const lights = new Set<string>();
     // main entities only: a LED strip with 30 segment entities is one light
     for (const room of floor.rooms) for (const id of primaryEntities(hass, areaEntities(hass, room.area_id))) if (kindOf(id) === "light") lights.add(id);
     for (const pl of floor.placements) if (kindOf(pl.entity_id) === "light") lights.add(pl.entity_id);
-    const open = floor.openings.filter((o) => {
+    let open = 0, contacts = 0, contactOpen = 0;
+    for (const o of floor.openings) {
       const l = links.get(o.id);
-      if (!l) return false;
-      // a garage door counts as open while its cover is not (almost) down
-      if (o.type === "garage") return (openingState(hass, l, "garage").cover ?? 1) < 0.95;
-      if (o.type === "door") return on(l.contact) || on(l.contact2 ?? null);
-      const s = openingState(hass, l, "window");
-      return s.open > 0.5 || s.tilt > 0.5 || s.open2 > 0.5 || s.tilt2 > 0.5;
-    }).length;
+      if (!l) continue;
+      // Preserve garage status on floor labels. A drive or blind does
+      // not establish that a door/window contact is installed.
+      if (o.type === "garage") {
+        if ((openingState(hass,l,"garage").cover ?? 1) < .95) open++;
+        continue;
+      }
+      if (![l.contact,l.contact2,l.tilt,l.tilt2].some(id => id && windowPosition(hass.states[id]) !== null)
+          && !(l.tiltAngle && Number.isFinite(Number(hass.states[l.tiltAngle]?.state)))) continue;
+      contacts++;
+      // Use the measured leaf states without the animated door's default opening.
+      const s = openingState(hass,l,"window");
+      if (s.open || s.tilt || s.open2 || s.tilt2) contactOpen++;
+    }
     out.set(floor.id, {
       rooms: floor.rooms.length,
       lightsOn: [...lights].filter((id) => hass.states[id]?.state === "on").length,
-      open,
+      open: open + contactOpen,
+      contacts, contactOpen,
       persons: persons.filter((p) => p.floorId === floor.id).length,
     });
   }

@@ -678,8 +678,8 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     reset = () => {
       this.card?.view3d()?.closeThermalDetails();
       this.restoreRoof();
+      if (this.beforeHeat != null) this.selectGroup("home",false);
       this.seq++;
-      if (this.beforeHeat != null) this.selectGroup("home");
       this.selection = null;
       this.group = "home";
       this.query = "";
@@ -933,13 +933,14 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     // linked window contacts. No second scan of the HA state registry.
     updateHomeStatus({detail}) {
       if(!detail?.counts)return;
-      let lights=0,open=0;
+      let lights=0,open=0,contacts=0;
       for(const floor of detail.counts.values()){
         lights+=floor.lightsOn;
-        open+=floor.open;
+        open+=floor.contactOpen;
+        contacts+=floor.contacts;
       }
-      if(this.homeStatus?.lights===lights&&this.homeStatus.open===open)return;
-      this.homeStatus={lights,open};
+      if(this.homeStatus?.lights===lights&&this.homeStatus.open===open&&this.homeStatus.contacts===contacts)return;
+      this.homeStatus={lights,open,contacts};
       if(this.group==="home"&&this.labelSettings.showHomeStatus)this.requestUpdate();
     }
     homeSummary() {
@@ -947,7 +948,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       if(!this.labelSettings.showHomeStatus||!status)return nothing;
       return html`<div class="home-status" role="status">
         <div ?data-active=${!!status.lights}>${icon("device")}<b>${status.lights}</b><span>${status.lights===1?"Licht an":"Lichter an"}</span></div>
-        <div ?data-active=${!!status.open}>${icon("cover")}<b>${status.open}</b><span>Fenster/Türen offen</span></div>
+        ${status.contacts?html`<div ?data-active=${!!status.open}>${icon("cover")}<b>${status.open}</b><span>Fenster/Türen offen</span></div>`:nothing}
       </div>`;
     }
     get activePlan() {
@@ -1055,14 +1056,25 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         this.selectGroup("home");
       }else this.selectGroup("heat");
     }
-    selectGroup(group) {
-      this.card?.view3d()?.closeThermalDetails();
-      this.seq++;
-      if(group==="heat"&&(this.group!=="heat"||this.effective.view?.thermal_mode!=="focus"||this.selection)){
-        // Dropping the room/building first lets the camera fit the complete site.
-        const drawer=this.drawer;
-        this.home();
-        this.drawer=drawer;
+    selectGroup(group,keepCamera=true) {
+      const card=this.card,ticket=++this.seq;
+      const current=keepCamera&&(group==="heat"||this.beforeHeat)&&this.viewer?.controls.view;
+      const pose=current&&{...current,target:current.target.clone()};
+      card?.view3d()?.closeThermalDetails();
+      if(group==="heat"){
+        // Show the full heating network without running the Home camera reset.
+        this.restoreRoof();
+        this.selection=null;
+        this.popup="";
+        this.notice="";
+        if(card){
+          card.touch();
+          card.hsPlan=null;
+          card._roomId=null;
+          card._floorId=card._config?.floor??null;
+          card.roomApplied=true;
+          card.requestUpdate();
+        }
       }
       this.query = "";
       this.group = group;
@@ -1073,6 +1085,13 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         if (this.effective.view?.thermal_mode==="focus") this.change({view:this.beforeHeat});
         this.beforeHeat = null;
       }
+      // A floor or explode change also schedules a fit. Cancel it in the
+      // same update cycle unless another navigation has already taken over.
+      if(card&&pose)void this.readyView(card).then(view=>{
+        if(ticket!==this.seq||!this.isConnected||card!==this.card||!view?.viewer)return;
+        view.viewer.controls.flyTo(pose,0,true);
+        view.viewer.invalidate();
+      });
       const list = this.renderRoot.querySelector(".results");
       if (list) list.scrollTop = 0;
     }
@@ -1106,7 +1125,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         </div>
         <section class="results">
           ${!search && this.group === "home"?html`${this.homeSummary()}
-            ${this.labelSettings.showWaste?html`<hs3d-home-waste .hass=${this.hass} .sources=${this.labelSettings.wasteSources} .building=${this.card?.data?.building} .tick=${this.tick}></hs3d-home-waste>`:nothing}
+            ${this.labelSettings.showWaste?html`<hs3d-home-waste .hass=${this.hass} .sources=${this.labelSettings.wasteSources} .dates=${this.labelSettings.wasteDates} .building=${this.card?.data?.building} .tick=${this.tick}></hs3d-home-waste>`:nothing}
             ${this.homeCards()}`:!search && this.group === "energy"
             ? this.energyDetails()
             : html`<h3 aria-live="polite">${heading} <span>${results.length}</span></h3>
@@ -1647,6 +1666,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       .result[aria-current=true] { background:var(--selected); border-color:var(--accent); }
       .home-status{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 0;border-bottom:1px solid var(--line);color:var(--soft)}
       .home-status div{display:flex;flex-wrap:wrap;align-content:start;justify-content:center;align-items:center;gap:3px 7px;padding:0 4px}
+      .home-status div:only-child{grid-column:1/-1}
       .home-status div+div{border-left:1px solid var(--line)}
       .home-status svg{width:18px;height:18px}
       .home-status b{font-size:17px;font-variant-numeric:tabular-nums}
