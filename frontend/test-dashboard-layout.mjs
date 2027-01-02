@@ -160,6 +160,34 @@ try {
   });
   await settled();
   assert.deepEqual(await page.evaluate(()=>ed.page.chrome.wasteSources),["sensor.abholung"]);
+  const importCalendar=async(title)=>page.evaluate(title=>{
+    const root=ed.shadowRoot.querySelector("hs3d-waste-settings").shadowRoot;
+    const field=root.querySelector('input[type="file"]');
+    const date=new Date();
+    date.setDate(date.getDate()+1);
+    const start=date.toLocaleDateString("sv-SE");
+    const text=`BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:${start.replaceAll("-","")}\r\nSUMMARY:${title}\r\nLOCATION:Private\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([text],"test.ics",{type:"text/calendar"}));
+    field.files=transfer.files;
+    field.dispatchEvent(new Event("change"));
+    return start;
+  },title);
+  const importedStart=await importCalendar("Papiertonne");
+  await page.waitForFunction(()=>ed.page.chrome?.wasteDates?.length===1);
+  await settled();
+  const imported=[{start:importedStart,summary:"Papier"}];
+  assert.deepEqual(await page.evaluate(()=>ed.page.chrome.wasteDates),imported);
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview")?.shadowRoot.querySelector("hs3d-home-waste")?.shadowRoot.querySelector(".mark")?.getAttribute("aria-label")==="Papier rausgestellt");
+  await importCalendar("Besprechung");
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("hs3d-waste-settings").shadowRoot.querySelector('[role="alert"]'));
+  assert.deepEqual(await page.evaluate(()=>ed.page.chrome.wasteDates),imported,"invalid file must keep the previous calendar");
+  await page.evaluate(()=>ed.shadowRoot.querySelector("hs3d-waste-settings").shadowRoot.querySelector("button").click());
+  await page.waitForFunction(()=>!ed.page.chrome.wasteDates?.length);
+  await page.waitForFunction(()=>ed.shadowRoot.querySelector("homestudio-overview")?.shadowRoot.querySelector("hs3d-home-waste")?.shadowRoot?.textContent.includes("Gelbe Tonne"));
+  assert.deepEqual(await page.evaluate(()=>ed.page.chrome.wasteSources),["sensor.abholung"]);
+  await importCalendar("Papiertonne");
+  await page.waitForFunction(()=>ed.page.chrome.wasteDates?.length===1);
   await change('[data-chrome="pathOpacity"]',40); await settled();
   assert.equal(await page.evaluate(()=>ed.shadowRoot.querySelector("homestudio-overview").shadowRoot.querySelector(".shell").style.getPropertyValue("--path-alpha")),"40%");
   await openPrefs("3D-Beschriftungen");
@@ -448,6 +476,7 @@ try {
   assert.ok(await page.evaluate(()=>savedLayout.pages[0].chrome.infoPins[0].title==="PV & Temperatur"&&savedLayout.pages[0].chrome.infoPins[0].rows.length===3&&savedLayout.pages[0].chrome.infoPins[0].rows[2].slot===1&&savedLayout.pages[0].chrome.infoPins[1].attachment==="roof"));
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.showTitle), false);
   assert.deepEqual(await page.evaluate(()=>savedLayout.pages[0].chrome.wasteSources),["sensor.abholung"]);
+  assert.deepEqual(await page.evaluate(()=>savedLayout.pages[0].chrome.wasteDates),imported);
   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(["pathOpacity","floorPinDistance","floorPinSize","floorPinOpacity","thermalBadgeDistance","thermalCardDistance","thermalPipeDistance","showHomeStatus","showFloorPins"].map(k=>[k,savedLayout.pages[0].chrome[k]]))),{pathOpacity:40,floorPinDistance:35,floorPinSize:90,floorPinOpacity:60,thermalBadgeDistance:5,thermalCardDistance:12,thermalPipeDistance:7,showHomeStatus:false,showFloorPins:false});
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "furniture").visible), false);
   assert.equal(await page.evaluate(() => savedLayout.pages[0].chrome.buttons.find(item => item.action === "fit").showLabel), true);
@@ -507,7 +536,10 @@ try {
   await page.evaluate(()=>live.shadowRoot.querySelector('[data-group="home"]').click());await settled();
   assert.deepEqual(await page.evaluate(()=>live.homeItems[0].frame),frame);
   assert.ok(await page.evaluate(()=>!live.shadowRoot.querySelector(".home-status,.building-switch,.level-grid,.building-list")),"only the configured Home cards remain");
-  assert.ok(await page.evaluate(()=>live.shadowRoot.querySelector("hs3d-home-waste")?.shadowRoot?.textContent.includes("Gelbe Tonne")));
+  assert.ok(await page.evaluate(()=>{
+    const waste=live.shadowRoot.querySelector("hs3d-home-waste")?.shadowRoot?.textContent;
+    return waste?.includes("Papier")&&!waste.includes("Gelbe Tonne");
+  }),"after reload the imported collection replaces the configured sensor");
   assert.equal(await page.evaluate(()=>live.shadowRoot.querySelectorAll(".home-card").length),2);
   await page.waitForFunction(()=>live.shadowRoot.querySelector(".home-card polyline"));
   assert.ok(await page.evaluate(()=>live.shadowRoot.querySelector('.home-card button[data-effect=pulse][aria-label="Außenbeleuchtung"]')&&live.shadowRoot.querySelector(".home-card[data-solar]").offsetHeight===150));

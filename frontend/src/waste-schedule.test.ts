@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {pickupsOf} from "./household.ts";
-import {wasteSources,wasteSchedule,wasteCalendarsForHome} from "./waste-schedule.ts";
+import {parseWasteCalendar,wasteSources,wasteSchedule,wasteCalendarsForHome} from "./waste-schedule.ts";
 import type {HomeAssistant} from "./types.ts";
 import type {Furniture} from "./model.ts";
 
@@ -55,4 +55,18 @@ test("calendar reads share an in-flight request and refresh on a new event or da
   await wasteCalendarsForHome(ha,ids,now);
   await wasteCalendarsForHome(ha,ids,new Date(2027,2,28));
   assert.equal(requests,3);
+});
+
+test("all-day imports keep only collection names and dates, without automatic duplicates",()=>{
+  const event=(day:string,title:string)=>`BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:${day}\r\nSUMMARY:${title}\r\nLOCATION:Private\r\nEND:VEVENT\r\n`;
+  const calendar=(body:string)=>`BEGIN:VCALENDAR\r\n${body}END:VCALENDAR\r\n`;
+  const dates=parseWasteCalendar(calendar(event("20270330","Schadstoffmobil")+event("20270328","Gelbe Ton\r\n ne - Private")+event("20270329","Bioabfall (Termin prüfen)")));
+  assert.deepEqual(dates[0],{start:"2027-03-28",summary:"Gelbe Tonne"});
+  assert.ok(!JSON.stringify(dates).includes("Private"));
+  const rows=wasteSchedule(fixture(),["sensor.bio","sensor.blau"],[],new Map(),now,pickupsOf(dates));
+  assert.deepEqual(rows.map(r=>[r.label,r.days,r.note]),[["Gelbe Tonne",1,undefined],["Bioabfall",2,"Termin prüfen"],["Schadstoffmobil",3,"Sammeltermin"]]);
+  const one=event("20270329","Papier");
+  for(const bad of ["",event("20270229","Bio"),event("20271211","Besprechung"),one.repeat(367),
+    one.replace("SUMMARY","RRULE:FREQ=WEEKLY\r\nSUMMARY"),one.replace("20270329","20270329T120000Z"),one+"BEGIN:VEVENT"])
+    assert.throws(()=>parseWasteCalendar(calendar(bad)));
 });

@@ -1,18 +1,20 @@
 import { LitElement, html, css, nothing, type PropertyValues } from "lit";
-import { validSource, wasteCalendarsForHome, wasteSchedule, wasteSources, type Collection } from "../waste-schedule.ts";
+import { parseWasteCalendar, type WasteDate, validSource, wasteCalendarsForHome, wasteSchedule, wasteSources, type Collection } from "../waste-schedule.ts";
 import type { Building, Furniture } from "../model.ts";
 import type { HomeAssistant } from "../types.ts";
-import type { Pickup } from "../household.ts";
+import { pickupsOf, type Pickup } from "../household.ts";
 
 class HomeWaste extends LitElement {
   static properties = {
-    hass:{attribute:false}, building:{attribute:false}, sources:{attribute:false}, tick:{attribute:false},
+    hass:{attribute:false}, building:{attribute:false}, dates:{attribute:false}, sources:{attribute:false}, tick:{attribute:false},
     expanded:{state:true}, events:{state:true}, done:{state:true},
   };
   declare hass: HomeAssistant;
   declare building?: Building;
   declare sources?: string[];
+  declare dates?: WasteDate[];
   declare tick: number;
+  private imported:Pickup[]=[];
   private declare expanded: boolean;
   private declare events: Map<string,Pickup[]>;
   private declare done: Record<string,number>;
@@ -50,9 +52,10 @@ class HomeWaste extends LitElement {
       catch { this.done={}; }
     }
     const now = new Date();
-    if (switched || changes.has("sources") || changes.has("building") || Date.now()>=this.nextDiscovery) {
+    if (changes.has("dates")) this.imported=pickupsOf(this.dates??[]);
+    if (switched || changes.has("dates") || changes.has("sources") || changes.has("building") || Date.now()>=this.nextDiscovery) {
       this.bins = this.building?.floors.flatMap(f=>f.furniture.filter(b=>b.type==="waste_bin")) ?? [];
-      const ids=wasteSources(this.hass,this.sources??[],this.bins);
+      const ids=this.imported.length?[]:wasteSources(this.hass,this.sources??[],this.bins);
       if (switched || ids.join()!==this.ids.join()) {
         this.events=new Map();
         this.pending=undefined;
@@ -77,24 +80,24 @@ class HomeWaste extends LitElement {
   private row(item:Collection, next:boolean) {
     const checked=item.out || !!this.done[item.key];
     const when=item.days===0?"Heute":item.days===1?"Morgen":item.day.toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"});
-    const checkable=item.days<=1 && !item.out;
+    const checkable=item.days<=1 && !item.out && !item.note;
     return html`<div class="row">
       <svg viewBox="0 0 24 24" aria-hidden="true" style=${"color:"+item.color}>
         <path d="M5 7h14l-1.5 14h-11z" fill="currentColor" opacity=".28"/>
         <path d="M3 6h18M9 6V3h6v3M5 6l1.5 15h11L19 6M10 10v7m4-7v7"/>
       </svg>
-      <div><b>${item.label}</b><small>${checked?"Rausgestellt ✓":item.days===1?"Heute rausstellen":item.days===0?"Abholung heute":next?"Nächste Abholung":item.day.toLocaleDateString("de-DE",{weekday:"long"})}</small></div>
+      <div><b>${item.label}</b><small>${item.note?item.note:checked?"Rausgestellt ✓":item.days===1?"Heute rausstellen":item.days===0?"Abholung heute":next?"Nächste Abholung":item.day.toLocaleDateString("de-DE",{weekday:"long"})}</small></div>
       <time>${when}</time>
       ${checkable?html`<button class="mark" aria-pressed=${checked} aria-label=${item.label+" rausgestellt"} @click=${()=>this.toggle(item)}>${checked?"✓":nothing}</button>`:nothing}
     </div>`;
   }
   protected render() {
-    if (!this.ids.length) return nothing;
-    const items=wasteSchedule(this.hass,this.ids,this.bins,this.events??new Map(),new Date());
+    if (!this.ids.length && !this.imported.length) return nothing;
+    const items=wasteSchedule(this.hass,this.ids,this.bins,this.events??new Map(),new Date(),this.imported);
     if (!items.length) return html`<small class="empty">Müllabfuhr · Kein Termin verfügbar</small>`;
     const first=items[0].days;
     const visible=items.filter(item=>item.days<=Math.max(first,1));
-    const later=items.slice(visible.length);
+    const later=items.slice(visible.length).filter(i=>i.days<=Math.max(42,items[visible.length].days));
     return html`<section aria-label="Müllabfuhr">
       <button class="summary" aria-expanded=${!!this.expanded} @click=${()=>this.expanded=!this.expanded}>Müllabfuhr
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -102,7 +105,7 @@ class HomeWaste extends LitElement {
       ${visible.map(item=>this.row(item,true))}
       ${this.expanded?html`<div class="more">
         ${later.length?later.map(item=>this.row(item,false)):html`<small>Keine weiteren Termine gemeldet</small>`}
-        ${visible.some(i=>i.days<=1&&!i.out)?html`<small>Häkchen gelten für diesen Termin auf diesem Gerät.</small>`:nothing}
+        ${visible.some(i=>i.days<=1&&!i.out&&!i.note)?html`<small>Häkchen gelten für diesen Termin auf diesem Gerät.</small>`:nothing}
       </div>`:later.length?html`<small class="next">Danach · ${later.filter(i=>i.days===later[0].days).map(i=>i.label).join(" + ")} · ${later[0].day.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"})}</small>`:nothing}
     </section>`;
   }
@@ -137,25 +140,52 @@ class HomeWaste extends LitElement {
 
 // Keep the list of HA sensor entities out of the DOM until the user opens the picker.
 class WasteSettings extends LitElement {
-  static properties={hass:{attribute:false},sources:{attribute:false},open:{state:true}};
+  static properties={hass:{attribute:false},sources:{attribute:false},dates:{attribute:false},error:{state:true},open:{state:true}};
   declare hass: HomeAssistant;
   declare sources?: string[];
+  declare dates?: WasteDate[];
+  private declare error?:string;
   private declare open: boolean;
+  private setDates(dates:WasteDate[]){
+    this.error="";
+    this.dispatchEvent(new CustomEvent("dates-change",{detail:dates}));
+  }
+  private async importFile(e:Event){
+    const input=e.target as HTMLInputElement,file=input.files?.[0];
+    if(!file)return;
+    input.value="";
+    try{
+      if(file.size>1048576)throw new Error("Der Kalender darf höchstens 1 MB groß sein.");
+      const dates=parseWasteCalendar(await file.text());
+      if(this.isConnected)this.setDates(dates);
+    }catch(error){
+      this.error=error instanceof Error ? error.message : "Datei konnte nicht gelesen werden.";
+    }
+  }
   private updateList(ids:string[]) {
     this.dispatchEvent(new CustomEvent("sources-change",{detail:ids}));
   }
   protected render(){
     const ids=this.sources??[];
+    const dates=this.dates??[];
     return html`<details @toggle=${(e:Event)=>this.open=(e.target as HTMLDetailsElement).open}>
-      <summary>Abfuhrtermine · ${ids.length || "Automatisch"}</summary>
-      ${this.open?html`<p>Wähle Abfallkalender oder Sensoren mit Datum oder Resttagen. Ohne Auswahl nutzt Home verknüpfte Mülltonnen oder erkennt passende Quellen automatisch.</p>
+      <summary>Abfuhrtermine · ${dates.length?dates.length+" Termine":ids.length || "Automatisch"}</summary>
+      ${this.open?html`
+        ${dates.length?html`<p>Datei aktiv bis ${dates[dates.length-1].start.split("-").reverse().join(".")}. Home-Assistant-Quellen pausieren.</p>
+          <button @click=${()=>this.setDates([])}>Import entfernen</button>`:html`<p>Wähle Abfallkalender oder Sensoren mit Datum oder Resttagen. Ohne Auswahl nutzt Home verknüpfte Mülltonnen oder erkennt passende Quellen automatisch.</p>
         ${ids.map(id=>html`<button @click=${()=>this.updateList(ids.filter(i=>i!==id))} aria-label=${id+" entfernen"}>${id} ×</button>`)}
         ${ids.length<12?html`<input list="waste-ids" aria-label="Abfallkalender oder Sensor hinzufügen" placeholder="Kalender oder Sensor hinzufügen" @change=${(e:Event)=>{
           const input=e.target as HTMLInputElement,id=input.value.trim();
           if(validSource(id)&&!ids.includes(id)){this.updateList([...ids,id]); input.value="";}
           else {input.setCustomValidity("Bitte eine weitere Kalender- oder Sensor-Entität wählen."); input.reportValidity();}
         }} @input=${(e:Event)=>(e.target as HTMLInputElement).setCustomValidity("")}>
-        <datalist id="waste-ids">${Object.entries(this.hass.states).filter(([id])=>validSource(id)&&!ids.includes(id)).map(([id,state])=>html`<option value=${id}>${state.attributes.friendly_name}</option>`)}</datalist>`:nothing}`:nothing}
+        <datalist id="waste-ids">${Object.entries(this.hass.states).filter(([id])=>validSource(id)&&!ids.includes(id)).map(([id,state])=>html`<option value=${id}>${state.attributes.friendly_name}</option>`)}</datalist>`:nothing}`}
+        <p>Einmaliger Import für dieses Dashboard. Gespeichert werden nur Datum und Abfallart.</p>
+        <label>Abfallkalender (.ics) ${dates.length?"ersetzen":"importieren"}
+          <input type="file" accept=".ics,text/calendar" @change=${this.importFile}>
+        </label>
+        ${this.error?html`<p role="alert">${this.error}</p>`:nothing}
+      `:nothing}
     </details>`;
   }
   static styles=css`

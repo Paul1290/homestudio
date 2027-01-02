@@ -19,6 +19,49 @@ export function wasteSources(hass: HomeAssistant, selected: string[], bins: Furn
   return (calendars.length ? calendars : ids).slice(0,12);
 }
 
+export interface WasteDate { start: string; summary: string }
+
+/** Import only standalone all-day collections. Never persist the file, UID, address or notes. */
+export function parseWasteCalendar(text:string): WasteDate[] {
+  const dates:WasteDate[]=[];
+  const reject=():never=>{throw new Error("Bitte einen Abfallkalender mit 1 bis 366 einzelnen Ganztagsterminen wählen.");};
+  const lines=text.trim().replace(/\r?\n[ \t]/g,"").split(/\r?\n/);
+  if(lines[0]!=="BEGIN:VCALENDAR"||lines[lines.length-1]!=="END:VCALENDAR")reject();
+  let entry:WasteDate|undefined;
+  for(const line of lines){
+    if(line==="BEGIN:VEVENT"){
+      if(entry)reject();
+      entry={start:"",summary:""};
+    }else if(line==="END:VEVENT"){
+      if(!entry||!entry.start||!entry.summary||dates.length>=366)return reject();
+      dates.push(entry);
+      entry=undefined;
+    }else if(entry){
+      if(/^(RRULE|RDATE|EXDATE|RECURRENCE-ID|EXRULE)[:;]|^STATUS:CANCELLED/i.test(line))reject();
+      if(/^DTSTART[:;]/i.test(line)){
+        const date=/^DTSTART(?:;VALUE=DATE)?:(\d{4})(\d\d)(\d\d)$/i.exec(line);
+        if(!date||entry.start)return reject();
+        entry.start=`${date[1]}-${date[2]}-${date[3]}`;
+        const day=new Date(entry.start);
+        if(!Number.isFinite(+day)||day.toISOString().slice(0,10)!==entry.start)reject();
+      }
+      const title=/^SUMMARY(?:;[^:]*)?:(.*)$/i.exec(line);
+      if(title){
+        const name=title[1].trim();
+        if(entry.summary||name.length>120)reject();
+        // A private calendar can contain unrelated events. Store only the
+        // recognised bin names, never arbitrary text from the event.
+        const labels=kinds.filter(([kind])=>wasteMatches(name,kind)).map(([,label])=>label);
+        if(/schadstoffmobil/i.test(name))labels.push("Schadstoffmobil");
+        if(!labels.length)reject();
+        entry.summary=labels.join(" + ")+(/Termin prüfen/i.test(name)?" (Termin prüfen)":"");
+      }
+    }
+  }
+  if(entry||!dates.length)reject();
+  return dates.sort((a,b)=>a.start.localeCompare(b.start));
+}
+
 export interface Collection {
   day: Date;
   days: number;
@@ -26,14 +69,36 @@ export interface Collection {
   color: string;
   key: string;
   out: boolean;
+  note?: string;
 }
 
-export function wasteSchedule(hass: HomeAssistant, ids: string[], bins: Furniture[], events: Map<string,Pickup[]>, now: Date) {
+export function wasteSchedule(hass: HomeAssistant, ids: string[], bins: Furniture[], events: Map<string,Pickup[]>, now: Date, imported: Pickup[] = []) {
   const result = new Map<string,Collection>();
   const today = new Date(now.getFullYear(),now.getMonth(),now.getDate());
   const tomorrow = new Date(today);
   tomorrow.setDate(today.getDate()+1);
-  for (const id of ids) {
+  const add=(id:string,name:string,calendar:boolean,matches:Furniture[],pickups:Pickup[])=>{
+    for (const {day,summary} of pickups) {
+      if (day < today) continue;
+      const days = Math.round((+day - +today)/86400000);
+      const mapped = matches.filter(f => !calendar || wasteMatches(summary,f.bin_kind ?? "rest",f.bin_match));
+      const detected = kinds.filter(([k]) => wasteMatches(summary,k));
+      const types = mapped.length ? mapped.map(f => f.bin_kind ?? "rest") :
+        detected.length ? detected.map(([k]) => k) : ["other"];
+      for (const type of types) {
+        const bin = mapped.find(f => (f.bin_kind ?? "rest") === type);
+        const [,title,color] = kinds.find(([k]) => k === type)!;
+        const fallback = calendar ? summary || name : name;
+        const label = bin?.name || (type === "other" ? fallback : type === "plastic" && /gelber[ _-]+sack/i.test(summary) ? "Gelber Sack" : title);
+        const key = JSON.stringify([id,label,day.getFullYear(),day.getMonth()+1,day.getDate()]);
+        const out = !!bin && day <= tomorrow && binOut(bin,hass);
+        const note=/Termin prüfen/i.test(summary)?"Termin prüfen":/schadstoffmobil/i.test(label)?"Sammeltermin":undefined;
+        result.set(key,{day,days,label,color,key,out,note});
+      }
+    }
+  };
+  if (imported.length) add("file","",true,[],imported);
+  else for (const id of ids) {
     const state = hass.states[id], a = state?.attributes;
     if (!state || state.state==="unavailable" || (state.state==="unknown" && !events.has(id))) continue;
     const name = String(a.friendly_name || id.split(".")[1].replaceAll("_"," "));
@@ -50,23 +115,7 @@ export function wasteSchedule(hass: HomeAssistant, ids: string[], bins: Furnitur
       day.setDate(day.getDate()+Math.round(days));
       pickups = [{day,summary:String(a.types || a.type || name)+" "+state.state}];
     }
-    for (const {day,summary} of pickups) {
-      if (day < today) continue;
-      const days = Math.round((+day - +today)/86400000);
-      const mapped = matches.filter(f => !calendar || wasteMatches(summary,f.bin_kind ?? "rest",f.bin_match));
-      const detected = kinds.filter(([k]) => wasteMatches(summary,k));
-      const types = mapped.length ? mapped.map(f => f.bin_kind ?? "rest") :
-        detected.length ? detected.map(([k]) => k) : ["other"];
-      for (const type of types) {
-        const bin = mapped.find(f => (f.bin_kind ?? "rest") === type);
-        const [,title,color] = kinds.find(([k]) => k === type)!;
-        const fallback = calendar ? summary || name : name;
-        const label = bin?.name || (type === "other" ? fallback : type === "plastic" && /gelber[ _-]+sack/i.test(summary) ? "Gelber Sack" : title);
-        const key = JSON.stringify([id,label,day.getFullYear(),day.getMonth()+1,day.getDate()]);
-        const out = !!bin && day <= tomorrow && binOut(bin,hass);
-        result.set(key,{day,days,label,color,key,out});
-      }
-    }
+    add(id,name,calendar,matches,pickups);
   }
   return [...result.values()].sort((a,b) => +a.day - +b.day || a.label.localeCompare(b.label));
 }

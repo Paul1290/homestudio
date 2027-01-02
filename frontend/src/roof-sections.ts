@@ -203,6 +203,11 @@ export function roofUnderAt(b: RoofHolder, x: number, z: number, level?: number,
   return best !== null && beside !== null && beside > best ? beside : best;
 }
 
+/** A single plane can close directly on the attic wall, even at a raised lintel. */
+export function continuousDormer(s: RoofSection): boolean {
+  return !s.points?.length && (s.shape === "flat" || s.shape === "parapet" || s.shape === "pent");
+}
+
 /**
  * How high a wall of the floor at `level` rises under a dormer (or a cross gable) whose own walls start above the
  * wall's top (#1156): up to where the dormer's front and cheeks begin (its wall top less the roof's thickness), so a
@@ -215,14 +220,24 @@ export function dormerRise(b: RoofHolder, level: number): ((x: number, z: number
   const all = activeSections(b);
   const pairs = all.flatMap((d) => {
     const parent = d.open ? null : dormerParent(all, d);
-    return parent && !parent.open ? [{ d, slope: { settings: { roof: { ...b.settings.roof, sections: [parent] } } }, start: d.base - ROOF_THICK }] : [];
+    return parent ? [{ d, parent, profile: continuousDormer(d) ? sectionProfile(d) : null,
+      slope: { settings: { roof: { ...b.settings.roof, sections: [parent] } } } }] : [];
   });
   if (!pairs.length) return null;
   return (x, z, top) => {
     const wallTop = level + top;
     let out: number | null = null;
-    for (const { d, slope, start } of pairs) {
-      if (start <= wallTop + 1e-6 || (out !== null && start <= out) || !onSection(d, x, z)) continue;
+    for (const { d, parent, profile, slope } of pairs) {
+      if (!onSection(d, x, z)) continue;
+      // Let the room's own mesh and outline meet a single-plane roof.
+      // An extra opaque strip here would show through a translucent wall.
+      if (profile && wallTop > parent.base + .05 && level < parent.base - .05) {
+        const y = profile.y(sectionUV(d,x,z)[1]) - (d.shape === "pent" ? ROOF_THICK : 0);
+        if (y > wallTop) out = Math.max(out ?? y, y);
+        continue;
+      }
+      const start = d.base - ROOF_THICK;
+      if (start <= wallTop + 1e-6 || (out !== null && start <= out)) continue;
       const under = roofUnderAt(slope, x, z, level);
       if (under === null || under >= wallTop - 1e-6) continue;
       out = start;
@@ -1027,7 +1042,7 @@ export function planeOf(poly: readonly Q[], minArea = 1e-9): Half | null {
 const areaOf = (p: readonly Q[]) => Math.abs(polygonArea(p.map((q) => [q[0], q[1]] as Vec2)));
 
 /** The inside of a convex polygon as half-planes (either way round). */
-function insideOf(poly: readonly Q[]): Half[] {
+export function insideOf(poly: readonly Q[]): Half[] {
   const s = signedArea(poly.map((q) => [q[0], q[1]] as Vec2)) >= 0 ? 1 : -1;
   const out: Half[] = [];
   for (let i = 0; i < poly.length; i++) {

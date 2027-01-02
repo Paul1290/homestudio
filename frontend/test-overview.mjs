@@ -274,7 +274,19 @@ try {
   await shot("desktop");
   const homeIsClear=()=>page.evaluate(()=>!rootOv().querySelector("aside :is(.building-list,.building-switch,.level-grid,.room-list,.result)"));
   assert.ok(await homeIsClear(),"Home leaves navigation to the scene, path and search");
-  await page.waitForFunction(()=>rootOv().querySelectorAll(".home-status b").length===2);
+  await page.waitForFunction(()=>rootOv().querySelector(".home-status b"));
+  const summary = await page.evaluate(async()=>{
+    const o=over(), original=o.homeStatus;
+    const render=async(contacts)=>{
+      o.updateHomeStatus({detail:{counts:new Map([["eg",{lightsOn:1,contacts,contactOpen:0}]])}});
+      await o.updateComplete;
+      return rootOv().querySelectorAll(".home-status b").length;
+    };
+    const counts=[await render(1),await render(0)];
+    o.homeStatus=original;o.requestUpdate();
+    return counts;
+  });
+  assert.deepEqual(summary,[2,1],"hide the opening count when no contacts report a state");
   assert.ok(await page.evaluate(()=>[...rootOv().querySelectorAll(".home-status b")].every(b=>Number.isInteger(+b.textContent))));
   await page.waitForFunction(()=>rootOv().querySelector("hs3d-home-waste")?.shadowRoot?.querySelector(".mark"));
   assert.ok(await page.evaluate(async()=>{
@@ -412,15 +424,20 @@ try {
     o.labelSettings.floorPinDistance=old;o.project();
     return hidden;
   }),"floor labels must be hidden beyond their configured distance");
-  // Both heat entry points return to the property and its initial camera.
+  // Both heat entry points reveal the site while preserving the current camera.
   await page.evaluate(()=>over().viewer.controls.flyTo({radius:9,theta:1.3,phi:.6},0));
+  const dockPose=await cameraPose();
   await click('footer.dock [data-action="heat"]');
   await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && !rootOv().querySelector('.pin[data-kind="floor"]'));
   await page.waitForFunction(()=>!over().card.hsPlan&&!over().selection&&!over().viewer.floorId&&!over().viewer.controls.busy);
-  assert.deepEqual(await cameraPose(),propertyCamera,"heat must restore the start view");
+  assert.deepEqual(await cameraPose(),dockPose,"heat must keep the current view");
   assert.ok(await page.evaluate(()=>over().group==="heat"&&over().viewer.thermalHooks.layers.get("site").group.visible));
   await click('footer.dock [data-action="heat"]');
-  await page.waitForFunction(()=>over().viewer.thermalMode==="normal"&&over().group==="home");
+  await page.waitForFunction(()=>over().viewer.thermalMode==="normal"&&over().group==="home"&&!over().viewer.controls.busy);
+  assert.deepEqual(await cameraPose(),dockPose);
+  await click('[aria-label="Übersicht"]');
+  await page.waitForFunction(()=>!over().viewer.controls.busy);
+  assert.deepEqual(await cameraPose(),propertyCamera,"explicit reset still fits the property");
   await clickBuildingPin("Gartenhaus");
   await selected("building");
   await page.waitForFunction(()=>rootOv().querySelector('.pin[data-kind="floor"]:not([hidden])'));
@@ -505,11 +522,12 @@ try {
   await selected("building");
   await shot("building");
   console.log("Building selected");
+  const sidebarPose=await cameraPose();
   await click('[data-group="heat"]');
   await page.waitForFunction(()=>over().viewer.thermalMode==="focus" && rootOv().querySelector(".results").textContent.includes("Pufferspeicher"));
   assert.ok(await page.evaluate(()=>!over().card.hsPlan&&!over().selection&&!over().card._floorId),"heat sidebar must release building selection");
   await page.waitForFunction(()=>!over().viewer.controls.busy);
-  assert.deepEqual(await cameraPose(),propertyCamera,"heat from sidebar must restore the start view");
+  assert.deepEqual(await cameraPose(),sidebarPose,"heat from sidebar must keep the current view");
   await search("speicher oben");
   await click(".result", "Pufferspeicher");
   await selected("heat");

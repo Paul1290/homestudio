@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 import json
 import math
 from typing import Any
@@ -18,6 +19,16 @@ _KEY = f"{DOMAIN}.dashboard"
 _ID = vol.All(str, vol.Match(r"^[A-Za-z0-9_-]{1,64}$"))
 _TITLE = vol.All(str, vol.Length(max=120))
 _NUMBER = vol.All(vol.Coerce(float), lambda n: n if math.isfinite(n) else _invalid_number(), vol.Range(min=0, max=100))
+
+
+def _waste_date(value):
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError as exc:
+        raise vol.Invalid("Invalid collection date") from exc
+    if parsed.isoformat() != value:
+        raise vol.Invalid("Expected YYYY-MM-DD")
+    return value
 
 
 def _invalid_number():
@@ -310,6 +321,15 @@ _CHROME = vol.Schema(
         vol.Optional("roofTransparency"): _finite_range(0, 100),
         vol.Optional("pathOpacity"): _NUMBER,
         vol.Optional("floorPinDistance"): _finite_range(2, 120),
+        vol.Optional("wasteDates"): vol.All(
+            [
+                {
+                    vol.Required("start"): vol.All(str, _waste_date),
+                    vol.Required("summary"): vol.All(str, vol.Length(min=1, max=120)),
+                }
+            ],
+            vol.Length(max=366),
+        ),
         vol.Optional("wasteSources"): vol.All(
             [vol.All(str, vol.Length(max=255), vol.Match(r"^(calendar|sensor)\.[a-z0-9_]+\Z"))],
             vol.Length(max=12),

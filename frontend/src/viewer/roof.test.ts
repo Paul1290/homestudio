@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyBuilding, newFloor, type Room, type RoofSection } from "../model.ts";
 import { DEG } from "./geo.ts";
-import { proposeDormer } from "../roof-sections.ts";
+import { buildFloorGeometry } from "./build.ts";
+import { dormerRise, roofUnderAt, proposeDormer } from "../roof-sections.ts";
 import { roofFaces } from "../solar.ts";
 import { buildRoof, roofFloor } from "./roof.ts";
 
@@ -224,9 +225,19 @@ for (const shape of ["flat", "parapet", "pent"] as const) {
       }
       return points;
     };
-    const front = plane(2,d.z0).map(p => p[1]);
-    assert.ok(front.length && Math.min(...front) >= 5.25 - 1e-6, "window below wall top stays unobstructed");
-    assert.ok(Math.abs(Math.max(...front)-top(d.z0))<1e-6, "no gap at the lintel");
+    assert.equal(plane(2,d.z0).length,0,"no overlay above an existing room wall");
+    const floor=b.floors[0];
+    const rise=dormerRise(b,floor.elevation)!;
+    const relative=(y:number|null)=>y===null?null:y-floor.elevation;
+    const geo=buildFloorGeometry(floor,.24,.12,[],[],(x,z)=>relative(roofUnderAt(b,x,z,floor.elevation)),null,
+      (x,z,h)=>relative(rise(x,z,h)));
+    const lintel:number[]=[];
+    const pos=geo.walls.getAttribute('position');
+    for(let i=0;i<pos.count;i++) {
+      const [x,y,z]=[pos.getX(i),pos.getY(i),pos.getZ(i)];
+      if(x>2.01&&x<5.99&&Math.abs(z-d.z0)<1e-6)lintel.push(y+floor.elevation);
+    }
+    assert.ok(lintel.length>0 && Math.abs(Math.max(...lintel)-top(d.z0))<1e-6,"lintel meets the roof");
     for (const x of [d.x0,d.x1]) {
       const side = plane(0,x);
       assert.ok(side.length >= 3, `missing cheek at ${x}`);
@@ -235,6 +246,27 @@ for (const shape of ["flat", "parapet", "pent"] as const) {
       assert.ok(side.some(([,y,z])=>Math.abs(y-low(z))<1e-6&&Math.abs(y-top(z))<1e-6), "slope intersection");
     }
     assert.equal(plane(2,d.z1).length,0,"no rear panel inside the attic");
+    floor.rooms[0].points=[[0,1.2],[2.24,1.2],[2.24,0],[5.76,0],[5.76,1.2],[8,1.2],[8,6],[0,6]];
+    floor.openings=[{id:"window",room_id:"r",edge:2,offset:1.76,width:3.2,type:"window",
+      sill:.9,height:1.45,hinge:"left",leaves:2,swing:"in",cover:null,contact:null,contact2:null,tilt:null}];
+    const bump=buildRoof(b).find(r=>r.cheeks)!.cheeks!.p;
+    for(let i=0;i<bump.length;i+=3){
+      const [x,,z]=bump.slice(i,i+3);
+      assert.ok(z>.95 || (z<-.239 && (x<2.001||x>5.999)), "no opaque panel over the window or its side walls");
+    }
+    const room=buildFloorGeometry(floor,.24,.12,[],[],(x,z)=>relative(roofUnderAt(b,x,z,floor.elevation)),null,
+      (x,z,h)=>relative(rise(x,z,h)));
+    assert.equal(room.openings.length,1);
+    assert.ok(Math.abs(room.openings[0].top-2.35)<1e-6);
+    const side=room.walls.getAttribute("position");
+    let n=0;
+    for(let i=0;i<side.count;i++) {
+      const x=side.getX(i),z=side.getZ(i),y=side.getY(i)+floor.elevation;
+      if(Math.abs(x-2)>1e-6 || z<0 || z>.9 || y<5) continue;
+      assert.ok(Math.abs(y-top(z))<1e-5,"the wall itself meets the slab, without a horizontal seam");
+      n++;
+    }
+    assert.ok(n>0);
   });
 }
 

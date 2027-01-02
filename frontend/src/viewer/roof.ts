@@ -7,7 +7,7 @@ import { Color } from "three";
 import type { Building, Floor, RoofSection, SolarField, Vec2 } from "../model.ts";
 import { pointInPolygon, polygonArea } from "../model.ts";
 import { generateWalls, slopeTop } from "../geometry/walls.ts";
-import { planeOf, coversIn, crossAsWing, cutHole, cutUnder, overhangTrim, lineOutside, meetLine, sectionCovers, sectionFloor, sectionsCut, dormerHoles, dormerParent, effectiveDormer, turnedDormer, offsetPolygon, sectionGeometry, sectionHeightAt, sectionPolygon, sectionFrame, sectionOverhang, sectionProfile, sectionUV, wingJunction, wingSection, type LocalCover, type Q, type SectionOverhang } from "../roof-sections.ts";
+import { insideOf, continuousDormer, planeOf, coversIn, crossAsWing, cutHole, cutUnder, overhangTrim, lineOutside, meetLine, sectionCovers, sectionFloor, sectionsCut, dormerHoles, dormerParent, effectiveDormer, turnedDormer, offsetPolygon, sectionGeometry, sectionHeightAt, sectionPolygon, sectionFrame, sectionOverhang, sectionProfile, sectionUV, wingJunction, wingSection, type LocalCover, type Q, type SectionOverhang } from "../roof-sections.ts";
 import { DEG, GeoBuffer, LineBuffer, pushPrism, shade } from "./geo.ts";
 import { fieldModules, roofFaces, roofFootprint, roofWindowRoom, windowCorners, type RoofFace } from "../solar.ts";
 import { hexColor, palette } from "./palette.ts";
@@ -358,7 +358,7 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
     const keep = sec.dormer || parent ? (part.cheeks ??= new GeoBuffer()) : part.solid;
     // … and where a floor wall stands in their plane (the room's wall right under the dormer's front), they leave that
     // wall's height to it: its windows and doors show through (#1185)
-    pushSection(part.solid, part.lines, drawn, plan.ov, floor.elevation, part.glass, attic, holes, frontEnd, cut, keep, sec.dormer || parent ? inWall : null, slope);
+    pushSection(part.solid, part.lines, drawn, plan.ov, floor.elevation, part.glass, attic, holes, frontEnd, cut, keep, sec.dormer || parent ? inWall : null, slope, parent?.base);
   }
   // the closed roofs first: the first part is the one the main roof's solar fields belong to
   return [...parts.values()].sort((p, q) => Number(p.lift === false) - Number(q.lift === false));
@@ -395,6 +395,7 @@ export function pushSection(
   inWall: WallsAlong | null = null,
   /** A dormer: the height of the slope it sits on at a point (null beyond that roof's outline). */
   slope: ((x: number, z: number) => number | null) | null = null,
+  parentBase?: number,
 ): void {
   const fr = sectionFrame(s);
   const pr = sectionProfile(s);
@@ -537,13 +538,13 @@ export function pushSection(
   const pieces = (p: Vec2, q: Vec2, out: Vec2, foot: number): [number, number, number][] => {
     const gone = joints ? joints(p, q, out) : [];
     const keep: [number, number][] = gone.length ? without(gone, 0.005 / Math.max(1e-9, Math.hypot(q[0] - p[0], q[1] - p[1]))) : [[0, 1]];
-    const under = inWall && keep.length ? inWall(fr.at(p[0], p[1]), fr.at(q[0], q[1]), foot) : [];
+    const under = inWall && keep.length ? inWall(fr.at(p[0], p[1]), fr.at(q[0], q[1]), foot, wrap ? parentBase : undefined) : [];
     return under.length ? keep.flatMap(([t0, t1]) => raised(t0, t1, under, foot)) : keep.map(([t0, t1]): [number, number, number] => [t0, t1, foot]);
   };
   const flat = s.shape === "flat" || s.shape === "parapet";
   // A shed dormer often runs parallel to the main ridge. Its two gable
   // profiles are both cheeks. Choosing just one as the front left a hole.
-  const wrap = slope && (flat || s.shape === "pent") && !s.points?.length;
+  const wrap = slope && continuousDormer(s);
   for (const end of [0, 1] as const) {
     const profile = gableProfiles[end];
     if (wrap || !profile || (frontEnd !== null && frontEnd !== end)) continue;
@@ -561,6 +562,7 @@ export function pushSection(
   const edge = (p: Vec2, q: Vec2, out: Vec2) => {
     const bottom = wrap ? yOff : base;
     for (const [a, b, foot] of pieces(p, q, out, bottom)) {
+      if (foot === Infinity) continue;
       const sample = (t: number) => {
         const u = p[0] + (q[0] - p[0]) * t, v = p[1] + (q[1] - p[1]) * t;
         const hi = pr.y(v) - (flat ? 0 : THICK);
@@ -731,19 +733,10 @@ function flushPlanes(f: readonly Q[], g: readonly Q[]): boolean {
 
 /** The part (t0 … t1 of 0 … 1) of the line p → q (u, v) within a convex polygon, its edges grown by eps; null when none. */
 function clipToPolygon(p: Vec2, q: Vec2, poly: readonly Q[], eps: number): [number, number] | null {
-  const s = polygonArea(poly.map((c) => [c[0], c[1]] as Vec2)) >= 0 ? 1 : -1;
-  let t0 = 0;
-  let t1 = 1;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len < 1e-7) continue;
-    // the inward normal: inside is n·(x − a) + eps ≥ 0
-    const nx = (-(b[1] - a[1]) * s) / len;
-    const nz = ((b[0] - a[0]) * s) / len;
-    const f0 = nx * (p[0] - a[0]) + nz * (p[1] - a[1]) + eps;
-    const df = nx * (q[0] - p[0]) + nz * (q[1] - p[1]);
+  let t0 = 0, t1 = 1;
+  for (const [nx,nz,offset] of insideOf(poly)) {
+    const f0 = nx*p[0] + nz*p[1] + offset + eps;
+    const df = nx*(q[0]-p[0]) + nz*(q[1]-p[1]);
     if (Math.abs(df) < 1e-12) {
       if (f0 < 0) return null;
       continue;
@@ -818,7 +811,7 @@ function clipProfileV(poly: readonly [number, number][], v0: number, v1: number)
  * Floor walls standing in the plane of a wall along a plan line a → c: the parts [t0, t1, top] (t of 0 … 1) where a
  * floor wall that starts at or below `foot` rises above it, with its top there (absolute).
  */
-type WallsAlong = (a: Vec2, c: Vec2, foot: number) => [number, number, number][];
+type WallsAlong = (a: Vec2, c: Vec2, foot: number, parentBase?: number) => [number, number, number][];
 
 /** How far off a wall's plane a floor wall's face may lie and still count as standing in it (either side). */
 const IN_WALL = 0.02;
@@ -829,17 +822,17 @@ const IN_WALL = 0.02;
  * front only adds what lies above (#1185). The walls are worked out once, when a dormer asks first.
  */
 function floorWallsAlong(b: Building): WallsAlong {
-  let all: { poly: Vec2[]; dir: Vec2; bottom: number; top: (p: Vec2) => number }[] | null = null;
+  let all: { poly: Vec2[]; dir: Vec2; bottom: number; sloped: boolean; top: (p: Vec2) => number }[] | null = null;
   const walls = () =>
     (all ??= b.floors.flatMap((f) =>
       generateWalls(f.rooms, { exterior: b.settings.wall_exterior, interior: b.settings.wall_interior }, f.walls ?? []).walls.map((w) => ({
         poly: w.footprint,
         dir: [w.b[0] - w.a[0], w.b[1] - w.a[1]] as Vec2,
-        bottom: f.elevation,
+        bottom: f.elevation, sloped: !!w.slope,
         top: (p: Vec2) => f.elevation + (w.slope ? slopeTop(w.slope, p[0], p[1]) : Math.min(f.height, w.height ?? f.height)),
       })),
     ));
-  return (a, c, foot) => {
+  return (a, c, foot, parentBase) => {
     const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
     if (len < 1e-6) return [];
     // the line moved a little to either side: a wall whose face lies in the plane holds one of them
@@ -851,10 +844,16 @@ function floorWallsAlong(b: Building): WallsAlong {
       if (w.bottom > foot + 0.05) continue;
       const wl = Math.hypot(w.dir[0], w.dir[1]);
       if (wl < 1e-6 || Math.abs(w.dir[0] * n[0] + w.dir[1] * n[1]) > 0.1 * wl) continue;
-      for (const k of [-IN_WALL, IN_WALL])
+      // Probe right at a joined corner. A 2 cm offset would leave a
+      // narrow opaque stripe at both ends of a mitred window wall.
+      const eps = parentBase === undefined ? IN_WALL : 1e-7;
+      for (const k of [-eps, eps])
         for (const [t0, t1] of segmentInPolygon([a[0] + n[0] * k, a[1] + n[1] * k], [c[0] + n[0] * k, c[1] + n[1] * k], w.poly)) {
           const top = Math.min(w.top(at(t0)), w.top(at(t1)));
-          if (top > foot + 0.01) out.push([t0, t1, top]);
+          // The room wall rises to the slab here (see dormerRise). Keep
+          // only the uncovered stretches and custom sloped walls.
+          const joined = parentBase !== undefined && !w.sloped && top > parentBase + .05 && w.bottom < parentBase - .05;
+          if (top > foot + 0.01) out.push([t0, t1, joined ? Infinity : top]);
         }
     }
     return out;
@@ -893,31 +892,14 @@ function segmentInPolygon(a: Vec2, c: Vec2, poly: readonly Vec2[]): [number, num
 }
 
 export function outsideRects(a: Q, c: Q, rects: readonly { u0: number; u1: number; v0: number; v1: number }[]): [Q, Q][] {
-  let keep: [number, number][] = [[0, 1]];
-  const du = c[0] - a[0];
-  const dv = c[1] - a[1];
-  for (const r of rects) {
-    // where along the line it is inside the rectangle: both coordinates within their range
-    let t0 = 0;
-    let t1 = 1;
-    for (const [p, d, lo, hi] of [[a[0], du, r.u0, r.u1], [a[1], dv, r.v0, r.v1]] as const) {
-      if (Math.abs(d) < 1e-12) {
-        if (p < lo - 1e-6 || p > hi + 1e-6) t1 = -1;
-        continue;
-      }
-      const ta = (lo - 1e-6 - p) / d;
-      const tb = (hi + 1e-6 - p) / d;
-      t0 = Math.max(t0, Math.min(ta, tb));
-      t1 = Math.min(t1, Math.max(ta, tb));
-    }
-    if (t1 - t0 < 1e-9) continue;
-    keep = keep.flatMap(([s0, s1]): [number, number][] => [
-      ...(Math.min(s1, t0) - s0 > 1e-9 ? [[s0, Math.min(s1, t0)] as [number, number]] : []),
-      ...(s1 - Math.max(s0, t1) > 1e-9 ? [[Math.max(s0, t1), s1] as [number, number]] : []),
-    ]);
+  if (!rects.length) return [[a,c]];
+  const cuts: [number,number][] = [];
+  for (const {u0,u1,v0,v1} of rects) {
+    const hit = clipToPolygon([a[0],a[1]], [c[0],c[1]], [[u0,v0,0],[u1,v0,0],[u1,v1,0],[u0,v1,0]], 1e-6);
+    if (hit) cuts.push(hit);
   }
-  const at = (t: number): Q => [a[0] + du * t, a[1] + dv * t, a[2] + (c[2] - a[2]) * t];
-  return keep.map(([s0, s1]): [Q, Q] => [at(s0), at(s1)]);
+  const at = (t: number): Q => [a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t,a[2]+(c[2]-a[2])*t];
+  return without(cuts,0).map(([s0,s1])=>[at(s0),at(s1)]);
 }
 
 /** t0 … t1 split where the floor walls under it begin and end, each piece with its foot: the highest wall top there, at least `foot`. */
