@@ -199,6 +199,40 @@ try {
   assert.deepEqual(control.calls,[["switch","turn_off",{entity_id:"switch.test_pump"}]]);
   console.log("Staged 3D heat picking, live details, confirmation and read-only guard passed.");
 
+  await page.evaluate(()=>{
+    window.heatRoot=()=>runtime().shadowRoot.querySelector("homestudio-overview").shadowRoot;
+    const states={...hass.states};
+    for(const [key,value,on] of [["nord",85,"on"],["sued",15,"off"]]){
+      for(const [suffix,state,unit] of [["monat",value,"kWh"],["anteil_monat",value,"%"],["vorlauf",51.2,"°C"],["ruecklauf",37.5,"°C"]]){
+        const id="sensor.waerme_"+key+"_"+suffix;
+        states[id]={entity_id:id,state:String(state),attributes:{unit_of_measurement:unit}};
+      }
+      const id="binary_sensor.waerme_"+key+"_pumpe_aktiv";
+      states[id]={entity_id:id,state:on,attributes:{}};
+    }
+    host.hass={...hass,states,entities:{...hass.entities}};
+    heatRoot().querySelector('[data-group="heat"]').click();
+  });
+  await page.waitForFunction(()=>heatRoot().querySelectorAll(".hs-meter").length===2&&heatRoot().querySelector(".hs-store"));
+  const summary=await page.evaluate(()=>{
+    const r=heatRoot(), panel=r.querySelector(".hs-heat-summary");
+    return {content:panel.innerText,expanded:panel.querySelectorAll("details[open]").length,
+      overflow:[...panel.querySelectorAll(".hs-meter,.hs-store,.hs-flow,.hs-values")].some(e=>e.scrollWidth>e.clientWidth+1),
+      live:panel.querySelectorAll('.hs-meter [data-state="on"]').length};
+  });
+  assert.ok(!summary.overflow && summary.expanded===0 && summary.live===1,JSON.stringify(summary));
+  for(const label of ["85 %","15 %","100 kWh","Test-Pufferspeicher","14 K","62°","48°"])assert.ok(summary.content.includes(label),summary.content);
+  assert.ok(!summary.content.includes("Testthermostat"));
+  await page.evaluate(()=>{
+    const id="binary_sensor.waerme_nord_pumpe_aktiv", states=host.hass.states;
+    host.hass={...host.hass,states:{...states,[id]:{...states[id],state:"unavailable"}}};
+  });
+  await page.waitForFunction(()=>heatRoot().querySelector('.hs-meter [data-state="unknown"]'));
+  await page.evaluate(()=>heatRoot().querySelector(".hs-store").click());
+  await page.waitForFunction(()=>heatView().shadowRoot.querySelector(".hs3d-heat-detail h3")?.textContent.includes("Test-Pufferspeicher"));
+  assert.equal(await page.evaluate(()=>heatCalls.length),1,"reading a tank should not switch a pump");
+  console.log("Compact monthly heat shares, live pumps and direct storage details passed.");
+
   assert.equal(requested.some(u=>u.includes("/homestudio-heat-editor.js?")),false);
   await page.evaluate(()=>{host.remove();window.host=document.createElement("homestudio-panel");host.hass=hass;document.body.append(host);});
   await page.waitForFunction(()=>host.data?.building&&host.data?.plans?.length>1, {timeout:60000});

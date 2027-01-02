@@ -3,13 +3,14 @@ import { repeat } from "lit/directives/repeat.js";
 import { fetchBuilding, listPlans } from "./api.ts";
 import { searchIndex } from "./search.ts";
 import { weatherEntity } from "./weather.ts";
+import { heatPanel } from "./components/heat-sidebar.ts";
 import { registerHomeWaste } from "./components/home-waste.ts";
 import { STYLES } from "./looks.ts";
 import { translate } from "./i18n.ts";
 import type { HomeAssistant } from "./types.ts";
 
 declare const __HS_DASHBOARD_HASH__: string;
-const deps = {LitElement,html,css,nothing,repeat,loadPlans:listPlans,loadBuilding:fetchBuilding,indexBuilding:searchIndex,weatherEntity,looks:STYLES,translate};
+const deps = {heatPanel,LitElement,html,css,nothing,repeat,loadPlans:listPlans,loadBuilding:fetchBuilding,indexBuilding:searchIndex,weatherEntity,looks:STYLES,translate};
 let loading: Promise<void> | undefined;
 export function loadDashboard(): Promise<void> {
   if (!loading) {

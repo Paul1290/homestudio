@@ -34,7 +34,12 @@ function overlap(w: Wall, other: Wall, id: string, bottom: number, openings?: re
   const d = across(...other.a), e = across(...other.b);
   // Either the room edges meet, or the outer walls occupy the same band.
   // Do not bridge an alley, a perpendicular corner or two separate façades.
-  if (Math.abs(d-e) > .005 || d < -.005 || d > (a > b ? Math.min(w.right, other.right) : 0) + .005) return null;
+  // A wall placed on the 5 cm grid may have its inner edge at 25 cm
+  // while the opposite wall is 24 cm thick. Allow that rounding only
+  // for facing walls whose footprints still overlap.
+  const facing = a>b && w.right+other.right > d;
+  const limit = facing ? Math.min(w.right, other.right) + .015 : .005;
+  if (Math.abs(d-e) > .005 || d < -.005 || d > limit) return null;
   let lo = Math.max(0, Math.min(a,b)), hi = Math.min(len, Math.max(a,b));
   if (hi - lo < .02) return null;
   // Do not remove a lower window or doorway. An opening elsewhere on

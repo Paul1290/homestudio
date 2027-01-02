@@ -8,7 +8,7 @@ import type { Building, Floor, RoofSection, SolarField, Vec2 } from "../model.ts
 import { pointInPolygon, polygonArea, signedArea } from "../model.ts";
 import { clipBuffer, type ClipVolume } from "./clip-buffer.ts";
 import { generateWalls, locateOpening, openingHost, slopeTop, type Wall } from "../geometry/walls.ts";
-import { insideOf, continuousDormer, planeOf, coversIn, crossAsWing, cutHole, cutUnder, overhangTrim, lineOutside, meetLine, sectionCovers, sectionFloor, sectionsCut, dormerHoles, dormerParent, effectiveDormer, turnedDormer, offsetPolygon, sectionGeometry, sectionHeightAt, sectionPolygon, sectionFrame, sectionOverhang, sectionProfile, sectionUV, wingJunction, wingSection, polygonBox, type LocalCover, type RoofCover, type Q, type SectionOverhang } from "../roof-sections.ts";
+import { insideOf, continuousDormer, planeOf, coversIn, crossAsWing, cutHole, cutUnder, overhangTrim, lineOutside, meetLine, sectionCovers, sectionEnds, sectionFloor, sectionsCut, dormerHoles, dormerParent, effectiveDormer, turnedDormer, offsetPolygon, sectionGeometry, sectionHeightAt, sectionPolygon, sectionFrame, sectionOverhang, sectionProfile, sectionUV, wingJunction, wingSection, polygonBox, type LocalCover, type RoofCover, type Q, type SectionOverhang } from "../roof-sections.ts";
 import { DEG, GeoBuffer, LineBuffer, pushPrism, shade, triangulate } from "./geo.ts";
 import { fieldModules, roofFaces, roofFootprint, roofWindowRoom, windowCorners, type RoofFace } from "../solar.ts";
 import { hexColor, palette } from "./palette.ts";
@@ -391,6 +391,31 @@ function windowCovers(f: Floor, walls: Wall[]): RoofCover[] {
   return out;
 }
 
+// A cross gable can start on the outside of the same wall whose inside
+// edge defines the main gable. Continue the parent's cutting planes over
+// that wall and the wing's lip, without extending the visible main roof.
+function crossGableCuts(host: RoofSection, ov: SectionOverhang, wing: RoofSection, lip: SectionOverhang, wall: number): RoofCover[] {
+  const ends = sectionEnds(host);
+  if (!ends || ends.some(e => e !== "gable") || !sectionEnds(wing)) return [];
+  const h = sectionFrame(host), w = sectionFrame(wing);
+  const out: RoofCover[] = [];
+  for (const [v, width] of [[0,lip.a],[w.w,lip.b]]) {
+    const u = (x: number) => sectionUV(host,...w.at(x,v))[0];
+    const edge = u(w.u0);
+    if (Math.abs(u(w.u1)-edge) > .005) continue;
+    const left = edge < (h.u0+h.u1)/2;
+    const end = left ? h.u0 : h.u1;
+    if (Math.abs(edge-end) > wall+.03) continue;
+    const outer = edge + (left ? -1 : 1)*(width+.002);
+    if (left ? outer>=end : outer<=end) continue;
+    for (const face of sectionGeometry(host,ov).faces) {
+      const poly = face.map(([x,z,y]): Q => [...h.at((x < (h.u0+h.u1)/2) === left ? outer : end,z),y]);
+      out.push({poly,depth:Infinity});
+    }
+  }
+  return out;
+}
+
 /** Roof sections, grouped by the floor whose wall tops are nearest below each section's base. */
 function buildSections(b: Building, sections: readonly RoofSection[], overhang: number): RoofGeometry[] {
   const floors = b.floors.filter((f) => f.rooms.length > 0).sort((p, q) => p.elevation - q.elevation);
@@ -470,6 +495,8 @@ function buildSections(b: Building, sections: readonly RoofSection[], overhang: 
     // roofs meet is drawn once, by the slope when it meets a slab
     const others = usable.filter((q) => sectionsCut(sections, sec, q));
     const covers = others.flatMap(q => plans.get(q)!.covers);
+    if (parent && plan.sloped && plans.has(parent))
+      covers.push(...crossGableCuts(parent, plans.get(parent)!.ov, drawn, plan.ov, b.settings.wall_exterior));
     if (others.length && windows.length) {
       // Test the entire thickness, not just the top skin. Skip distant floors.
       const thickness = plan.sloped ? THICK : .25;
