@@ -40,6 +40,20 @@ test("calendar dates, combined collections, duplicates and local midnight across
   assert.deepEqual(monday.map(r=>r.days),[0]);
   assert.equal(monday[0].key,rows[2].key);
 });
+test("explicit bin colours survive import without changing other households or reminder keys",()=>{
+  const calendar=(title:string)=>`BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270328\nSUMMARY:${title}\nEND:VEVENT\nEND:VCALENDAR`;
+  const read=(title:string)=>wasteSchedule(fixture(),[],[],new Map(),now,pickupsOf(parseWasteCalendar(calendar(title))));
+  const [red]=read("Rote Tonne (Restmüll) - Private");
+  assert.equal(red.label,"Rote Tonne");
+  assert.equal(red.color,"#ef6262");
+  const [standard]=read("Restmüll");
+  assert.equal(standard.color,"#939aa5");
+  assert.equal(standard.key,red.key);
+  assert.deepEqual(read("Blaue Tonne (Papier) + Gelbe Tonne").map(r=>[r.label,r.color]),
+    [["Blaue Tonne","#69abef"],["Gelbe Tonne","#efc34c"]]);
+  assert.equal(read("Rote Tonne (Papier)")[0].label,"Papier");
+  assert.equal(parseWasteCalendar(calendar("Rote Tonne (Restmüll) - Private"))[0].summary,"Rote Tonne (Restmüll)");
+});
 test("sensor countdowns and linked bins honour a put-out flag without touching HA",()=>{
   const bin={bin_kind:"bio",name:"Braune Tonne",bin_source:"sensor.bio",bin_out:"input_boolean.out"} as Furniture;
   const rows=wasteSchedule(fixture(),["sensor.alt","sensor.blau","sensor.bio"],[bin],new Map(),now);

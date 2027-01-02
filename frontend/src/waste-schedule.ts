@@ -21,6 +21,14 @@ export function wasteSources(hass: HomeAssistant, selected: string[], bins: Furn
 
 export interface WasteDate { start: string; summary: string }
 
+// Colours vary by municipality. Retain an explicit bin name only when
+// the waste type also matches, and never store free text from the title.
+function namedBin(type: string, summary: string) {
+  if (type === "rest" && /\brote[ _-]+tonne\b/i.test(summary)) return "Rote Tonne";
+  if (type === "paper" && /\bblaue[ _-]+tonne\b/i.test(summary)) return "Blaue Tonne";
+  return undefined;
+}
+
 /** Import only standalone all-day collections. Never persist the file, UID, address or notes. */
 export function parseWasteCalendar(text:string): WasteDate[] {
   const dates:WasteDate[]=[];
@@ -51,7 +59,10 @@ export function parseWasteCalendar(text:string): WasteDate[] {
         if(entry.summary||name.length>120)reject();
         // A private calendar can contain unrelated events. Store only the
         // recognised bin names, never arbitrary text from the event.
-        const labels=kinds.filter(([kind])=>wasteMatches(name,kind)).map(([,label])=>label);
+        const labels=kinds.filter(([kind])=>wasteMatches(name,kind)).map(([kind,label])=>{
+          const bin=namedBin(kind,name);
+          return bin ? `${bin} (${label})` : label;
+        });
         if(/schadstoffmobil/i.test(name))labels.push("Schadstoffmobil");
         if(!labels.length)reject();
         entry.summary=labels.join(" + ")+(/Termin prüfen/i.test(name)?" (Termin prüfen)":"");
@@ -87,10 +98,12 @@ export function wasteSchedule(hass: HomeAssistant, ids: string[], bins: Furnitur
         detected.length ? detected.map(([k]) => k) : ["other"];
       for (const type of types) {
         const bin = mapped.find(f => (f.bin_kind ?? "rest") === type);
-        const [,title,color] = kinds.find(([k]) => k === type)!;
+        const [,title,defaultColor] = kinds.find(([k]) => k === type)!;
+        const named = namedBin(type,summary);
+        const color = named === "Rote Tonne" ? "#ef6262" : defaultColor;
         const fallback = calendar ? summary || name : name;
-        const label = bin?.name || (type === "other" ? fallback : type === "plastic" && /gelber[ _-]+sack/i.test(summary) ? "Gelber Sack" : title);
-        const key = JSON.stringify([id,label,day.getFullYear(),day.getMonth()+1,day.getDate()]);
+        const label = bin?.name || named || (type === "other" ? fallback : type === "plastic" && /gelber[ _-]+sack/i.test(summary) ? "Gelber Sack" : title);
+        const key = JSON.stringify([id,named && !bin?.name ? title : label,day.getFullYear(),day.getMonth()+1,day.getDate()]);
         const out = !!bin && day <= tomorrow && binOut(bin,hass);
         const note=/Termin prüfen/i.test(summary)?"Termin prüfen":/schadstoffmobil/i.test(label)?"Sammeltermin":undefined;
         result.set(key,{day,days,label,color,key,out,note});
