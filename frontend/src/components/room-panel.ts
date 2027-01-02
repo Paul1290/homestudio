@@ -2,6 +2,7 @@
 // scenes and scripts). Shown next to the 3D view when a room is selected.
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
+import { lightIconStyle } from "../light-icon.ts";
 import { areaEntities, coverCalls, coverTiltButtons, slatTilt, slatsInverted, entityName, groupByDevice, isUnavailable, kindOf, roomClimateSensors, roomClimateValue, roomPanelEntities, fromCelsius, tempUnit, type DeviceKind } from "../devices.ts";
 import { formatNumber, translate, type I18nKey } from "../i18n.ts";
 import { hasFeature, released } from "../features.ts";
@@ -137,7 +138,9 @@ export class Fp3dRoomPanel extends LitElement {
   }
 
   private name(id: string): string {
-    return entityName(this.hass, id, this.areaName, true);
+    const custom = this.floor?.placements.find(p=>p.entity_id===id && p.name)?.name ||
+      this.floor?.furniture.find(m=>m.entity===id && m.name)?.name;
+    return custom?.trim() || this.hass.entities?.[id]?.name?.trim() || entityName(this.hass, id, this.areaName, true);
   }
 
   private nameButton(id: string) {
@@ -365,7 +368,7 @@ export class Fp3dRoomPanel extends LitElement {
     const kMax = (a.max_color_temp_kelvin as number | undefined) ?? 6500;
     const id = st.entity_id;
     return html`<div class="hs3d-rp-row">
-      <span class="hs3d-rp-icon ${on ? "hs3d-rp-on" : ""}">${this.rowIcon("light", id)}</span>
+      <span class="hs3d-rp-icon ${on ? "hs3d-rp-on" : ""}" style=${on ? lightIconStyle(st) : ""}>${this.rowIcon("light", id)}</span>
       ${this.nameButton(id)}
       <span class="hs3d-rp-state">${this.stateOf(st)}</span>
       ${this.toggle(st, on, () => this.call("light", "toggle", { entity_id: id }))}

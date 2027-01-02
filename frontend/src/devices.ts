@@ -560,16 +560,18 @@ export function lightGlow(st: HassEntity | undefined, colorFrom?: HassEntity | u
   const a = colorFrom && !["unavailable", "unknown"].includes(colorFrom.state) ? colorFrom.attributes : st.attributes;
   // a perceptual curve: a lamp at 10 % still reads as "on" (0.45), full brightness stays 1
   const level = typeof a.brightness === "number" ? 0.2 + 0.8 * Math.sqrt(Math.min(1, Math.max(0, a.brightness / 255))) : 1;
-  const rgb = a.rgb_color as [number, number, number] | undefined;
-  let color: [number, number, number];
-  if (rgb && a.color_mode !== "color_temp" && a.color_mode !== "brightness" && a.color_mode !== "onoff") {
-    color = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
-  } else if (typeof a.color_temp_kelvin === "number") {
-    color = kelvinToRgb(a.color_temp_kelvin);
-  } else {
-    color = [1, 0.71, 0.28]; // warm neon amber (#ffb547)
+  return { color: reportedColor(a) ?? [1, 0.71, 0.28], level };
+}
+
+/** A light in white mode can still carry its previous RGB reading. */
+export function reportedColor(a: HassEntity["attributes"]): [number, number, number] | null {
+  const rgb = a.rgb_color;
+  if (Array.isArray(rgb) && rgb.length >= 3 && rgb.slice(0,3).every(Number.isFinite) &&
+      !["color_temp", "brightness", "onoff", "white"].includes(String(a.color_mode))) {
+    return [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
   }
-  return { color, level };
+  return typeof a.color_temp_kelvin === "number" && Number.isFinite(a.color_temp_kelvin) && a.color_temp_kelvin>0
+    ? kelvinToRgb(a.color_temp_kelvin) : null;
 }
 
 /**

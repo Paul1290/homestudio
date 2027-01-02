@@ -402,6 +402,10 @@ export class BuildingController implements ReactiveController {
 
 function errorText(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) return String((err as { message: unknown }).message);
+  if (err && typeof err === "object" && "error" in err) {
+    const cause = err.error;
+    if (cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string") return cause.message;
+  }
   return String(err);
 }
 

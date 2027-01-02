@@ -592,6 +592,22 @@ export function buildFloorGeometry(
         const lintel = y0 > 0.01;
         const sloped = underRoof && y1raw > roofTop;
         const topOf = (x: number, z: number) => Math.min(y1raw, topAt(x, z, H, wall));
+        if (sloped && roofTop <= cut + 1e-6 && y1 > cut + 1e-6 && y0 < cut) {
+          // A knee wall can cross the cut height within its thickness. Split the
+          // real sloped surface and close only the portion hidden by cutaway.
+          const start = wallBuf.count;
+          pushPrism(wallBuf, poly, y0, topOf, NEON.wall, NEON.wallTop, { sideColor, aoFrom: 0, bottom: lintel, fold: LOWER_OFFSET + b, skipSide, sideBands });
+          cutAbove(wallBuf, start, cut, b);
+          const above = ([x,z]: Vec2) => topOf(x,z) - cut;
+          for (const indices of triangulate(poly)) {
+            const triangle = indices.map(i => poly[i]);
+            if (!triangle.some(p => above(p) > 1e-6)) continue;
+            const cap = clipHalf(triangle, above);
+            if (cap.length >= 3) pushPrism(wallBuf, cap, y0, cut, NEON.wall, NEON.wallTop,
+              { fold: CAP_OFFSET + b, skipSide: () => true });
+          }
+          continue;
+        }
         if (y0 < cut - 1e-6) {
           // the top face at the cut height is only seen while the wall is cut
           const topFold = y1 > cut + 1e-6 ? CAP_OFFSET + b : LOWER_OFFSET + b;

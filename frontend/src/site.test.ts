@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyBuilding, newFloor, type Building } from "./model.ts";
 import { composeSite, placePoint, siteOwner } from "./site.ts";
-import { roofFaces } from "./solar.ts";
+import { fieldFace, fieldModules, roofFaces, roofToSectionsKeeping, windowAsField } from "./solar.ts";
 
 function house(): Building {
   const eg = newFloor("eg", "EG", 0);
@@ -163,4 +163,61 @@ test("repeated site composition preserves custom roofs, ground and facade PV and
     assert.equal(b.settings.roof.sections!.length,2);
     assert.equal(JSON.stringify([h,g]),before);
   }
+});
+
+test("on the property an automatic roof stays one roof on the highest floor, with its solar fields where they lay", () => {
+  // two floors, the lower one bigger: proposed from the rooms, the lower floor got a roof of its own beside the
+  // upper one, and the fields went onto whichever section came first
+  const rect = (id: string, x0: number, z0: number, x1: number, z1: number) => ({ id, name: id, area_id: null, points: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]] as [number, number][], floor_material: "wood" as const });
+  for (const type of ["gable", "flat"] as const) {
+    const main: Building = { ...emptyBuilding(), floors: [{ ...newFloor("eg", "EG", 0), rooms: [rect("a", 0, 0, 12, 8), rect("b", 12, 2, 15, 6)] }, { ...newFloor("og", "OG", 2.75), rooms: [rect("c", 0, 0, 8, 8)] }] };
+    const side = type === "flat" ? "top" : "b";
+    main.settings.roof = { ...main.settings.roof, type, pitch: 30, overhang: 0.4, sections: [], solar: [{ id: "f", face: `main:${side}`, u: 1, v: 0.5, rows: 2, cols: 3, portrait: true }], windows: [{ id: "w", face: `main:${side}`, u: 6, v: 1 }] };
+    const where = (b: Building) => {
+      const faces = roofFaces(b);
+      return [...b.settings.roof.solar!, ...b.settings.roof.windows!.map(windowAsField)].flatMap((f) => fieldModules(fieldFace(b, f, faces)!, f).flatMap((m) => m.corners));
+    };
+    const before = where(main);
+    const site = composeSite(main, [{ id: "pgarten", building: garden(), site: { on: true, x: 20, y: 0, rot: 0 } }]);
+    const own = site.settings.roof.sections!.filter((x) => !x.id.includes(":"));
+    assert.equal(own.length, 1, type);
+    assert.ok(own[0].base > 5 && own[0].x1 < 9, "on the upper floor only");
+    const after = where(site);
+    assert.equal(after.length, before.length);
+    for (const c of before) assert.ok(after.some((d) => Math.hypot(d[0] - c[0], d[1] - c[1], d[2] - c[2]) < 0.003), `${type}: ${c}`);
+    // the plan itself is untouched
+    assert.equal(main.settings.roof.type, type);
+    assert.equal(main.settings.roof.solar![0].face, `main:${side}`);
+  }
+});
+
+test("roof attachments follow a rotated outbuilding without editing the source plan", () => {
+  const h = house(), g = garden();
+  g.settings.roof = { ...g.settings.roof, type: "gable", sections: [], pitch: 30, overhang: 0.2,
+    solar: [{ id: "pv", face: "main:b", u: 0.3, v: 0.15, rows: 1, cols: 1, portrait: true }],
+    windows: [{ id: "win", face: "main:a", u: 0.45, v: 0.2 }] };
+  g.floors[0].thermal = { tanks: [{ id: "c", name: "ST", kind: "solar_thermal", x: 1, y: 3, z: 1,
+    diameter: 1, height: 0.3, top: "", middle: "", bottom: "", ports: [], roof_face: "main:b" }], pipes: [] };
+  const original = structuredClone(g);
+  const corners = (b: Building) => {
+    const faces = roofFaces(b), r = b.settings.roof;
+    return [...r.solar!, ...r.windows!.map(windowAsField)].flatMap(f =>
+      fieldModules(fieldFace(b, f, faces)!, f).flatMap(m => m.corners));
+  };
+  const before = corners(g);
+  assert.equal(before.length, 8);
+  for (const rot of [0, 37, 90]) {
+    const site = { on: true, x: 18, y: 11, rot };
+    const out = composeSite(h, [{ id: "secondary", building: g, site }]);
+    assert.equal(out.settings.roof.windows![0].face, "secondary:roof_1:a");
+    assert.equal(out.floors[0].thermal!.tanks[0].roof_face, "secondary:roof_1:b");
+    const after = corners(out);
+    for (const [x, y, z] of before) {
+      const [wx, wz] = placePoint([x, z], site);
+      assert.ok(after.some(([X, Y, Z]) => Math.hypot(wx - X, y - Y, wz - Z) < 0.004), "rotation " + rot);
+    }
+    assert.deepEqual(g, original);
+  }
+  roofToSectionsKeeping(g, () => "new");
+  assert.equal(g.floors[0].thermal!.tanks[0].roof_face, "new:b");
 });

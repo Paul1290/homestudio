@@ -22,13 +22,13 @@ const common = {
 };
 
 // esbuild does not minify the GLSL inside template strings. Keep line breaks
-// (including preprocessor directives) and strip only indentation and comment lines.
+// (including preprocessor directives) and remove comments and redundant spacing inside our shader literals.
 const themeShader = {
   name: "theme-shader",
   setup(b) {
-    b.onLoad({filter: /[/\\]viewer[/\\]theme\.ts$/}, ({path}) => ({
-      contents: readFileSync(path,"utf8").replace(/const (?:MORPH_MASK_)?GLSL = `[^`]*`/g,
-        shader => shader.replace(/^[ \t]*(?:\/\/.*)?/gm,"")),
+    b.onLoad({filter: /[/\\]viewer[/\\](?:theme|pool-water)\.ts$/}, ({path}) => ({
+      contents: readFileSync(path,"utf8").replace(/(?:const (?:MORPH_MASK_)?GLSL = |\/\* glsl \*\/ )`[^`]*`/g,
+        shader => shader.replace(/^[ \t]*(?:\/\/.*)?/gm,"").replace(/[ \t]*([,;(){}=])[ \t]*/g,"$1")),
       loader: "ts",
     }));
   },

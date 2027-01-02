@@ -3039,6 +3039,6 @@ export function translate(hass: HomeAssistant | undefined, key: Key, vars: Recor
   return s;
 }
 
-export function formatNumber(hass: HomeAssistant | undefined, value: number, digits = 2): string {
-  return value.toLocaleString(hass?.language ?? undefined, { maximumFractionDigits: digits });
+export function formatNumber(hass: HomeAssistant | undefined, value: number, digits = 2, minimum = 0): string {
+  return value.toLocaleString(hass?.language ?? undefined, { maximumFractionDigits: digits, minimumFractionDigits: minimum });
 }

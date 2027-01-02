@@ -433,7 +433,10 @@ export class OrbitControls {
     e.preventDefault();
     if (stale(e, performance.now())) return;
     this.flight = null;
-    this.zoom(Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
+    // Only use the dominant axis. Ctrl-wheel is a pinch even on a diagonal.
+    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      this.pan(-e.deltaX * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? this.el.clientWidth : 1), 0);
+    } else this.zoom(Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
     this.events.change();
   }
 

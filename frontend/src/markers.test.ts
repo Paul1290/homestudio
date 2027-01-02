@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cameraMotionSensors, detectionKind, buildMarkers, setCameraSensors, stateText } from "./markers.ts";
+import { cameraMotionSensors, detectionKind, buildMarkers, setCameraSensors, stateText, sensorReading } from "./markers.ts";
 import type { Building } from "./model.ts";
 import { emptyBuilding, newFloor } from "./model.ts";
 import type { HassEntity, HomeAssistant } from "./types.ts";
@@ -104,4 +104,14 @@ test("a camera counts its own device's detection sensors, or exactly the ones ch
   setCameraSensors(b);
   assert.deepEqual(cameraMotionSensors(hass, "camera.einfahrt"), ["binary_sensor.frigate_person"]);
   setCameraSensors(null);
+});
+
+test("respect the chosen display precision even at zero or with trailing zeros", () => {
+  const id = "sensor.produktion", s = st(id, "1.2", { unit_of_measurement: "kW" });
+  const hass = hassWith([s]);
+  assert.equal(sensorReading(hass, { ...s, state: "0.00124" }, 6), "0,00124 kW");
+  hass.entities = { [id]: { entity_id: id, display_precision: 3 } };
+  assert.equal(stateText(hass, s), "1,200 kW");
+  hass.entities[id].display_precision = 0;
+  assert.equal(stateText(hass, s), "1 kW");
 });

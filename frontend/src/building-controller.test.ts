@@ -189,3 +189,23 @@ test("a card put up anew on the same page shows the plan the page had at once, b
   assert.equal(c.building?.floors[0].name, "Neu");
   c.hostDisconnected();
 });
+
+test("save errors show the message from a nested Home Assistant response", async () => {
+  (globalThis as { window?: unknown }).window ??= new EventTarget();
+  const { hass } = fakeHass();
+  const send = hass.callWS;
+  hass.callWS = (async (m: Record<string, unknown>) => {
+    if (m.type === "homestudio/building/save") throw { error: { message: "Verbindung getrennt" } };
+    return send(m);
+  }) as typeof hass.callWS;
+  const c = new BuildingController(host() as never);
+  c.setHass(hass);
+  c.hostConnected();
+  await new Promise(r => setTimeout(r, 10));
+  const b = structuredClone(c.building!);
+  b.floors[0].name = "EG";
+  c.edit(b);
+  await c.flush();
+  assert.equal(c.saveError, "Verbindung getrennt");
+  c.hostDisconnected();
+});

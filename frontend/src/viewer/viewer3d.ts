@@ -154,6 +154,8 @@ export interface DeviceMarker {
   active: boolean;
   /** The text shows on the floor as well (a marker set to "always"); otherwise only in its room or while active. */
   full?: boolean;
+  /** The user explicitly configured a furniture sensor value. */
+  readout?: boolean;
   unavailable: boolean;
   /** Cameras: no field-of-view wedge on the floor (false); default on. */
   cone?: boolean;
@@ -3201,7 +3203,7 @@ export class FloorplanViewer {
       // the walls sit a hair behind their glowing edges in depth: lines lying on a wall's top or face no longer
       // flicker in and out at corners and joints as the view turns (#417)
       wall: Object.assign(themed(makeFoldable(new MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), mask, "solid"), this.themeUniform), { defines: { FP3D_WALL: "" } }),
-      glassWall: Object.assign(themed(makeFoldable(new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), mask, "glass"), this.themeUniform), { defines: { FP3D_WALL: "" } }),
+      glassWall: Object.assign(themed(makeFoldable(new MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: true, depthWrite: false }), mask, "glass"), this.themeUniform), { defines: { FP3D_WALL: "" } }),
       // result = floor colour * vertex colour (white leaves the floor untouched)
       shadow: new MeshBasicMaterial({
         vertexColors: true,
