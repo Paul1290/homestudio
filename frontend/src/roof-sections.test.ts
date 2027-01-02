@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emptyBuilding, newFloor, ROOF_SHAPES, type Room, type RoofSection, type Vec2 } from "./model.ts";
+import { emptyBuilding, newFloor, ROOF_SHAPES, type Room, type RoofSection, type SolarField, type Vec2 } from "./model.ts";
 import { onSection, sectionTurn, turnPoint, turnSectionAbout, coversIn, crossAsWing, cutHole, cutUnder, dormerHole, dormerHoles, dormerParent, sectionsCut, turnedDormer, floorOutline, lineOutside, sectionCovers, sectionEnds, sectionUV, wingJunction, wingSection, offsetPolygon, polygonBox, proposeDormer, ridgeHeight, roofRider, roofSectionsFromRooms, roofToSections, roofUnderAt, sectionFrame, sectionGeometry, sectionHeightAt, sectionOverhang, sectionPolygon, sectionProfile, wallTopUnder } from "./roof-sections.ts";
 import { buildRoof } from "./viewer/roof.ts";
-import { roofFaces } from "./solar.ts";
+import { fieldFace, fieldModules, roofFaces, roofToSectionsKeeping, windowAsField } from "./solar.ts";
 
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 const rect = (id: string, x0: number, z0: number, x1: number, z1: number): Room => ({ id, name: id, area_id: null, points: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], floor_material: "wood" });
@@ -532,10 +532,12 @@ test("a cross gable at an angle on a bigger roof is cut by that roof like a wing
   const square = { ...bay, rotation: 90 };
   assert.equal(turnedDormer([main, square], square), false);
   assert.equal(sectionsCut([main, square], main, square), true);
-  // a flat roof on the slope still opens a hole in it
+  // a flat section cuts the slope at its actual height, unless it is open
   const flat = { ...square, shape: "flat" as const };
-  assert.equal(crossAsWing([main, flat], flat), false);
-  assert.equal(sectionsCut([main, flat], main, flat), false);
+  assert.equal(crossAsWing([main, flat], flat), true);
+  assert.equal(sectionsCut([main, flat], main, flat), true);
+  const canopy = { ...flat, open: true };
+  assert.equal(sectionsCut([main, canopy], main, canopy), false);
   // a dormer turned along with its turned roof is still a dormer (#634)
   const tp = section({ x1: 14, z1: 10, rotation: 25, pivot: [7, 5] });
   const td = proposeDormer(tp, "a", "d1");
@@ -783,4 +785,43 @@ test("an automatic roof turned into sections roofs only the highest floor, as it
   // asked for anew from the rooms, every floor gets its roof as before
   roofToSections(b, () => `r${++n}`, true);
   assert.equal(b.settings.roof.sections!.length, 2);
+});
+
+test("an automatic roof over a plan of many corners becomes one section, and what lies on it stays where it lay", () => {
+  // an outline with steps: cut into rectangles it gave a gable per step, and the solar fields moved to the first
+  for (const [type, ridge] of [["gable", "long"], ["gable", "short"], ["flat", "long"]] as const) {
+    const b = emptyBuilding();
+    b.floors = [{ ...newFloor("eg", "EG", 0), rooms: [rect("a", 0, 0, 7, 4), rect("b", 1.3, 4, 9, 7.5), rect("c", 3.1, 7.5, 6, 11), rect("d", 9, 5, 13.5, 6.2)] }];
+    const sides = type === "flat" ? ["top"] : ["a", "b"];
+    const field = (id: string, side: string, u: number): SolarField => ({ id, face: `main:${side}`, u, v: 0.6, rows: 2, cols: 3, portrait: true });
+    b.settings.roof = { ...b.settings.roof, type, ridge, pitch: 30, overhang: 0.4, sections: [], solar: sides.map((x, i) => field(`f${i}`, x, 1.5 + i)), windows: sides.map((x, i) => ({ id: `w${i}`, face: `main:${x}`, u: 8 + i, v: 1 })) };
+    const corners = () => {
+      const faces = roofFaces(b);
+      const roof = b.settings.roof;
+      return [...roof.solar!, ...roof.windows!.map(windowAsField)].map((f) => fieldModules(fieldFace(b, f, faces)!, f).map((m) => m.corners));
+    };
+    const before = corners();
+    assert.ok(before.every((mods) => mods.length > 0));
+    roofToSectionsKeeping(b, () => "r1");
+    assert.equal(b.settings.roof.sections!.length, 1, type);
+    assert.ok([...b.settings.roof.solar!, ...b.settings.roof.windows!].every((f) => f.face.startsWith("r1:")));
+    const after = corners();
+    before.forEach((mods, i) => {
+      // the same modules in space (a far side counts them from its other end)
+      const now = after[i].flat();
+      assert.equal(now.length, mods.flat().length);
+      for (const c of mods.flat()) assert.ok(now.some((d) => Math.hypot(d[0] - c[0], d[1] - c[1], d[2] - c[2]) < 0.003), `${type} ${ridge} ${i}: ${c}`);
+    });
+  }
+});
+
+test("a filtered dashboard card retains the complete house footprint after conversion", () => {
+  const b = emptyBuilding();
+  b.floors = [{ ...newFloor("eg", "EG", 0), rooms: [rect("room", 4, 2, 7, 7)] }];
+  b.settings.roof = { ...b.settings.roof, type: "gable", ridge: "long", frame: [0, 0, 14, 9], sections: [] };
+  roofToSectionsKeeping(b, () => "whole");
+  const sec = b.settings.roof.sections![0];
+  assert.equal(sec.axis, "x");
+  near(sec.x0, -b.settings.wall_exterior);
+  near(sec.z1, 9 + b.settings.wall_exterior);
 });

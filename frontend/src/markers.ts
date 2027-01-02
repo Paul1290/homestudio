@@ -11,6 +11,16 @@ import type { DeviceMarker } from "./viewer/viewer3d.ts";
 
 const t = (hass: HomeAssistant | undefined, key: I18nKey) => translate(hass, key);
 
+/** Display precision from HA is exact, including trailing zeroes. */
+export function sensorReading(hass: HomeAssistant | undefined, st: HassEntity, fallback = 1): string {
+  const precision = hass?.entities?.[st.entity_id]?.display_precision;
+  const digits = typeof precision === "number" && Number.isFinite(precision) ? Math.max(0, Math.min(20, Math.trunc(precision))) : undefined;
+  const unit = st.attributes.unit_of_measurement;
+  const v = Number(st.state);
+  const text = st.state.trim() && Number.isFinite(v) ? formatNumber(hass, v, digits ?? fallback, digits ?? 0) : st.state;
+  return typeof unit === "string" && unit && text ? text + " " + unit : text;
+}
+
 /** Short, localised state text for a marker or a panel row. */
 export function stateText(hass: HomeAssistant | undefined, st: HassEntity | undefined): string {
   if (!st || isUnavailable(st)) return t(hass, "state_unavailable");
@@ -45,11 +55,7 @@ export function stateText(hass: HomeAssistant | undefined, st: HassEntity | unde
       return t(hass, st.state === "on" ? "state_detected" : "state_clear");
     }
     case "sensor": {
-      const v = Number(st.state);
-      const unit = (a.unit_of_measurement as string | undefined) ?? "";
-      // the decimals set in Home Assistant win (a gas meter reads 1234.567 m³)
-      const digits = hass?.entities?.[st.entity_id]?.display_precision ?? 1;
-      return Number.isFinite(v) ? `${formatNumber(hass, v, digits)}${unit ? ` ${unit}` : ""}` : st.state;
+      return sensorReading(hass, st);
     }
     default:
       return "";

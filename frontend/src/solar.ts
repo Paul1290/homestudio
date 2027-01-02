@@ -7,7 +7,8 @@
 import type { Building, Floor, RoofSection, RoofWindow, SolarField, Vec2 } from "./model.ts";
 import { outdoorGround, pointInPolygon } from "./model.ts";
 import { generateWalls } from "./geometry/walls.ts";
-import { endRuns, sectionEnds, sectionFrame, sectionOverhang, sectionPolygon, sectionProfile, sectionTurn, turnPoint, type SectionTurn } from "./roof-sections.ts";
+export { roofFootprint, topFloor } from "./roof-sections.ts";
+import { endRuns, roofFootprint, topFloor, roofToSections, sectionEnds, sectionFrame, sectionOverhang, sectionPolygon, sectionProfile, sectionTurn, turnPoint, type SectionTurn } from "./roof-sections.ts";
 
 const DEG = Math.PI / 180;
 type V3 = [number, number, number];
@@ -138,24 +139,6 @@ export function proposeGroundField(b: Building, id: string): SolarField {
   const z = pts.length ? Math.min(...pts.map((p) => p[1])) : 0;
   // rows run along x, the modules lean up towards -z: with north up in the plan they look south
   return { id, face: GROUND, u: Math.round(x * 100) / 100, v: Math.round(z * 100) / 100, rows: 2, cols: 4, portrait: true, tilt: 25, flip: true, rotation: (b.settings.north ?? 0) || 0, look: "black", entity: null };
-}
-
-/** The floor the single roof sits on: the highest with rooms (as the roof itself). */
-export function topFloor(b: Building): Floor | null {
-  const withRooms = b.floors.filter((f) => f.rooms.some((r) => r.points.length >= 3));
-  return withRooms.sort((p, q) => q.elevation - p.elevation)[0] ?? null;
-}
-
-/**
- * The rooms a single (flat or gable) roof spans, [x0, z0, x1, z1]: the top floor's – or the whole house's, kept in
- * the settings by a card that shows only some rooms, so the roof over them stays as it is (#997).
- */
-export function roofFootprint(b: Building, floor: Floor): [number, number, number, number] {
-  const frame = b.settings.roof?.frame;
-  if (frame && frame.length === 4 && frame.every((v) => Number.isFinite(v))) return frame;
-  const xs = floor.rooms.flatMap((r) => r.points.map((p) => p[0]));
-  const zs = floor.rooms.flatMap((r) => r.points.map((p) => p[1]));
-  return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
 }
 
 /** All roof faces modules can lie on. */
@@ -675,4 +658,56 @@ export function onField(face: RoofFace, f: SolarField, u: number, s: number): bo
     if (u >= u0 - 0.05 && u <= u1 + 0.05 && s >= s0 - 0.05 && s <= s1 + 0.05) return true;
   }
   return false;
+}
+
+/**
+ * Turn the plan's roof into a roof of sections (see roofToSections) with what lies on it staying where it lies: the
+ * solar fields and roof windows of an automatic roof go onto the section it becomes, at the same spot. A section's
+ * far side counts along the eave from its other end (so it looks outwards), and its eaves start at the wall – taken
+ * over by the face's name alone, a field on that side jumped to the other end of the roof.
+ */
+export function roofToSectionsKeeping(b: Building, makeId: (i: number) => string, fresh = false): void {
+  const roof = b.settings.roof;
+  if (roof.type === "custom" || roof.type === "none" || fresh || roof.sections?.length) {
+    roofToSections(b, makeId, fresh);
+    return;
+  }
+  const before = roof.solar?.length || roof.windows?.length ? roofFaces(b) : [];
+  // where each field and window lies: its lower corners on the old face, in space
+  type Spot = { side: string; left: V3; right: V3 };
+  const spot = (f: SolarField): Spot | null => {
+    const face = before.find((x) => x.key === f.face);
+    if (!face) return null;
+    const at = (u: number): V3 => [face.o[0] + face.eu[0] * u + face.es[0] * f.v, face.o[1] + face.eu[1] * u + face.es[1] * f.v, face.o[2] + face.eu[2] * u + face.es[2] * f.v];
+    return { side: f.face.slice(5), left: at(f.u), right: at(f.u + fieldSize(face, f)[0]) };
+  };
+  const fields = new Map((roof.solar ?? []).map((f) => [f.id, spot(f)] as const));
+  const windows = new Map((roof.windows ?? []).map((w) => [w.id, spot(windowAsField(w))] as const));
+  roofToSections(b, makeId, fresh);
+  const first = roof.sections?.[0];
+  if (!first) return;
+  // HomeStudio collectors have world coordinates but still need the new face
+  // for roof visibility, selection and exploded floors. Keep site inputs immutable.
+  b.floors = b.floors.map(f => {
+    const thermal = f.thermal;
+    if (!thermal?.tanks.some(t => t.roof_face?.startsWith("main:"))) return f;
+    const tanks = thermal.tanks.map(t => t.roof_face?.startsWith("main:")
+      ? { ...t, roof_face: first.id + t.roof_face.slice(4) } : t);
+    return { ...f, thermal: { ...thermal, tanks } };
+  });
+  if (!before.length) return;
+  const after = roofFaces(b);
+  const round = (v: number) => Math.round(v * 1000) / 1000;
+  const place = <T extends { face: string; u: number; v: number }>(x: T, was: Spot | null | undefined): T => {
+    const face = was ? after.find((f) => f.key === `${first.id}:${was.side}`) : null;
+    if (!was || !face) return x;
+    const on = (p: V3): [number, number] => {
+      const d = sub(p, face.o);
+      return [d[0] * face.eu[0] + d[1] * face.eu[1] + d[2] * face.eu[2], d[0] * face.es[0] + d[1] * face.es[1] + d[2] * face.es[2]];
+    };
+    const [ul, v] = on(was.left);
+    return { ...x, face: face.key, u: round(Math.min(ul, on(was.right)[0])), v: round(v) };
+  };
+  if (roof.solar) roof.solar = roof.solar.map((f) => place(f, fields.get(f.id)));
+  if (roof.windows) roof.windows = roof.windows.map((w) => place(w, windows.get(w.id)));
 }

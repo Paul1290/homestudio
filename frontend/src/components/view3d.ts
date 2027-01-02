@@ -143,7 +143,7 @@ import { groundCanvas } from "../ground-visuals.ts";
 import type { ThermalSelection } from "../viewer/viewer3d.ts";
 import { loadFun } from "../load-fun.ts";
 import { loadWalk } from "../load-walk.ts";
-import { detectionKind, scaleGlow, buildMarkers, cameraMotionSensors, openMoreInfo, setCameraSensors, stateText, toggleEntity } from "../markers.ts";
+import { sensorReading, detectionKind, scaleGlow, buildMarkers, cameraMotionSensors, openMoreInfo, setCameraSensors, stateText, toggleEntity } from "../markers.ts";
 import { activeSections, roofUnderAt, sectionAbove, sectionCutsBelow } from "../roof-sections.ts";
 import { centroid, furnitureFootprint, gangEntities, gangsOf, GANG_TYPES, STAIR_TYPES, TECH_TYPES, lampVariant, isLamp, setTerrain, poolFloorY, LAMP_MODEL, LIFT_SPOTS, outdoorGround, pointInPolygon, poolWaterY, spotDepth, surfaceHeight, zonesOf, type Building, type Floor, type Furniture, type Pet, type StartView } from "../model.ts";
 
@@ -1063,6 +1063,10 @@ export class Fp3dView3d extends LitElement {
 
   protected firstUpdated(): void {
     this.observeStage();
+    // a tap into the 3D view closes the star menu, like any menu (#220)
+    this.renderRoot.querySelector(".hs3d-stage")?.addEventListener("pointerdown", (e) => {
+      if (this._central && !(e.target as Element | null)?.closest?.(".hs3d-central, .hs3d-central-btn")) this._central = false;
+    });
     // the microphone probe lives in the voice bundle: it shows once that has loaded
     if (this._micProbe) loadVoice().catch(() => (this._micProbe = false));
     // a touch means someone uses the screen: the director leaves them the view (a shot on screen stays)
@@ -1105,10 +1109,6 @@ export class Fp3dView3d extends LitElement {
       const mod = await load3d();
       if (!this.isConnected) return;
       const host = this.renderRoot.querySelector(".hs3d-stage") as HTMLElement;
-      // a tap into the 3D view closes the star menu, like any menu (#220)
-      host.addEventListener("pointerdown", (e) => {
-        if (this._central && !(e.target as Element | null)?.closest?.(".hs3d-central, .hs3d-central-btn")) this._central = false;
-      });
       // a graphics chip that lost its context right at the start of this version before starts without the newer
       // effects (#827); only a loss within the first seconds while the page is shown is remembered
       const startedAt = Date.now();
@@ -3161,6 +3161,7 @@ export class Fp3dView3d extends LitElement {
     const consumers: Consumer[] = [];
     const screens = new Map<string, ScreenState>();
     const targets = new Map<string, string>();
+    const readings: {floor: Floor; item: Furniture; sensor: HassEntity}[] = [];
     // devices placed on their own keep their pin; two pieces of furniture on one entity (a copy) each get theirs, like lamps (#688)
     const placed = new Set(taken);
     // Haushalt Pro: what is due now, for the glass card
@@ -3171,6 +3172,8 @@ export class Fp3dView3d extends LitElement {
     const glows = new Map(this.scene.filter((p): p is Extract<ScenePiece, { kind: "glow" }> => p.kind === "glow").map((p) => [p.furnitureId, p]));
     for (const floor of b.floors) {
       for (const f of floor.furniture) {
+        const sensor = f.extra?.startsWith("sensor.") ? hass.states[f.extra] : undefined;
+        if (sensor && !isUnavailable(sensor) && sensor.state.trim()) readings.push({floor, item:f, sensor});
         const linked = this.furnitureLinks.get(f.id);
         // furniture with a state: a glowing plate on the item while its entity is on, occupied or home;
         // two entities light the halves (left/right of a bed, bottom/top of a bunk bed)
@@ -3263,14 +3266,10 @@ export class Fp3dView3d extends LitElement {
         const appliance = !!applianceKind;
         const extraRef = f.type === "home_battery" ? f.soc : f.type === "wallbox" ? f.status : f.type === "parking" && car ? (f.car?.device ?? car.entities.soc) : household && appliance ? (f.remaining ?? null) : null;
         const extra = extraRef && extraRef !== "none" ? extraRef : null;
-        // a sensor whose value stands at the symbol (a boiler's water temperature, D619): a pin even without a link
-        const extraSensor = f.extra && f.extra !== "none" && hass.states[f.extra] ? f.extra : null;
-        const extraText = extraSensor ? stateText(hass, hass.states[extraSensor]) : "";
-        const withExtra = (t: string) => (extraText ? (t ? `${t} · ${extraText}` : extraText) : t);
-        const link = linked ?? (extra || extraSensor ? { entity: null, power: null } : undefined);
+        const link = linked ?? (extra ? { entity: null, power: null } : undefined);
         if (!link) continue;
         // a battery goes by its charge first: its power sensor is often placed on its own as well
-        const id = (f.type === "home_battery" ? (extra ?? link.entity ?? link.power) : (link.entity ?? link.power ?? extra ?? extraSensor))!;
+        const id = (f.type === "home_battery" ? (extra ?? link.entity ?? link.power) : (link.entity ?? link.power ?? extra))!;
         targets.set(f.id, id);
         const st = link.entity ? hass.states[link.entity] : undefined;
         // the meter's sensor is the grid (+ = import), the battery's can point the other way as well
@@ -3399,7 +3398,7 @@ export class Fp3dView3d extends LitElement {
           name: f.name || (link.entity ? entityName(hass, link.entity) : furnitureName(hass, f.type)),
           ownName: f.name || undefined,
           showName: !!f.show_name,
-          text: withExtra(hhText ??
+          text: hhText ??
             (car
               ? this.carText(hass, car, !!st && !PRESENT_STATES.has(st.state.toLowerCase()))
               : f.type === "home_battery"
@@ -3416,19 +3415,47 @@ export class Fp3dView3d extends LitElement {
                       ? translate(hass, "pin_standby")
                       : power !== null
                         ? formatPower(hass, Math.max(0, power))
-                        : "")),
+                        : ""),
           active: hhText ? true : car ? car.charging : boiler ? boiler.on : st && !metered ? isActive(st) : (power ?? 0) > (typeof f.run_w === "number" && f.run_w > 0 ? f.run_w : 5),
           unavailable: st ? isUnavailable(st) : false,
           glow: null,
           // its pin grabs the item when furnishing
           furnitureId: f.id,
           // inverter, battery, wallbox: their own text (watts, charge, status) is always worth a pin
-          energyDevice: f.type === "inverter" || f.type === "home_battery" || f.type === "wallbox" || f.type === "meter" || !!car || !!extraSensor,
+          energyDevice: f.type === "inverter" || f.type === "home_battery" || f.type === "wallbox" || f.type === "meter" || !!car,
           ...(standby ? { standby } : {}),
           // Auto Pro: the car's charge and range are the point of the pin – shown in full by default
           show: f.marker ?? (car || hhText ? "always" : undefined),
           fromFurniture: true,
         });
+      }
+    }
+    // Use the existing sensor field for every item, including routers and
+    // lamps. Keep the original device action and avoid a second, overlapping pin.
+    if (readings.length) {
+      const byItem = new Map(markers.filter(m => m.furnitureId).map(m => [m.furnitureId, m]));
+      for (const {floor, item, sensor} of readings) {
+        const value = sensorReading(hass, sensor, 6);
+        const pin = byItem.get(item.id);
+        const id = sensor.entity_id;
+        if (pin && !pin.id.startsWith("lamp:")) {
+          if (this.furnitureLinks.get(item.id)?.power === id && pin.show !== "no_power") continue;
+          if (pin.id === id) pin.text = value;
+          else if (item.clients !== id && item.water_temp !== id && !pin.text.split(" · ").includes(value))
+            pin.text = [pin.text, value].filter(Boolean).join(" · ");
+          pin.full = true;
+          pin.readout = true;
+          continue;
+        }
+        const room = floor.rooms.find(r => r.points.length >= 3 && pointInPolygon([item.x,item.z],r.points));
+        markers.push({
+          id, floorId: floor.id, roomId: room?.id ?? null, furnitureId:item.id, fromFurniture:true,
+          x:item.x, z:item.z, y:pin?.y ?? markerHeight(item) + mountBase(floor,item),
+          name: item.name || entityName(hass,id), ownName:item.name || undefined, showName: !!item.show_name,
+          icon:item.icon ? mdiIcon(item.icon) : iconSvg("sensor"), text:value, show:item.marker ?? undefined,
+          full:true, readout:true, active:true, unavailable:false, glow:null,
+        });
+        if (!targets.has(item.id)) targets.set(item.id,id);
       }
     }
     // the plan may label only the next pickup's bins, or only from some days before; the others keep their tap
@@ -3834,7 +3861,6 @@ export class Fp3dView3d extends LitElement {
   private watchTrail(): void {
     clearInterval(this.trailTimer);
     this.trailTimer = undefined;
-    if (this.trail && !hasFeature("camera_cockpit")) this._proHint = "camera_cockpit";
     // time travel brings its own rows (see trailNow)
     if (!this.trail || !hasFeature("camera_cockpit") || this.replay) {
       this.trailRows = {};
@@ -4171,6 +4197,7 @@ export class Fp3dView3d extends LitElement {
     if (m.show === "always" || this.markerMode === "all") return true;
     // only in rooms: none in the house and floor views, in an open room every symbol of that room (D477)
     if (this.markerMode === "room") return this.inOpenRoom(m);
+    if (m.readout) return true;
     if (m.lamp || m.model) return false;
     const kind = kindOf(m.id);
     if (kind === "light") return false;
@@ -7241,8 +7268,7 @@ export class Fp3dView3d extends LitElement {
         pointer-events: auto;
       }
       @media (prefers-reduced-motion: reduce) {
-        .hs3d-alert,
-        .hs3d-dev-found {
+        .hs3d-alert {
           animation: none;
         }
       }
@@ -8795,8 +8821,10 @@ export class Fp3dView3d extends LitElement {
         position: absolute;
         z-index: 6;
       }
-      .hs3d-dev-found {
-        animation: hs3d-found 0.6s ease-in-out 4;
+      @media (prefers-reduced-motion: no-preference) {
+        .hs3d-dev-found > .hs3d-dev-icon {
+          animation: hs3d-found 0.6s ease-in-out 4;
+        }
       }
       @keyframes hs3d-found {
         50% {

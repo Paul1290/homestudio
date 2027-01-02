@@ -21,7 +21,26 @@ const common = {
   logLevel: "info",
 };
 
-const viewerConfig = { ...common, entryPoints: ["src/viewer/viewer3d.ts"], outfile: `${out}/homestudio-3d.js` };
+// esbuild does not minify the GLSL inside template strings. Keep line breaks
+// (including preprocessor directives) and remove comments and redundant spacing inside our shader literals.
+const themeShader = {
+  name: "theme-shader",
+  setup(b) {
+    // Three embeds GLSL chunks as quoted strings. Trim indentation and extra
+    // spaces after commas and inside parentheses, preserving line breaks needed for directives.
+    b.onLoad({ filter: /[/\\]three[/\\]build[/\\]three\.module\.js$/ }, ({path}) => ({
+      contents: readFileSync(path, "utf8").replace(/^var \w+ = "[^"]*";$/gm,
+        line => line.includes("\\n") ? line.replace(/\\n(?:\\t)+/g, "\\n").replace(/, +/g, ",").replace(/\( +/g, "(").replace(/ +\)/g, ")") : line),
+      loader: "js",
+    }));
+    b.onLoad({filter: /[/\\]viewer[/\\](?:theme|pool-water)\.ts$/}, ({path}) => ({
+      contents: readFileSync(path,"utf8").replace(/(?:const (?:MORPH_MASK_)?GLSL = |\/\* glsl \*\/ )`[^`]*`/g,
+        shader => shader.replace(/^[ \t]*(?:\/\/.*)?/gm,"").replace(/[ \t]*([,;(){}=])[ \t]*/g,"$1")),
+      loader: "ts",
+    }));
+  },
+};
+const viewerConfig = { ...common, plugins:watch?[]:[themeShader], entryPoints: ["src/viewer/viewer3d.ts"], outfile: `${out}/homestudio-3d.js` };
 // Walk and pathfinding are not needed for a normal house render.
 const thermalConfig = { ...common, entryPoints: ["src/viewer/thermal-entry.js"], outfile: `${out}/homestudio-thermal.js` };
 const floorHeatingConfig = {...common,entryPoints:["src/floor-heating.ts"],outfile:`${out}/homestudio-floor-heating.js`};

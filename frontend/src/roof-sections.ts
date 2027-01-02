@@ -1,7 +1,7 @@
 // Roof sections: the plain geometry of a section (frame and profile across its ridge) and the
 // proposal of sections from the rooms. No three.js here: the editor uses it as well.
 
-import type { Building, FreeWall, Room, RoofEnd, RoofSection, Vec2 } from "./model.ts";
+import type { Building, Floor, FreeWall, Room, RoofEnd, RoofSection, Vec2 } from "./model.ts";
 import { pointInPolygon, polygonArea, signedArea } from "./model.ts";
 import { generateWalls } from "./geometry/walls.ts";
 
@@ -171,6 +171,12 @@ export function roofUnderAt(b: RoofHolder, x: number, z: number, level?: number,
     const off = Math.max(u0 - u, u - u1, v0 - v, v - v1);
     const shaped = !!s.points && s.points.length >= 3;
     if (off > ROOF_NEAR) continue;
+    // The lip is above the uncut parent slope. Only the actual dormer
+    // footprint opens that slope, even with manually enlarged overhangs.
+    if (!shaped && off <= m && (u < fr.u0-m || u > fr.u1+m || v < -m || v > fr.w+m)) {
+      const parent = dormerParent(all, s);
+      if (parent && onSection(parent, x, z) && (level === undefined || sectionAbove(parent, level))) continue;
+    }
     // Include the polygon edge, including small rounding differences at exterior wall faces.
     if (shaped && !pointInPolygon([x, z], s.points!) && !nearOutline(s.points!, x, z, ROOF_NEAR)) continue;
     // hipped ends and broken slopes: the planes decide, the profile across is the fallback
@@ -864,12 +870,25 @@ export function ridgeHeight(s: RoofSection): number {
   return sectionProfile(s).rh;
 }
 
+/** The floor the single roof sits on: the highest with rooms (as the roof itself). */
+export function topFloor(b: Building): Floor | null {
+  const withRooms = b.floors.filter((f) => f.rooms.some((r) => r.points.length >= 3));
+  return withRooms.sort((p, q) => q.elevation - p.elevation)[0] ?? null;
+}
+
 /**
- * Sections proposed from the rooms: per floor (highest first), the area of its rooms that no higher
- * floor covers, cut into as few rectangles as possible; each gets a gable roof on its walls, with the
- * ridge along its longer side. A house with an upper floor over part of it gets a roof up there and one
- * over the single-storey rest.
+ * The rooms a single (flat or gable) roof spans, [x0, z0, x1, z1]: the top floor's – or the whole house's, kept in
+ * the settings by a card that shows only some rooms, so the roof over them stays as it is (#997).
  */
+export function roofFootprint(b: Building, floor: Floor): [number, number, number, number] {
+  const frame = b.settings.roof?.frame;
+  if (frame && frame.length === 4 && frame.every((v) => Number.isFinite(v))) return frame;
+  const rooms = floor.rooms.filter(r => r.points.length >= 3);
+  const xs = rooms.flatMap((r) => r.points.map((p) => p[0]));
+  const zs = rooms.flatMap((r) => r.points.map((p) => p[1]));
+  return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+}
+
 /**
  * Turn the plan's roof into a roof of sections, keeping what stands there: an automatic roof (gable, hip, flat …)
  * becomes the sections it is made of, and the solar fields lying on its sides go to the first of them. Drawing a
@@ -883,8 +902,11 @@ export function roofToSections(b: Building, makeId: (i: number) => string, fresh
   if (fresh || !(roof.sections ?? []).length) {
     // an automatic roof stands on the highest floor alone: only that floor gets sections. A lower part of the house
     // had no roof before (a garage with a roof terrace) and got a gable roof over it by the change (#1484)
-    const top = single && !fresh ? b.floors.filter((f) => f.rooms.some((r) => r.points.length >= 3)).sort((p, q) => q.elevation - p.elevation)[0] : null;
-    const made = roofSectionsFromRooms(top ? { ...b, floors: [top] } : b, makeId);
+    const top = single && !fresh ? topFloor(b) : null;
+    // … and it is one roof over all of that floor: it becomes one section of its size, ridge and pitch, so the house
+    // looks as before and the solar fields lie where they lay. Cut into a rectangle per corner of the outline, a
+    // plan of many rooms got dozens of small gables, and the fields moved onto the first of them
+    const made = top ? [singleRoofSection(b, top, makeId(0))] : roofSectionsFromRooms(b, makeId);
     roof.sections = roof.type === "flat" ? made.map((x) => ({ ...x, shape: "flat" as const })) : made;
     const first = roof.sections[0];
     if (single && first && roof.solar) roof.solar = roof.solar.map((f) => (f.face.startsWith("main:") ? { ...f, face: `${first.id}:${f.face.slice(5)}` } : f));
@@ -892,6 +914,31 @@ export function roofToSections(b: Building, makeId: (i: number) => string, fresh
   roof.type = "custom";
 }
 
+/** The automatic roof (one gable or flat roof over the highest floor) as a section: same footprint, ridge and pitch. */
+export function singleRoofSection(b: Building, floor: Building["floors"][number], id: string): RoofSection {
+  const roof = b.settings.roof;
+  const round = (v: number) => Math.round(v * 1000) / 1000;
+  const [fx0, fz0, fx1, fz1] = roofFootprint(b, floor);
+  const ext = b.settings.wall_exterior;
+  const x0 = fx0 - ext, x1 = fx1 + ext;
+  const z0 = fz0 - ext, z1 = fz1 + ext;
+  const top = round(floor.elevation + floor.height);
+  const pitch = roof.pitch ?? 35;
+  // the ridge along the longer side, or the shorter one (as the automatic roof is built, the overhang counts on both)
+  const longX = x1 - x0 >= z1 - z0;
+  const alongX = roof.ridge === "short" ? !longX : longX;
+  // the automatic gable has its eaves at the top of the walls out at the overhang's edge; a section has them there at
+  // the wall, so they lie higher by what the slope rises over the overhang
+  const eave = roof.type === "flat" ? top : round(top + Math.max(0, roof.overhang ?? 0) * Math.tan(pitch * DEG));
+  return { id, x0: round(x0), z0: round(z0), x1: round(x1), z1: round(z1), shape: roof.type === "flat" ? "flat" : "gable", axis: alongX ? "x" : "z", eave_a: eave, eave_b: eave, pitch_a: pitch, pitch_b: pitch, base: top, overhang: null };
+}
+
+/**
+ * Sections proposed from the rooms: per floor (highest first), the area of its rooms that no higher
+ * floor covers, cut into as few rectangles as possible; each gets a gable roof on its walls, with the
+ * ridge along its longer side. A house with an upper floor over part of it gets a roof up there and one
+ * over the single-storey rest.
+ */
 export function roofSectionsFromRooms(b: Building, makeId: (i: number) => string = (i) => `roof_${i + 1}`): RoofSection[] {
   const pitch = b.settings.roof?.pitch ?? 35;
   const ext = b.settings.wall_exterior;
@@ -1259,15 +1306,9 @@ export function coversIn(s: RoofSection, covers: readonly RoofCover[]): LocalCov
   return covers.map((c) => ({ poly: c.poly.map(([x, z, y]) => [...sectionUV(s, x, z), y] as Q), depth: c.depth }));
 }
 
-/**
- * Whether two sections cut each other where they overlap: closed sloped ones – also a dormer or a cross gable and the
- * roof it sits on (#1315): each keeps what shows above the other, and they meet in valleys. Only a dormer with a flat
- * roof, or an open one, still opens a hole in the slope instead (see crossAsWing).
- */
-export function sectionsCut(sections: readonly RoofSection[], p: RoofSection, q: RoofSection): boolean {
-  const sloped = (s: RoofSection) => !s.open && s.shape !== "flat" && s.shape !== "parapet";
-  if (p === q || !sloped(p) || !sloped(q)) return false;
-  return (dormerParent(sections, p) !== q || crossAsWing(sections, p)) && (dormerParent(sections, q) !== p || crossAsWing(sections, q));
+/** Closed sections meet at the intersection of their surfaces, including flat slabs. */
+export function sectionsCut(_sections: readonly RoofSection[], p: RoofSection, q: RoofSection): boolean {
+  return p !== q && !p.open && !q.open;
 }
 
 /**
@@ -1281,18 +1322,9 @@ export function turnedDormer(sections: readonly RoofSection[], d: RoofSection): 
   return Math.min(a % 90, 90 - (a % 90)) > 0.5;
 }
 
-/**
- * A section on a bigger roof that meets it like a wing – each keeps what shows above the other, with a valley where
- * they meet – instead of opening a hole in it: every sloped dormer and cross gable. A hole cut as strips across the
- * dormer's depth left a saw-tooth edge in the slope and no valley line, and the dormer's own roof ran on under the
- * slope beside the valleys, where its eaves are lower than its ridge (#1315); a cross gable as high as its roof, at a
- * hipped end, had parts of both roofs left standing (#970). Only a flat roof on a slope (its edge against the slope is
- * straight) and an open one keep the hole.
- */
+/** Closed dormers cut the slope by their actual surface. Only open ones still use strips. */
 export function crossAsWing(sections: readonly RoofSection[], d: RoofSection): boolean {
-  if (turnedDormer(sections, d)) return true;
-  if (d.open || d.shape === "flat" || d.shape === "parapet") return false;
-  return dormerParent(sections, d) !== null;
+  return d.open ? turnedDormer(sections, d) : dormerParent(sections, d) !== null;
 }
 
 /**

@@ -10,6 +10,7 @@
 //   fold = 32 + b    lower wall part: always visible, glass when the bucket is
 //   fold = 48 + b    top face of the lower part at the cut height: visible while bucket b is cut
 
+import { joinLevelWalls, type JoinUpdate, type Neighbour } from "./level-joints.ts";
 import { Color, type BufferGeometry } from "three";
 import { hsStairLayout, hsStairHoles } from "../stairs.ts";
 import type { Floor, Furniture, Opening, Room, SolarField, Vec2 } from "../model.ts";
@@ -71,6 +72,7 @@ export interface OpeningInfo {
 }
 
 export interface FloorGeometry {
+  updateJoints?: JoinUpdate;
   floor: BufferGeometry;
   /** Triangle ranges of room tops (for picking and highlighting) with their base colour. */
   roomTris: { roomId: string; start: number; end: number; color: number }[];
@@ -219,6 +221,7 @@ export function buildFloorGeometry(
    * top). The roof above still cuts it (#1156).
    */
   roofRise?: (x: number, z: number, top: number) => number | null,
+  neighbours?: Neighbour[],
 ): FloorGeometry {
   const { walls, open: openRooms } = generateWalls(floor.rooms, { exterior: wallExterior, interior: wallInterior }, floor.walls ?? []);
   // the top of a wall at a point: its own height (a sloping wall's at that point; under a dormer up to where the
@@ -592,6 +595,22 @@ export function buildFloorGeometry(
         const lintel = y0 > 0.01;
         const sloped = underRoof && y1raw > roofTop;
         const topOf = (x: number, z: number) => Math.min(y1raw, topAt(x, z, H, wall));
+        if (sloped && roofTop <= cut + 1e-6 && y1 > cut + 1e-6 && y0 < cut) {
+          // A knee wall can cross the cut height within its thickness. Split the
+          // real sloped surface and close only the portion hidden by cutaway.
+          const start = wallBuf.count;
+          pushPrism(wallBuf, poly, y0, topOf, NEON.wall, NEON.wallTop, { sideColor, aoFrom: 0, bottom: lintel, fold: LOWER_OFFSET + b, skipSide, sideBands });
+          cutAbove(wallBuf, start, cut, b);
+          const above = ([x,z]: Vec2) => topOf(x,z) - cut;
+          for (const indices of triangulate(poly)) {
+            const triangle = indices.map(i => poly[i]);
+            if (!triangle.some(p => above(p) > 1e-6)) continue;
+            const cap = clipHalf(triangle, above);
+            if (cap.length >= 3) pushPrism(wallBuf, cap, y0, cut, NEON.wall, NEON.wallTop,
+              { fold: CAP_OFFSET + b, skipSide: () => true });
+          }
+          continue;
+        }
         if (y0 < cut - 1e-6) {
           // the top face at the cut height is only seen while the wall is cut
           const topFold = y1 > cut + 1e-6 ? CAP_OFFSET + b : LOWER_OFFSET + b;
@@ -709,6 +728,8 @@ export function buildFloorGeometry(
   }
   for (const list of spans.values()) for (const sp of list) if (!sp.cont) pushOpeningLines(lines, sp, cut, openAt);
 
+  const updateJoints = joinLevelWalls(floor, neighbours, walls, spans, wallBuf, lines, SLAB);
+
   // ---------------------------------------------------------------- furniture and shadows
   const shadow = buildShadow(outline.edges, floor.rooms, spans);
   const waterBuf = new GeoBuffer();
@@ -740,6 +761,7 @@ export function buildFloorGeometry(
   }
 
   return {
+    updateJoints,
     floor: floorBuf.geometry(),
     roomTris,
     holes: cutHoles,
@@ -1104,7 +1126,9 @@ export function dormerWallTop(wall: Pick<Wall, "a" | "b" | "left" | "right" | "s
   if(len<0.08||width<0.025||wall.slope)return own;
   const ax=dx/len,az=dz/len,nx=-az,nz=ax;
   const t=(x-wall.a[0])*ax+(z-wall.a[1])*az;
-  if(t<-.01||t>len+.01)return own;
+  // A mitred outer corner extends beyond the axis endpoint by up to
+  // one wall width. Use the same height along that part of the face.
+  if(t < -width-.001 || t > len+width+.001)return own;
   const probe=(s: number)=>{
     const at=(k: number)=>raw(wall.a[0]+ax*s+nx*(k*width-wall.right),wall.a[1]+az*s+nz*(k*width-wall.right));
     const a=at(0.0001),b=at(0.9999);
@@ -1116,7 +1140,7 @@ export function dormerWallTop(wall: Pick<Wall, "a" | "b" | "left" | "right" | "s
   if(!here||here.high<=own+0.001)return own;
   const step=Math.min(0.06,len/4);
   // Only a roof boundary running along the wall may be reconciled, not one crossing its length.
-  const neighbors=[t-step,t+step].filter(s=>s>=0&&s<=len);
+  const neighbors=[t-step,t+step].filter(s=>s>=-width&&s<=len+width);
   if(!neighbors.some(s=>{const p=probe(s);return p&&p.side===here.side&&Math.abs(p.edge-here.edge)*width<0.008;}))return own;
   return here.high;
 }

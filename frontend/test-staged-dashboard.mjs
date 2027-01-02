@@ -32,6 +32,8 @@ try {
       {id:"house",title:"Haus",presentation:"overview",widgets:[{id:"house",kind:"building",planId:"main",title:"Haus",bounds:{x:0,y:0,width:100,height:100},view:{quality:"low",theme:"studio_arch",weather:false,view_only:false}}]}
     ]};
     window.hass={...original,user:{...original.user,is_admin:true},states:{...original.states,
+      "climate.test_heat":{entity_id:"climate.test_heat",state:"heat",attributes:{friendly_name:"Testthermostat",temperature:21,current_temperature:20}},
+      "sensor.router_speed":{entity_id:"sensor.router_speed",state:"12.5",attributes:{unit_of_measurement:"Mbit/s"}},
       "sensor.test_tank":{entity_id:"sensor.test_tank",state:"62",attributes:{unit_of_measurement:"°C"}},
       "switch.test_pump":{entity_id:"switch.test_pump",state:"on",attributes:{}},
       "sensor.test_return":{entity_id:"sensor.test_return",state:"48",attributes:{unit_of_measurement:"°C"}}
@@ -44,6 +46,8 @@ try {
       const result=await original.callWS(msg);
       if(msg.type==="homestudio/building/get"&&result?.building){
         const b=structuredClone(result.building),floor=b.floors[0],point=floor.rooms[0].points[0];
+        floor.placements.push({entity_id:"climate.test_heat",x:point[0]+1.4,z:point[1]+1.5,rotation:0,y:1.2,marker:"always"});
+        floor.furniture.push({id:"test_router",type:"wifi_ap",x:point[0]+1.5,z:point[1]+1,w:.4,h:.2,d:.3,rotation:0,variant:null,extra:"sensor.router_speed"});
         b.settings.floor_label_scale=.5;b.settings.floor_label_info=false;b.settings.floor_labels=false;
         floor.rooms[0].heating={mode:"loops",entity:"switch.test_pump",spacing:.18,width:.025,color:"#ff782e",brightness:.9,direction:"horizontal",pattern:"spiral",circuitCount:1};
         floor.thermal={tanks:[{id:"test_tank",name:"Test-Pufferspeicher",x:point[0]+1,y:0,z:point[1]+1,diameter:1,height:2,top:"sensor.test_tank",middle:"",bottom:"",infoCard:{enabled:true,supply:"sensor.test_tank",return:"sensor.test_return",showSupply:true,showReturn:true,showDelta:true,status:"switch.test_pump",showStatus:true},ports:[{id:"supply",name:"Vorlauf",role:"supply",angle:90,height:80}]}],
@@ -100,6 +104,21 @@ try {
     return {rooms:ov.targets.filter(t=>t.kind==="room").length,project:ov.viewer.studioProject===ov.project,transparent:ov.viewer.studioTransparent,drawCalls:ov.viewer.renderer.info.render.calls};
   });
   assert.ok(result.rooms>0&&result.drawCalls>0&&result.project&&result.transparent,JSON.stringify(result));
+  // A furniture readout updates in the live panel without rebuilding the plan.
+  await page.evaluate(()=>{
+    window.routerPins=()=>runtime().shadowRoot.querySelector("homestudio-overview").viewer.devices
+      .filter(d=>d.furnitureId==="test_router"&&d.id==="sensor.router_speed").map(d=>d.text);
+    window.routerState=state=>{
+      const id="sensor.router_speed";
+      host.hass={...hass,states:{...hass.states,[id]:{...hass.states[id],state}}};
+    };
+  });
+  assert.match((await page.evaluate(()=>routerPins())).join(),/^12[.,]5 Mbit\/s$/);
+  await page.evaluate(()=>routerState("24.75"));
+  await page.waitForFunction(()=>/^24[.,]75 Mbit\/s$/.test(routerPins().join()),{timeout:15000});
+  await page.evaluate(()=>routerState("unavailable"));
+  await page.waitForFunction(()=>routerPins().length===0,{timeout:15000});
+  await page.evaluate(()=>{host.hass=hass;});
   const ground=await page.evaluate(()=>{
     const viewer=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
     viewer.setStudioTransparent(false);viewer.placeGround();
@@ -129,6 +148,21 @@ try {
     return {hidden,mode:viewer.thermalMode,flows:layer.flows.length,temperature:layer.tanks[0].target[2]};
   });
   assert.equal(thermal.hidden,true);assert.equal(thermal.mode,"focus");assert.equal(thermal.temperature,62);
+  // Run the real focus path twice. Only the icon may animate. In particular,
+  // the translated pin and the 3D model should stay out of the search effect.
+  const pulse = () => page.evaluate(()=>{
+    const v=runtime().shadowRoot.querySelector("homestudio-overview").viewer;
+    const id="climate.test_heat",d=v.devices.find(m=>m.id===id);
+    const pin=v.devicePins.get(id).el,icon=pin.querySelector(".hs3d-dev-icon");
+    for(let i=0;i<2;i++)v.focus(d.floorId,d.x,d.z,d.y,id);
+    const animations=icon.getAnimations().filter(a=>a.id==="hs-heat");
+    return {durations:animations.map(a=>a.effect.getTiming().duration),found:pin.classList.contains("hs3d-dev-found"),flash:v.flashes.has(id)};
+  });
+  assert.deepEqual(await pulse(),{durations:[420],found:false,flash:false});
+  await page.emulateMediaFeatures([{name:"prefers-reduced-motion",value:"reduce"}]);
+  assert.deepEqual(await pulse(),{durations:[],found:false,flash:false});
+  await page.emulateMediaFeatures([]);
+  console.log("Thermostat icon pulses once without displacing its pin, reduced motion respected.");
   await page.evaluate(()=>{
     const ov=runtime().shadowRoot.querySelector("homestudio-overview");
     const viewer=ov.viewer,[id,layer]=[...viewer.thermalHooks.layers][0],tank=layer.tanks[0].tank;

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { emptyBuilding, newFloor, type Room, type RoofSection } from "../model.ts";
 import { DEG } from "./geo.ts";
 import { buildFloorGeometry } from "./build.ts";
-import { dormerRise, roofUnderAt, proposeDormer } from "../roof-sections.ts";
+import { dormerRise, roofUnderAt, proposeDormer, sectionTurn, turnPoint } from "../roof-sections.ts";
 import { roofFaces } from "../solar.ts";
 import { buildRoof, roofFloor } from "./roof.ts";
 
@@ -148,11 +148,11 @@ test("a dormer's front over a floor wall in its plane leaves that wall's height 
   // an attic floor (walls up to 2.75 + 2.5 = 5.25 m) under a gable roof from 3.7 m; the dormer's front lies in the
   // outer face of the room's eave wall (z = -0.24), its walls start at 3.7 m, its ridge is at about 5.8 m
   const section: RoofSection = { id: "s", x0: -0.24, z0: -0.24, x1: 8.24, z1: 6.24, shape: "gable", axis: "x", eave_a: 3.7, eave_b: 3.7, pitch_a: 40, pitch_b: 40, base: 3.7 };
-  const front = (dz: number, height = 2.5) => {
+  const front = (dz: number, height = 2.5, custom = height) => {
     const d = proposeDormer(section, "a", "d", 4);
     const b = emptyBuilding();
     b.settings.wall_exterior = 0.24;
-    b.floors = [{ ...newFloor("og", "OG", 2.75), height, rooms: [{ ...rect("a", 8, 6) }] }];
+    b.floors = [{ ...newFloor("og", "OG", 2.75), height, rooms: [{ ...rect("a", 8, 6), wall_heights: [custom, null, null, null] }] }];
     b.settings.roof = { type: "custom", pitch: 40, overhang: 0.4, sections: [section, { ...d, z0: d.z0 + dz, z1: d.z1 + dz }] };
     const cheeks = buildRoof(b).find((p) => p.cheeks)?.cheeks;
     assert.ok(cheeks);
@@ -170,6 +170,8 @@ test("a dormer's front over a floor wall in its plane leaves that wall's height 
   // the floor wall builds the front up to 5.25 m, with its window; the dormer adds only its gable above it
   const flush = front(0);
   assert.ok(flush.n > 0 && Math.abs(flush.low - 5.25) < 1e-6, JSON.stringify(flush));
+  const tall = front(0, 2.1, 2.6);
+  assert.ok(tall.n > 0 && Math.abs(tall.low - 5.35) < 1e-6, JSON.stringify(tall));
   // set back 50 cm from the wall: no floor wall there, the dormer's front stays closed from its foot (3.7 − 0.14 m)
   const back = front(0.5);
   assert.ok(back.n > 0 && Math.abs(back.low - 3.56) < 1e-6, JSON.stringify(back));
@@ -351,4 +353,161 @@ test("a roof drawn under another one shows nothing of its overhang where the edg
     beside++;
   }
   assert.ok(beside > 0);
+});
+
+test("an L with a hip at its outer corner only: no second hip line on the faces that go on in one plane", () => {
+  // two wings of 6 m, each hipped at the corner they share (12, 0): the north wing's hipped end is one plane with
+  // the east wing's outer slope, and the other way round – one hip at the corner, one valley at the inner corner
+  const L: Room = { id: "a", name: "a", area_id: null, points: [[0, 0], [12, 0], [12, 12], [6, 12], [6, 6], [0, 6]], floor_material: "wood" };
+  const wing = (id: string, x0: number, z0: number, x1: number, z1: number, axis: "x" | "z", end: Partial<RoofSection>): RoofSection => ({ id, x0, z0, x1, z1, shape: "gable", axis, eave_a: 2.5, eave_b: 2.5, pitch_a: 35, pitch_b: 35, base: 2.5, ...end });
+  for (const overhang of [0, 0.4]) {
+    const b = emptyBuilding();
+    b.floors = [{ ...newFloor("eg", "EG", 0), rooms: [L] }];
+    b.settings.roof = { type: "custom", pitch: 35, overhang, sections: [wing("north", 0, 0, 12, 6, "x", { end_u1: "hip" }), wing("east", 6, 0, 12, 12, "z", { end_u0: "hip" })] };
+    const p = buildRoof(b)[0].lines.p;
+    // the diagonal lines on the roof, each by the corner it starts from at the eaves (the ridges meet at 9, 3)
+    const from = new Set<string>();
+    for (let i = 0; i < p.length; i += 6) {
+      const dx = p[i + 3] - p[i];
+      const dz = p[i + 5] - p[i + 2];
+      if (Math.abs(Math.abs(dx) - Math.abs(dz)) > 1e-3 || Math.abs(dx) < 0.5) continue;
+      const low = p[i + 1] < p[i + 4] ? i : i + 3;
+      from.add(`${p[low] > 9 ? "east" : "west"} ${p[low + 2] > 3 ? "south" : "north"}`);
+    }
+    assert.deepEqual([...from].sort(), ["east north", "west south"], `overhang ${overhang}`);
+  }
+});
+
+// Intersect the actual rendered faces, including the underside. Vertex-only
+// checks miss a large triangle whose corners are all outside the opening.
+function throughSlab(b: ReturnType<typeof emptyBuilding>, x: number, z: number, base: number, thickness = .25) {
+  const hits = new Set<number>();
+  for (const part of buildRoof(b)) {
+    const p = part.solid.p;
+    for (let i = 0; i < p.length; i+=9) {
+      const [ax,ay,az,bx,by,bz,cx,cy,cz] = p.slice(i,i+9);
+      const det = (bx-ax)*(cz-az)-(cx-ax)*(bz-az);
+      if (Math.abs(det) < 1e-8) continue;
+      const u = ((x-ax)*(cz-az)-(z-az)*(cx-ax))/det;
+      const v = ((bx-ax)*(z-az)-(bz-az)*(x-ax))/det;
+      const h = ay + u*(by-ay) + v*(cy-ay) + part.floor.elevation;
+      if (u>=-1e-6 && v>=-1e-6 && u+v<=1.000001 &&
+          Math.min(Math.abs(h-base),Math.abs(h-base-thickness)) < 1e-6) hits.add(Math.round(h*100));
+    }
+  }
+  return hits.size;
+}
+
+const pitched: RoofSection = { id:"pitch", shape:"gable", axis:"x", x0:0, x1:10, z0:0, z1:8,
+  eave_a:3,eave_b:3,base:3,pitch_a:45,pitch_b:45,overhang:0 };
+const small: RoofSection = { ...pitched, id:"annex", shape:"flat", x0:3,x1:7,z0:-1,z1:3,
+  base:4.4,eave_a:4.4,eave_b:4.4 };
+function joinedRoof(parts: RoofSection[]) {
+  const b=emptyBuilding();
+  b.floors=[{...newFloor("eg","EG",0),height:3,rooms:[rect("r",10,8)]}];
+  b.settings.roof={type:"custom", pitch:45, overhang:0, sections:parts};
+  return b;
+}
+
+for (const shape of ["flat","parapet"] as const) {
+  test(shape+" roof ends at a slope on both faces and along the rim, regardless of drawing order", () => {
+    const d={...small,shape};
+    for (const parts of [[pitched,d],[d,pitched]]) {
+      const b=joinedRoof(parts), original=structuredClone(b);
+      assert.equal(throughSlab(b,4.7,-.5,4.4),2);
+      assert.equal(throughSlab(b,4.7,1.3,4.4),2);
+      assert.equal(throughSlab(b,4.7,2.7,4.4),0,"no roof projecting into the room");
+      for (const part of buildRoof(b)) {
+        const p=part.lines.p;
+        for (let i=0;i<p.length;i+=3) {
+          const y=p[i+1]+part.floor.elevation;
+          if (p[i]>=3 && p[i]<=7 && (Math.abs(y-4.4)<.001 || Math.abs(y-4.652)<.001))
+            assert.ok(p[i+2]<=1.67, "no floating back edge");
+        }
+      }
+      assert.deepEqual(b,original);
+    }
+  });
+}
+
+test("an annex ends at the window face even with the upper roof set back",()=>{
+  const annex = {...small, x0:2, x1:8, z0:-3,z1:2,base:1.4,eave_a:1.4,eave_b:1.4};
+  const upper = {...small, id:"upper",x0:0,x1:10,z0:0,z1:8,base:3,eave_a:3,eave_b:3};
+  const b=joinedRoof([annex,upper]);
+  b.settings.wall_exterior=.24;
+  b.floors[0].openings=[{id:"w",type:"window",room_id:"r",edge:0,offset:5,width:2,sill:.9,height:1.4,
+    hinge:"left",leaves:1,swing:"in",cover:null,contact:null,contact2:null,tilt:null}];
+  assert.equal(throughSlab(b,5,-.4,1.4),2);
+  assert.equal(throughSlab(b,5,-.12,1.4),0,"window reveal");
+  assert.equal(throughSlab(b,5,.5,1.4),0,"room behind window");
+  assert.equal(throughSlab(b,5,.5,3),2,"upper roof intact");
+  const slope = {...annex, shape:"gable" as const, axis:"z" as const, pitch_a:10, pitch_b:10};
+  const g = joinedRoof([upper, slope]);
+  g.floors[0].openings=b.floors[0].openings;
+  g.settings.wall_exterior=.24;
+  const bottom = 1.4 + 3*Math.tan(10*DEG) - .14;
+  assert.equal(throughSlab(g,5,-.12,bottom,.14),0,"pitched roof also clears reveal");
+  assert.equal(throughSlab(g,5,-.45,bottom,.14),2,"slope in front survives");
+
+  annex.z0 = -.24;
+  const lip = joinedRoof([{...annex,overhang:.5},upper]);
+  lip.floors[0].openings=b.floors[0].openings;
+  lip.settings.wall_exterior=.24;
+  assert.equal(throughSlab(lip,5,-.45,1.4),0,"no loose strip in front of the frame");
+  assert.equal(throughSlab(lip,3,-.45,1.4),2,"eave next to the window");
+  lip.floors[0].openings[0].sill=1.8;
+  assert.equal(throughSlab(lip,5,-.45,1.4),2,"an eave below the sill is unaffected");
+});
+
+test("the lower eave cannot float in front of a window when the roof behind it is cut", () => {
+  const lower = {...small, x0:0, x1:10, z0:0, z1:6, overhang:.45, base:1.4,eave_a:1.4,eave_b:1.4};
+  const high = {...pitched, x0:3, x1:7, z0:0, z1:4};
+  const b = joinedRoof([lower, high]);
+  assert.equal(throughSlab(b,5,-.32,1.4),0,"overhang below the higher roof");
+  assert.equal(throughSlab(b,2,-.32,1.4),2,"adjacent eave survives");
+  assert.equal(throughSlab(b,5,4.6,1.4),2,"other side survives");
+  const p = buildRoof(b)[0].solid.p;
+  const rim = [];
+  for (let i=0;i<p.length;i+=9) {
+    const tri = [i,i+3,i+6];
+    if (tri.every(j => Math.abs(p[j]-3)<1e-6 && p[j+2]<=1e-6))
+      rim.push(...tri.map(j=>p[j+1]));
+  }
+  assert.ok(rim.some(y=>Math.abs(y-1.4)<1e-6) && rim.some(y=>Math.abs(y-1.65)<1e-6),"the exposed side is closed");
+});
+
+test("a concave upper roof leaves the inset in the lower roof, and an open canopy leaves the whole roof", () => {
+  const upper: RoofSection = {...small,id:"L",eave_a:6,base:6,x0:3,x1:7,z0:0,z1:3,
+    points:[[3,0],[7,0],[7,1],[5,1],[5,3],[3,3]]};
+  const b = joinedRoof([small,upper]);
+  assert.equal(throughSlab(b,4,1.9,4.4),0);
+  assert.equal(throughSlab(b,6,1.9,4.4),2);
+  assert.equal(throughSlab(joinedRoof([small,{...pitched,open:true}]),5,2.7,4.4),2);
+});
+
+test("a rotated flat dormer with a lip meets its slope in plan coordinates", () => {
+  const main = {...pitched, rotation:37, pivot:[5,4] as [number,number]};
+  const d = {...small,rotation:37,pivot:main.pivot,overhang:.3,dormer:true};
+  const b = joinedRoof([main,d]);
+  const at = (z:number) => throughSlab(b,...turnPoint(sectionTurn(d),[5,z]),4.4);
+  assert.equal(at(1.45),2);
+  assert.equal(at(1.8),0);
+  assert.equal(at(3.21),0);
+});
+
+test("a short side wall generated under a secondary roof leaves no sliver in the window", () => {
+  const annex = {...small, x0:2, x1:5.25, z0:-.24, z1:2.7, overhang:.65, base:1.4, eave_a:1.4, eave_b:1.4};
+  const b = joinedRoof([pitched,annex]);
+  b.settings.wall_exterior = .24;
+  b.floors[0].openings=[{id:"w",type:"window",room_id:"r",edge:0,offset:5,width:2,sill:.9,height:1.4,
+    hinge:"left",leaves:1,swing:"in",cover:null,contact:null,contact2:null,tilt:null}];
+  for (const part of buildRoof(b)) {
+    for (const buf of [part.solid,part.lines,part.cheeks]) {
+      if (!buf) continue;
+      for (let i=0;i<buf.p.length;i+=3) {
+        const [x,y,z] = buf.p.slice(i,i+3);
+        assert.ok(x<=4 || x>=6 || y<=.9 || y>=2.3 || z<=-.241 || z>=0,`window fragment at ${x}, ${y}, ${z}`);
+      }
+    }
+  }
 });

@@ -491,6 +491,16 @@ try {
   assert.equal(await page.evaluate(()=>savedLayout.navigation.position),"left");
   assert.equal(await page.evaluate(()=>savedLayout.pages.length),2);
   assert.equal(await page.evaluate(()=>savedLayout.pages[1].widgets[0].text),"Heizkreise");
+  assert.ok(await page.evaluate(async()=>{
+    let respond;
+    ed.hass={...mockHass,callWS:m=>m.type==="homestudio/dashboard/get"
+      ? new Promise(resolve=>{respond=resolve}) : mockHass.callWS(m)};
+    const request=ed.load(true);
+    ed.edit(layout=>layout.pages[0].title="Neuere Änderung");
+    respond({layout:structuredClone(savedLayout),revision});
+    await request;
+    return ed.hasUnsavedChanges&&ed.page.title==="Neuere Änderung";
+  }),"a reload may not overwrite a newer edit");
   await page.evaluate(()=>{ed.remove();window.ed=document.createElement(dashboardTag("panel"));ed.hass=mockHass;document.body.append(ed)});
   await page.waitForFunction(()=>ed.page&&ed.shadowRoot.querySelector("homestudio-overview"));
   await page.waitForFunction(() => !!ed.shadowRoot.querySelector("homestudio-overview")?.shadowRoot?.querySelector("footer.dock"));
@@ -582,6 +592,22 @@ try {
   await page.evaluate(()=>live.shadowRoot.querySelector('[data-action="explode"]').click());
   await page.waitForFunction(()=>live.viewer.explode===true);
   if(process.env.HS_DASHBOARD_SHOT) await page.screenshot({path:process.env.HS_DASHBOARD_SHOT});
+  assert.deepEqual(await page.evaluate(async()=>{
+    let respond,reads=0;
+    ed.hass={...mockHass,callWS:async m=>{
+      if(m.type!=="homestudio/dashboard/get")return mockHass.callWS(m);
+      if(++reads===1)return new Promise(resolve=>{respond=resolve});
+      return {layout:structuredClone(savedLayout),revision:revision+1};
+    }};
+    const request=ed.load();
+    window.dispatchEvent(new Event("homestudio-dashboard-saved"));
+    window.dispatchEvent(new Event("homestudio-dashboard-saved"));
+    respond({layout:structuredClone(savedLayout),revision});
+    await request;
+    await ed.updateComplete;
+    ed.hass=mockHass;
+    return [reads,ed.revision===revision+1];
+  }),[2,true],"updates during an older read trigger a single follow-up read");
   // Forecast subscriptions must be retired when an entity is removed or the
   // widget is disconnected. Late messages from the retired entity are ignored.
   await page.evaluate(()=>{
@@ -650,6 +676,34 @@ try {
   await page.evaluate(()=>document.body.append(wx));
   await page.waitForFunction(()=>weatherSubs.length===6);
   await page.evaluate(()=>wx.remove());
+  assert.deepEqual(await page.evaluate(async()=>{
+    const bins=document.createElement("hs3d-home-waste");
+    const base={...mockHass,states:{},entities:{}};
+    bins.hass=base;
+    document.body.append(bins);
+    await bins.updateComplete;
+    const empty=!bins.shadowRoot.querySelector("section");
+    const id="sensor.altpapier";
+    bins.hass={...base,entities:{[id]:{}},states:{[id]:{entity_id:id,state:"1",attributes:{friendly_name:"Altpapier"}}}};
+    await bins.updateComplete;
+    const found=bins.shadowRoot.textContent.includes("Papier");
+    bins.tick=Date.now();
+    bins.dates=savedLayout.pages[0].chrome.wasteDates;
+    await bins.updateComplete;
+    let renders=0;
+    const render=bins.render;
+    bins.render=function(){renders++;return render.call(this)};
+    const noon=new Date().setHours(12,0,0,0);
+    bins.tick=noon;
+    await bins.updateComplete;
+    bins.tick=noon+60000;
+    await bins.updateComplete;
+    const minute=renders;
+    bins.tick=noon+86400000;
+    await bins.updateComplete;
+    bins.remove();
+    return [empty,found,minute,renders];
+  }),[true,true,0,1],"newly discovered waste sensors and one daily refresh for an imported calendar");
   // Native HA cards must also recreate themselves on re-attachment without
   // retaining stale DOM or accepting a response from an outdated configuration.
   await page.evaluate(()=>{
