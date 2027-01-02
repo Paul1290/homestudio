@@ -1,5 +1,13 @@
 # Changelog
 
+## HomeStudio 0.3.57
+
+- Beim Wechsel in den Wärme-Fokus bleiben Blickwinkel, Bildausschnitt und Zoom erhalten. Über „Übersicht“ kannst du die Kamera weiterhin zurücksetzen.
+- Bei rechteckigen Schlepp-, Flachdach- und Attikagauben reichen die Raumwände bis zur Dachunterseite. Die zusätzliche Kante über der Wand entfällt und Fenster bleiben frei.
+- Home zeigt offene Türen und Fenster nur an, wenn geeignete Kontakte einen Zustand melden. Ohne Kontakte nutzt die Lichtanzeige die ganze Breite.
+- Unter „Navigation & Seitenleiste“ → „Abfuhrtermine“ kannst du einzelne ganztägige Abholungen aus einer ICS-Datei importieren. Home erkennt auch ausdrücklich als rot bezeichnete Restmülltonnen und blaue Papiertonnen.
+- Der Import speichert nur Datum und erkannte Abfallart im Dashboard. Er aktualisiert sich nicht automatisch. Wenn du ihn entfernst, werden deine bisherigen Kalender und Sensoren wieder aktiv.
+
 ## HomeStudio 0.3.56
 
 - Home zeigt deine eigenen Karten und auf Wunsch die Anzahl eingeschalteter Lichter und offener Fenster oder Türen. Gebäude und Etagen bleiben über das 3D-Modell, den Pfad und die Suche erreichbar.
