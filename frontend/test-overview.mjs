@@ -566,9 +566,35 @@ try {
   await page.mouse.move(gesture.x+88,gesture.y-25,{steps:4});
   await page.mouse.up();
   assert.ok(await page.evaluate(theta=>over().viewer.controls.view.theta!==theta,gesture.theta),"camera actually rotated");
+  const radiusBeforeWheel = await page.evaluate(() => over().viewer.controls.view.radius);
   await page.mouse.wheel({deltaY:-30});
+  // A released drag still rotates the camera. Wait for the zoom and the end
+  // of the inertial motion before choosing a point in the new projection.
+  await page.waitForFunction(radius => {
+    const c = over().viewer.controls;
+    return c.view.radius < radius && !c.busy &&
+      Math.abs(c.velocity.theta) <= 1e-4 && Math.abs(c.velocity.phi) <= 1e-4;
+  }, {timeout:90000}, radiusBeforeWheel);
   assert.equal(await detailTitle(),"Pufferspeicher","drag and mouse wheel must preserve selection");
-  await page.mouse.click(gesture.x,gesture.y);
+  const background = await page.evaluate(() => {
+    const v = over().viewer, canvas = v.renderer.domElement, box = canvas.getBoundingClientRect();
+    // The old drag origin can now hit an object, a pipe or a floating card.
+    for (const fy of [.22, .78, .35, .65, .5]) for (const fx of [.18, .3, .42, .55, .68, .8]) {
+      const x = Math.round(box.left + box.width * fx), y = Math.round(box.top + box.height * fy);
+      let hit = document.elementFromPoint(x, y);
+      while (hit?.shadowRoot) {
+        const child = hit.shadowRoot.elementFromPoint(x, y);
+        if (child === hit) break;
+        hit = child;
+      }
+      if (hit !== canvas) continue;
+      const u = x - box.left, w = y - box.top;
+      if (!v.thermalHooks.pick(v.rayAt(u, w)) && !v.pick(u, w)) return {x, y};
+    }
+    return null;
+  });
+  assert.ok(background,"there must be a free spot on the 3D canvas");
+  await page.mouse.click(background.x,background.y);
   await page.waitForFunction(()=>!over().card.view3d().shadowRoot.querySelector(".hs3d-heat-detail"));
   await search("Kueche");
   await click('[data-kind="room"]');
