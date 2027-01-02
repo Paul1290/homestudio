@@ -511,3 +511,29 @@ test("a short side wall generated under a secondary roof leaves no sliver in the
     }
   }
 });
+
+test("the eave of a cross gable ends at the main slope even when it projects past the gable wall", () => {
+  // The gable datum follows the room edge. The wing starts at the outer wall face.
+  const host = {...pitched,x0:.24,z0:2,z1:10,overhang:.45};
+  const wing:RoofSection = {...pitched,id:"cross",axis:"z",x0:0,x1:3.6,z0:0,z1:5,overhang:.4};
+  for (const turn of [0,37,180]) {
+    const rotated=(s:RoofSection)=>({...s,rotation:turn,pivot:[4,4] as [number,number]});
+    const h=rotated(host), w=rotated(wing);
+    for (const parts of [[h,w],[w,h]]) {
+      const b=joinedRoof(parts);
+      b.settings.wall_exterior=.24;
+      const hit=(x:number,z:number)=>throughSlab(b,...turnPoint(sectionTurn(w),[x,z]),3+x-.14,.14);
+      assert.equal(hit(-.33,1),2,"keep the front eave");
+      assert.equal(hit(-.33,3.2),0,"outer lip must not continue under the gable");
+      assert.equal(hit(.1,3.2),0,"no roof in the wall");
+      assert.equal(hit(1.45,3.2),2,"ridge still reaches the valley");
+      for (const part of buildRoof(b)) {
+        const p=part.lines.p;
+        for(let i=0;i<p.length;i+=3) {
+          const [x,z]=turnPoint(sectionTurn(w),[p[i],p[i+2]],true);
+          if(x<-.3 && Math.abs(p[i+1]+part.floor.elevation-3-x)<.01) assert.ok(z<2.1,"no loose eave line");
+        }
+      }
+    }
+  }
+});

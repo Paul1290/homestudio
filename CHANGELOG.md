@@ -1,5 +1,12 @@
 # Changelog
 
+## HomeStudio 0.3.59
+
+- Die Wärme-Seitenleiste zeigt Monatsanteile und Verbrauch in kWh je Heizkreis. Sie nutzt vorhandene Anteilssensoren oder berechnet die Anteile aus vollständigen Monatswerten. Fehlende Messwerte bleiben erkennbar.
+- Speicher zeigen die verknüpften Temperaturen, Vorlauf, Rücklauf und Spreizung. Pumpenstatus und aktuelle Heizleistung erscheinen bei vorhandenen Sensoren. Ein Tipp auf den Speicher öffnet die Details in der 3D-Ansicht. Thermostate und Wärmequellen lassen sich bei Bedarf aufklappen.
+- Bei quer anschließenden Satteldächern endet auch der äußere Überstand an der Hauptdachschräge. Das Fenster darunter bleibt frei.
+- Versetzte Geschosse schließen bei kleinen Abweichungen zwischen Planraster und Wandstärke sauberer aneinander an. Gauben respektieren gekürzte Wände und die Geschossdecke darüber.
+
 ## HomeStudio 0.3.58
 
 - An Dachanschlüssen werden Flachdächer, Attiken und Überstände passend zugeschnitten. Fenster bleiben auch bei zurückgesetzten Dächern und quer verlaufenden Gaubenwänden frei. Bestehende Pläne behalten ihre Maße.

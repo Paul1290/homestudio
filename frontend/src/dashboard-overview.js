@@ -9,7 +9,7 @@ import { floorDistance, positionFloorLabels, overlapsBar } from "./dashboard-lab
 
 import { floorGroups, mappedFloorId } from "./floor-groups.ts";
 
-export function defineStudioOverview({ LitElement, html, css, nothing, indexBuilding, weatherEntity, weatherNames, hsHeatCatalog, hsPipeAt }) {
+export function defineStudioOverview({ heatPanel, LitElement, html, css, nothing, indexBuilding, weatherEntity, weatherNames, hsHeatCatalog, hsPipeAt }) {
   if (customElements.get("homestudio-overview")) return;
   const paths = {
     home: "M3 10 12 3l9 7v10H3z M9 20v-7h6v7",
@@ -108,7 +108,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
     const at = (fraction) => hsPipeAt(valid, fraction);
     const name = pipe.name || { supply: "Vorlauf", return: "Rücklauf" }[pipe.role] || "Leitung";
     return [
-      { ...base, ...at(0.5), name, entity: pipe.entity },
+      { ...base, ...at(0.5), name, pipe, entity: pipe.entity },
       ...(pipe.attachments ?? []).map((part) => ({
         ...base,
         ...at(Number.isFinite(part.position) ? part.position : 0.5),
@@ -190,7 +190,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
         );
         for (const tank of floor.thermal?.tanks ?? []) {
           items.push({
-            ...heat,
+            ...heat, tank,
             ...(tank.kind==="solar_thermal"?{collector:(planId&&planId!=="main"?planId+":":"")+tank.id}:{}),
             name: tank.name || (tank.kind==="solar_thermal"?"Solarthermie":"Speicher"),
             x: tank.x,
@@ -908,11 +908,6 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
           })
           .sort((a, b) => Number(clean(b.name).startsWith(words[0])) - Number(clean(a.name).startsWith(words[0])));
       }
-      if (this.group === "heat") return this.targets.filter(i=>i.kind==="heat" || i.kind==="device" && (
-        i.heating || /^(climate|water_heater|valve)\./.test(i.entity) ||
-        this.hass?.states?.[i.entity]?.attributes?.device_class==="temperature" ||
-        /heiz|therm|boiler|warmwasser|wärme|pumpe|vorlauf|rücklauf|heating|heat_pump/i.test(i.entity+" "+i.name)
-      ));
       return [];
     }
     deviceIcon(item) {
@@ -1009,8 +1004,10 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const view=await this.readyView(card);
       if(ticket!==this.seq||!view?.viewer||!this.isConnected)return;
       const floorId=this.sceneFloor(item);
-      const tank=view.viewer.floorMap.get(floorId)?.floor.thermal?.tanks.find(t=>t.id===item.collector);
-      if(!tank){this.notice="Kollektor in der aktuellen Ansicht nicht gefunden.";return;}
+      const prefix=item.planId&&item.planId!=="main"?item.planId+":":"";
+      const targetId=item.collector??(prefix+item.tank?.id);
+      const tank=view.viewer.floorMap.get(floorId)?.floor.thermal?.tanks.find(t=>t.id===targetId);
+      if(!tank){this.notice="Wärmeobjekt in der aktuellen Ansicht nicht gefunden.";return;}
       const face=tank.roof_face;
       const roofFace=face&&face!=="ground"&&!face.startsWith("wall:")?face:undefined;
       view.onThermalTap({kind:"tank",id:tank.id,floorId,roofFace});
@@ -1104,7 +1101,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       const results = this.filters();
       const search = !!this.query.trim();
       const choices = Object.keys(groups);
-      const heading = search ? "Treffer" : "Wärme";
+      const heading = "Treffer";
       return html`<aside class=${this.drawer ? "open" : ""} aria-label="Ziele" ?inert=${!!this.popup}>
         <div class="mobileHead">
           <b>Direkt zum Ziel</b>${this.button("close", "Suche schließen", () => (this.drawer = false))}
@@ -1133,6 +1130,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
             ${this.labelSettings.showWaste?html`<hs3d-home-waste .hass=${this.hass} .sources=${this.labelSettings.wasteSources} .dates=${this.labelSettings.wasteDates} .building=${this.card?.data?.building} .tick=${this.tick}></hs3d-home-waste>`:nothing}
             ${this.homeCards()}`:!search && this.group === "energy"
             ? this.energyDetails()
+            : !search && this.group === "heat" ? heatPanel.render(this)
             : html`<h3 aria-live="polite">${heading} <span>${results.length}</span></h3>
               ${!results.length
                 ? html`<p>${this.card?.data?.error || (!this.card?.data?.building ? "Plan wird geladen …" :
@@ -1397,7 +1395,7 @@ export function defineStudioOverview({ LitElement, html, css, nothing, indexBuil
       </div>`;
     }
 
-    static styles = [infoCardStyles(css),css`
+    static styles = [heatPanel.styles,infoCardStyles(css),css`
       :host {
         display: block;
         height: 100%;

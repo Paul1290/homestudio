@@ -90,3 +90,16 @@ test("a window outside a partial join remains open without leaving the shared wa
   join(false);
   assert.ok(hit(1.5,3));
 });
+
+test("a split-level step drawn on the 5 cm grid joins a 24 cm exterior wall", () => {
+  const {low,high,build} = scene(0,6,.25);
+  high.elevation = low.elevation + 1.15;
+  low.rooms[0].wall_heights = [null,1.15,null,null];
+  const {hit,join}=probe(build());
+  join(true);
+  assert.ok(hit(.85,3));
+  assert.ok(!hit(1.05,3));
+  join(false);
+  assert.ok(hit(1.05,3));
+  assert.equal(scene(0,6,.30).build().updateJoints,undefined);
+});

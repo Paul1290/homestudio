@@ -260,3 +260,14 @@ test("a dormer's projecting lip does not lift the wall outside the opening", () 
   const scene = { settings: { roof: { ...b.settings.roof, sections: [section, auto] } } };
   assert.equal(roofUnderAt(scene,1.92,0,2.75,coverage),roofUnderAt(building,1.92,0,2.75));
 });
+
+test("a dormer cannot pull the storey wall through an upper floor or raise a custom low wall", () => {
+  const d: RoofSection = {...section,id:"d",shape:"pent",x0:1,x1:5,z0:0,z1:2.5,dormer:true,eave_a:5.6,pitch_a:24};
+  const lower = {...newFloor("og","OG",2),height:2.5,rooms:[rect("lower",0,0,8,6)]};
+  const upper = {...newFloor("dg","DG",4.75),rooms:[rect("attic",.5,1,5,6)]};
+  const b = {floors:[lower,upper],settings:{roof:{...building.settings.roof,sections:[section,d]}}};
+  const rise=dormerRise(b,2)!;
+  assert.ok((rise(2,1.55,2.5)??4.5)<=4.75);
+  assert.ok((rise(2,.2,2.5)??4.5)>5);
+  assert.equal(rise(2,.2,1.15),null);
+});

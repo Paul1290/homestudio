@@ -222,7 +222,7 @@ export function continuousDormer(s: RoofSection): boolean {
  * ceiling, a lower floor – nothing changes. Absolute heights; `top` is the wall's own top above the floor. Null
  * without dormers.
  */
-export function dormerRise(b: RoofHolder, level: number): ((x: number, z: number, top: number) => number | null) | null {
+export function dormerRise(b: RoofHolder & {floors?: Floor[]}, level: number): ((x: number, z: number, top: number) => number | null) | null {
   const all = activeSections(b);
   const pairs = all.flatMap((d) => {
     const parent = d.open ? null : dormerParent(all, d);
@@ -230,7 +230,12 @@ export function dormerRise(b: RoofHolder, level: number): ((x: number, z: number
       slope: { settings: { roof: { ...b.settings.roof, sections: [parent] } } } }] : [];
   });
   if (!pairs.length) return null;
+  const storey = b.floors?.find(f => f.elevation === level);
+  const above = b.floors?.filter(f => f.elevation > level) ?? [];
   return (x, z, top) => {
+    // A deliberately shortened partition or split-level riser must
+    // not turn into a full-height dormer wall.
+    if (storey && top < storey.height - .01) return null;
     const wallTop = level + top;
     let out: number | null = null;
     for (const { d, parent, profile, slope } of pairs) {
@@ -247,6 +252,13 @@ export function dormerRise(b: RoofHolder, level: number): ((x: number, z: number
       const under = roofUnderAt(slope, x, z, level);
       if (under === null || under >= wallTop - 1e-6) continue;
       out = start;
+    }
+    // A dormer may span both an open room and a room with an attic slab.
+    // Only the uncovered part can rise to the underside of the dormer.
+    if (out !== null) for (const f of above) {
+      if (f.elevation < wallTop-.01 || f.elevation >= out) continue;
+      if (f.rooms.some(r => pointInPolygon([x,z],r.points) || nearOutline(r.points,x,z,.005)))
+        out = f.elevation;
     }
     return out;
   };
