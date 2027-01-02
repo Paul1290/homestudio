@@ -1,5 +1,15 @@
 # Changelog
 
+## HomeStudio 0.3.58
+
+- An Dachanschlüssen werden Flachdächer, Attiken und Überstände passend zugeschnitten. Fenster bleiben auch bei zurückgesetzten Dächern und quer verlaufenden Gaubenwänden frei. Bestehende Pläne behalten ihre Maße.
+- Versetzte Etagen teilen sich die gemeinsame Wandfläche. Beim Auseinanderziehen sind beide Wände wieder vollständig sichtbar. Gauben schließen sauberer an die Dachschrägen an.
+- Automatische Dächer bleiben beim Hinzufügen eines Dachteils und in der Grundstücksansicht zusammen. PV-Module, Solarthermie und Dachfenster behalten ihre Position.
+- Im Wärme-Fokus pulsiert das ausgewählte Thermostat kurz an Ort und Stelle. Bei reduzierter Bewegung entfällt der Effekt.
+- Das Dashboard prüft die Sichtbarkeit von Beschriftungen und Infokarten schneller. Uhrzeit, Wetter und Abfuhrtermine werden bei unveränderten Daten seltener neu berechnet. Beim Neuladen bleiben zwischenzeitliche Änderungen erhalten.
+- Seitliches Scrollen auf dem Trackpad verschiebt die 3D-Ansicht. Im Raumpanel zeigen aktive Lampen ihre gemeldete Lichtfarbe. Eigene Gerätenamen im Plan haben Vorrang.
+- Eine Anpassung für Home Assistant 2027.1 verhindert einen Importfehler bei der Erkennung der Speicherparameter.
+
 ## HomeStudio 0.3.57
 
 - Beim Wechsel in den Wärme-Fokus bleiben Blickwinkel, Bildausschnitt und Zoom erhalten. Über „Übersicht“ kannst du die Kamera weiterhin zurücksetzen.
